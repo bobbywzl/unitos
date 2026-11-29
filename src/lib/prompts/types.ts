@@ -80,10 +80,19 @@ export type PromptCtx = {
   web?: boolean;
 };
 
+// The one plain-words line every template that speaks to the reader carries,
+// inside STYLE_RULE and ASSISTANT_STYLE. It is Simplify's rules (simplify.ts)
+// made the rule of every tool: Simplify's outputs are the ones a reader
+// understands on first read, so every answer is written the way Simplify
+// rewrites a passage. Repeated exact wording across templates (CLAUDE.md
+// rule 7).
+export const PLAIN_RULE =
+  "Plain words: write so a reader with no training in this field understands it on first read and could explain it to someone else. Use everyday words. Replace every technical term with plain language, or define it in the sentence where it first appears; a term the document defines is given the document's definition, not a general one. A symbol or a formula is written as what it does. Say what happens before you say why it matters. A quote, a number, or a finding given as evidence is followed by what it shows, in plain words. A short analogy is fine when it makes the meaning clearer and adds no claim of its own. Plain words never change a claim, a number, or a name. Only a task that names its reader as a practitioner keeps the document's own terms.";
+
 // The one style line every template carries (CLAUDE.md rule 7). The tools
 // read beside the article, in a card: every sentence has to earn its place.
 export const STYLE_RULE =
-  "Style: work the whole answer out before you write a word; write only the result. Say the answer first, then the reasoning that earns it. Short sentences, one point per sentence, the plainest words that say it — words anyone would know, not the field's, unless the material's own term is the one the reader needs. No idioms, no preamble, no filler, no restating the question, no closing summary, no headings for a short answer. Use technical language only where the material does. Then, when there is one, name in one or two lines the thing most likely to trip the reader up here — a term, a step, a wrong assumption, a gap in the material — and clear it.";
+  `Style: work the whole answer out before you write a word; write only the result. Say the answer first, then the reasoning that earns it. Short sentences, one point per sentence. No idioms, no preamble, no filler, no restating the question, no closing summary, no headings for a short answer. ${PLAIN_RULE} Then, when there is one, name in one or two lines the thing most likely to trip the reader up here — a term, a step, a wrong assumption, a gap in the material — and clear it.`;
 
 // The one core line every template that explains or answers carries (an
 // explanation, an analysis, an answer of the assistant): the reader asked to
@@ -159,10 +168,10 @@ export function openPartRule(web: boolean | undefined): string {
 export const ASSISTANT_GROUNDING =
   "Grounding: every claim about the document rests on the document. Cite the block a claim rests on as [block <id>], exactly as tagged above; the tag renders as a link the reader can click. Never present a fact from outside the document as the document's, and never put a block tag on it. What the document does not answer is answered from outside it, kept apart (the rule on what the document leaves open).";
 
-/** The assistant's style: STYLE_RULE's plain words, with the labels the
+/** The assistant's style: PLAIN_RULE's plain words, with the labels the
     shape asks for. */
 export const ASSISTANT_STYLE =
-  "Style: work the whole answer out before you write a word; write only the result. Short sentences, one point per sentence, the plainest words that say it — words anyone would know, not the field's, unless the material's own term is the one the reader needs. No idioms, no preamble, no filler, no restating the question, no point made twice. Use technical language only where the material does. Where a term, a step, or a wrong assumption would trip this reader up, clear it in one line at the point where it comes up.";
+  `Style: work the whole answer out before you write a word; write only the result. Short sentences, one point per sentence. No idioms, no preamble, no filler, no restating the question, no point made twice. ${PLAIN_RULE} Where a term, a step, or a wrong assumption would trip this reader up, clear it in one line at the point where it comes up.`;
 
 // The connection line every template that reads the reader's notes and
 // annotations carries: what the reader already wrote is named where it bears

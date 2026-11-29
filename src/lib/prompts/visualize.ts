@@ -83,7 +83,7 @@ export function visualizePrompt(ctx: PromptCtx): string {
     "- Label every element the passage names. Labels use the passage's own words; what comes from elsewhere in the article uses the article's words.",
     "- When the picture shows the passage against what the article set up, the passage's own part is drawn in the accents and the rest in ink, so the reader sees at a glance what this passage adds.",
     "",
-    "Step 6. Write the caption: one sentence, the picture's point, so the reader knows what they are looking at. When the picture shows the passage against what the article set up, the caption says the relation — the fix this passage gives to the problem above, the alternative it offers to the method before. When the picture is an analogy the caption says so and says what stands for what.",
+    "Step 6. Write the caption: one sentence in everyday words, the picture's point, so a reader with no training in this field knows what they are looking at. When the picture shows the passage against what the article set up, the caption says the relation — the fix this passage gives to the problem above, the alternative it offers to the method before. When the picture is an analogy the caption says so and says what stands for what.",
     "",
     "Step 7. Check your own picture before you write it out. Read it as a reader who has not seen the passage: does it deliver the core idea from Step 1, does every part map to something stated, does any part overlap, run off the viewBox, or go unlabeled? Fix what fails. When it cannot be fixed, set certain to false and say in reason what the picture may get wrong — the reader decides whether to see it.",
     "",
