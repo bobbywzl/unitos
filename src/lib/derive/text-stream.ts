@@ -1,4 +1,5 @@
 import type { TextStreamPart, ToolSet } from "ai";
+import { CiteTagStream } from "@/lib/cite-tags";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 
 // A streamed text derivation, read for the client (SPEC.md §4): EXPLAIN,
@@ -15,6 +16,9 @@ import type { TFunc } from "@/lib/i18n/dictionaries";
 // This reads fullStream and throws with the reason. A stream that ends with no
 // text throws too when the output budget ran out (the reasoning spent it) or
 // the model declined. Resolves to the text the model wrote.
+//
+// The cite tags of a web answer never go out (lib/cite-tags.ts): the words
+// between them do, and the text this resolves to is without them too.
 
 export const HEARTBEAT_MS = 5_000;
 
@@ -26,6 +30,12 @@ export async function streamTextTo<TOOLS extends ToolSet>(
   let text = "";
   let started = false;
   let finishReason: string | null = null;
+  const cites = new CiteTagStream();
+  const write = (words: string) => {
+    if (!words) return;
+    text += words;
+    send(words);
+  };
   const heartbeat = setInterval(() => send(" "), HEARTBEAT_MS);
   try {
     for await (const part of result.fullStream) {
@@ -35,8 +45,7 @@ export async function streamTextTo<TOOLS extends ToolSet>(
           started = true;
           clearInterval(heartbeat);
         }
-        text += part.text;
-        send(part.text);
+        write(cites.push(part.text));
       } else if (part.type === "error") {
         throw part.error instanceof Error ? part.error : new Error(String(part.error));
       } else if (part.type === "abort") {
@@ -46,6 +55,7 @@ export async function streamTextTo<TOOLS extends ToolSet>(
         finishReason = part.finishReason;
       }
     }
+    write(cites.end());
   } finally {
     clearInterval(heartbeat);
   }

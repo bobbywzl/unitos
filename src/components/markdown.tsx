@@ -10,6 +10,7 @@ import { CommentIcon, LinkIcon } from "@/components/icons";
 import { QuoteJump } from "@/components/quote-jump";
 import { useT } from "@/components/lang-provider";
 import { isVisualizationImage, openVisualization } from "@/components/reader/visualization-viewer";
+import { stripCiteTags } from "@/lib/cite-tags";
 import { BLOCK_HREF, BLOCKS_HREF, linkifyBlockTags, NOTE_HREF } from "@/lib/block-tags";
 import { imageWidth } from "@/lib/note-markup";
 import {
@@ -839,7 +840,9 @@ export function Markdown({
     <div className="prose prose-sm max-w-none prose-p:my-1.5 prose-headings:my-2 prose-ul:my-1.5 prose-ol:my-1.5">
       <MarkdownData.Provider value={data}>
         <ReactMarkdown remarkPlugins={[remarkGfm, remarkDashLists]} rehypePlugins={rehypePlugins} components={components}>
-          {linkifyStyleTags(linkifyBlockTags(text))}
+          {/* An answer kept before cite tags came off on the server still
+              holds them (lib/cite-tags.ts): they never draw. */}
+          {linkifyStyleTags(linkifyBlockTags(stripCiteTags(text)))}
         </ReactMarkdown>
       </MarkdownData.Provider>
     </div>

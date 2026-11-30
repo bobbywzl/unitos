@@ -1,3 +1,4 @@
+import { stripCiteTags } from "@/lib/cite-tags";
 import { parseNote, visibleText } from "@/lib/note-markup";
 
 // Markdown as one plain line, for small previews (a collapsed note or
@@ -16,7 +17,7 @@ const IMAGE = /!\[([^\]\n]*)\]\([^)\n]*\)/g;
 const FENCE = /```[\s\S]*?```/g;
 
 export function markdownPreview(text: string): string {
-  const source = text
+  const source = stripCiteTags(text)
     // A fenced block is code, not a line to preview.
     .replace(FENCE, " ")
     // The two atoms carry no words of their own: a chip reads as nothing, an
