@@ -6423,20 +6423,25 @@ export function ReaderInteractions({
       // A quote whose place is gone by the time the write lands (an edit
       // elsewhere, a queued write replayed later) still lands its words,
       // without the source, and the reader is told.
-      const note = await api<{ id: string; sourceDropped?: boolean }>("/api/notes", "POST", {
+      const content = addToNotesText(popover.anchor);
+      const note = await api<Partial<NoteView> & { id: string; sourceDropped?: boolean; queued?: boolean }>("/api/notes", "POST", {
         sectionId,
-        content: addToNotesText(popover.anchor),
+        content,
         source: { documentId, ...anchorBody(popover.anchor) },
         ...segmentsBody(popover.anchor),
         onSourceLost: "keep",
       });
       if (note.sourceDropped === true) showToast(t("outline.quoteSourceLost"));
       addedToNotes(popover.anchor);
-      // The tray opens on the new note, so the reader sees where it went
-      // (SPEC.md §6): every document, and a blank one whose tray starts
-      // folded (SPEC.md §29). On a phone the sheet stays closed and the
-      // bar's Notes button blooms (quiet), so the reader keeps reading.
-      window.dispatchEvent(new CustomEvent("dissect:show-note", { detail: { noteId: note.id, quiet: true } }));
+      // The new note opens in a floating card beside the text, its editor
+      // open under the quote (SPEC.md §6). On a phone, and for a note still
+      // in the offline queue, the workspace shows it in the tray instead:
+      // a closed sheet stays closed and the bar's Notes button blooms.
+      window.dispatchEvent(
+        new CustomEvent("dissect:float-note", {
+          detail: { noteId: note.id, sectionId, content, row: note, queued: note.queued === true },
+        }),
+      );
     } catch (err) {
       addFailed(err);
     } finally {
@@ -11922,10 +11927,11 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             </div>
           )}
 
-          {/* Add to notes: the toolbox's second row. One press makes a new
-              note in the first section with the words as its quote, as Enter
-              in its field does; the ▾ half opens the panel in the tools'
-              place: the field for the note's words, the sections when there
+          {/* Add to notes: the toolbox's second row. With one section, one
+              press makes a new note in it with the words as its quote; with
+              two or more, the press opens the panel, as the ▾ half does, and
+              a section's row makes the note. The new note opens in a
+              floating card. The panel stands in the tools' place: the field for the note's words, the sections when there
               are two or more, and the notes to add the words to. The tools
               fold away while it is open ([&~*]:hidden); ▾ or Escape brings
               them back. */}
@@ -11938,9 +11944,17 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
               <div className="flex w-full items-stretch gap-px">
                 <button
                   disabled={busy}
-                  onClick={() => void addToSection(sectionChoices[0].id)}
+                  onClick={() =>
+                    sectionChoices.length > 1
+                      ? setSubmenu(submenu === "add" ? null : "add")
+                      : void addToSection(sectionChoices[0].id)
+                  }
                   data-track="add-to-notes"
-                  data-tip={t("reader.addToNotesTitle", { section: sectionChoices[0].label })}
+                  data-tip={
+                    sectionChoices.length > 1
+                      ? t("reader.addToNotesPickTitle")
+                      : t("reader.addToNotesTitle", { section: sectionChoices[0].label })
+                  }
                   className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-l-full bg-clay ${toolRow} text-left font-semibold text-clay-fg hover:bg-clay-600 disabled:opacity-60`}
                 >
                   <NotesIcon size={coarse ? 14 : 12} />

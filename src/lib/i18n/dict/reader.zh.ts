@@ -19,6 +19,7 @@ export const zh: Record<keyof typeof en, string> = {
   note: "笔记",
   addToNotes: "添加到笔记",
   addToNotesTitle: "在 {section} 中新建笔记，选中内容作为引文",
+  addToNotesPickTitle: "选择新笔记的章节",
   addToNotesMoreTitle: "写笔记、选章节，或添加到某条笔记",
   addCommentTitle: "可选。你写的话放在笔记中引文的下方。按 Enter 添加到 {section}。",
   addNewNoteIn: "新建笔记到",
