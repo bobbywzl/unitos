@@ -35,6 +35,8 @@ import { documentLayer, markConversation, materialLayer, rulesLayer, stableLayer
 import { steadyRequest, turnEffortFailed } from "@/lib/claude";
 import { isClaudeId } from "@/lib/model-call";
 import { projectPicks } from "@/lib/assistant/project-reading";
+import { LOOKUP_STEPS, projectOverview, projectSkeletons, projectTools } from "@/lib/assistant/project-lookup";
+import { GOOGLE_SEARCH_TOOL } from "@/lib/web-search";
 import { checkOutput } from "@/lib/derive/check";
 import { currentLang, serverT } from "@/lib/i18n/server";
 import { gatewayHeaders } from "@/lib/gateway";
@@ -102,6 +104,16 @@ const issuesSchema = z.object({
     .max(30),
 });
 
+// A steady request's effort message (lib/claude.ts), moved after the
+// messages a tool step added.
+function effortLast(messages: ModelMessage[]): ModelMessage[] {
+  const isEffort = (m: ModelMessage) =>
+    m.role === "system" && m.content === "" && (m.providerOptions?.anthropic as { effort?: unknown } | undefined)?.effort !== undefined;
+  const at = messages.findIndex(isEffort);
+  if (at < 0 || at === messages.length - 1) return messages;
+  return [...messages.slice(0, at), ...messages.slice(at + 1), messages[at]];
+}
+
 // Any unexpected throw still answers with the reason, never a bare 500.
 export async function POST(req: Request) {
   const t = await serverT();
@@ -162,6 +174,18 @@ async function handle(req: Request, t: TFunc) {
   let scopeLabel: string;
   const digest = await ensureDigest(data.notebookId);
   if (!digest) return NextResponse.json({ error: t("api.corpusNotFound") }, { status: 404 });
+  // The project lookup (lib/assistant/project-lookup.ts): where a message
+  // does not read every document whole, the other documents ride as their
+  // gists and parts, and the model reads more through the tools when it
+  // needs it. Null where every document is in the prompt whole.
+  let lookup: ToolSet | null = null;
+  let lookups = 0;
+  let lookupChars = 0;
+  const lookupTools = (skeletons: Awaited<ReturnType<typeof projectSkeletons>>) =>
+    projectTools(digest.parts, skeletons, (_name, chars) => {
+      lookups++;
+      lookupChars += chars;
+    });
   if (data.scope === "document") {
     // This page: the open document, whole, then the project and everything
     // the reader made on the document. The document layer is rendered from
@@ -195,6 +219,18 @@ async function handle(req: Request, t: TFunc) {
     rulesAt = open ? 1 : 0;
     scopeLabel =
       "this page: the open document in full, and every note, annotation, distillation, extraction, and summary on it";
+    // The other documents: their gists and parts, before what the reader
+    // made, since they change only when a document does. A task reads no
+    // other document.
+    if (data.task === "ask" && digest.parts.documents.length > 1) {
+      const skeletons = await projectSkeletons(data.notebookId);
+      const overview = projectOverview(digest.parts, skeletons, data.documentId!);
+      if (overview) {
+        layers.splice(layers.length - 1, 0, { role: "system", content: overview });
+        lookup = lookupTools(skeletons);
+        scopeLabel += "; the project's other documents as their gists and parts, and their text through the tools";
+      }
+    }
   } else {
     // Past the whole threshold, the message reads the blocks it needs, found
     // from the documents' skeletons (lib/assistant/project-reading.ts).
@@ -219,6 +255,17 @@ async function handle(req: Request, t: TFunc) {
       rulesAt = 0;
       scopeLabel =
         "this project: each document's gist and the blocks picked for this message, and every note, annotation, distillation, extraction, and summary in it";
+      // The picks are a first read: the tools read what they missed.
+      if (data.task === "ask") {
+        const skeletons = await projectSkeletons(data.notebookId);
+        const overview = projectOverview(digest.parts, skeletons, null);
+        if (overview) {
+          layers.splice(0, 0, { role: "system", content: overview });
+          rulesAt = 1;
+          lookup = lookupTools(skeletons);
+          scopeLabel += "; the rest of each document through the tools";
+        }
+      }
     } else {
       // Past the text budget, the documents render in the order the question
       // needs them (lib/digest/rank.ts), so the cut falls on the rest.
@@ -420,6 +467,11 @@ async function handle(req: Request, t: TFunc) {
           ? steadyRequest(call.modelId, call.providerOptions, askMessages)
           : { providerOptions: call.providerOptions, messages: askMessages, headers: {}, steady: false };
       steady = request.steady;
+      // The lookup tools ride with every model's call but one: Google
+      // Search takes no other tool beside it.
+      const withLookup = lookup !== null && !(tools && GOOGLE_SEARCH_TOOL in tools);
+      const allTools: ToolSet | null = withLookup ? { ...lookup, ...tools } : tools;
+      const steps = (tools ? WEB_SEARCH_MAX_USES : 0) + (withLookup ? LOOKUP_STEPS : 0) + 1;
       return streamText({
       model: call.model,
       maxOutputTokens,
@@ -427,10 +479,18 @@ async function handle(req: Request, t: TFunc) {
       headers: { ...gatewayHeaders(usageMeta), ...request.headers },
       allowSystemInMessages: true,
       messages: request.messages,
-      ...(tools
+      ...(allTools
         ? {
-            tools,
-            stopWhen: isStepCount(WEB_SEARCH_MAX_USES + 1),
+            tools: allTools,
+            stopWhen: isStepCount(steps),
+            // The turn's effort stays the last message of every step
+            // (steadyRequest), after the lookups' results.
+            ...(withLookup && request.steady
+              ? {
+                  prepareStep: ({ stepNumber, messages: stepMessages }: { stepNumber: number; messages: ModelMessage[] }) =>
+                    stepNumber > 0 ? { messages: effortLast(stepMessages) } : {},
+                }
+              : {}),
           }
         : {}),
       // Stop aborts here too (SPEC.md §6): the client disconnecting stops the
@@ -438,7 +498,7 @@ async function handle(req: Request, t: TFunc) {
       abortSignal: req.signal,
       onEnd: ({ usage, providerMetadata }) => {
         console.log(
-          `[assistant] ask scope=${data.scope} thinking=${depthNote(data.thinking, depthInput)} web=${web} turns=${turns} images=${images.length} files=${files.length} searches=${searches} chars=${systemChars} cacheRead=${usage.inputTokenDetails.cacheReadTokens ?? 0} ` +
+          `[assistant] ask scope=${data.scope} thinking=${depthNote(data.thinking, depthInput)} web=${web} turns=${turns} images=${images.length} files=${files.length} searches=${searches} lookups=${lookups} lookupChars=${lookupChars} chars=${systemChars} cacheRead=${usage.inputTokenDetails.cacheReadTokens ?? 0} ` +
             `cacheWrite=${usage.inputTokenDetails.cacheWriteTokens ?? 0} output=${usage.outputTokens ?? 0}`,
         );
         const tokens = sdkTokens(usage, providerMetadata);

@@ -44,7 +44,7 @@ function sourceRef(s: DigestSource): string {
 }
 
 // A corpus-level note: id, section, kind, status, content, sources.
-function noteBlock(n: DigestNote): string {
+export function noteBlock(n: DigestNote): string {
   const marks = [
     `section: ${n.section}`,
     ...(n.kind !== "note" ? [n.kind] : []),
@@ -148,7 +148,7 @@ function pickedText(doc: DigestDocument, pick: DocumentPick, budget: RenderBudge
 
 // Every layer on one document: glossary, annotations, distillations,
 // extractions, summaries, salience, links, edits.
-function layerItems(doc: DigestDocument): string[] {
+export function layerItems(doc: DigestDocument): string[] {
   const items: string[] = [];
   if (doc.glossary.length > 0) {
     items.push(`Glossary: ${doc.glossary.map((t) => `${t.term} — ${t.definition}`).join("; ")}`);
