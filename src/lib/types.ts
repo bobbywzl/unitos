@@ -508,6 +508,15 @@ export type AssistantAction =
   // markdown), so the new document links back to its sources.
   | { type: "create_document"; title: string; markdown: string; quotes: (AssistantAnchor & { documentId: string; line: number })[]; description: string };
 
+/** The actions the assistant proposes on one document that is not the open
+    one (SPEC.md §7): the edit notice lists them, and that document's reader
+    takes them once the reader opens it. */
+export type PlanGroup = { documentId: string; title: string; actions: AssistantAction[]; warnings: string[] };
+
+/** The plan as the sidebar assistant's route sends it: the open document's
+    actions and the other documents'. */
+export type ProjectPlan = { actions: AssistantAction[]; warnings: string[]; elsewhere?: PlanGroup[] };
+
 export type AssistantPlan = {
   reply: string | null;
   actions: AssistantAction[];

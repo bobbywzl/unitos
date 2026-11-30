@@ -139,7 +139,11 @@ export const actionSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
-export type RawAction = z.infer<typeof actionSchema>;
+/** documentId: the document the action changes, when the model names one
+    (an action that names no block of it); read beside the schema
+    (readActions). The plan finds the document of every other action from
+    its blocks (lib/assistant/project-plan.ts). */
+export type RawAction = z.infer<typeof actionSchema> & { documentId?: string };
 
 // The most actions one plan carries.
 export const ACTIONS_MAX = 20;
@@ -257,7 +261,8 @@ export function readActions(value: unknown, edits?: DocumentEdits): ReadActions 
   for (const item of list.slice(0, ACTIONS_MAX)) {
     const parsed = actionSchema.safeParse(lenient(item, edits));
     if (parsed.success) {
-      read.actions.push(parsed.data);
+      const named = item && typeof item === "object" ? (item as Record<string, unknown>).documentId : undefined;
+      read.actions.push(typeof named === "string" && named ? { ...parsed.data, documentId: named } : parsed.data);
       continue;
     }
     const fields = item && typeof item === "object" ? (item as Record<string, unknown>) : {};

@@ -156,6 +156,12 @@ export const en = {
   // Plan (SPEC.md §7, This page scope)
   proposedActions: "Proposed {n} action{s}",
   reviewPlan: "Review in the plan card",
+  // The edit notice (SPEC.md §7): the changes outside the open document
+  proposedEdits: "{n} edit{s} elsewhere",
+  reviewEdits: "Review",
+  editNotice: "{n} edit{s}",
+  editNoticeOpen: "Open at the edit",
+  editNoticeNotOpened: "The document did not open. Try again.",
   saveAsNote: "Save as note",
   saveAsNoteTitle: "Organize this answer into a note: a title, the key points, and the quotes they rest on. It lands pending in your notes.",
   savingAsNote: "Organizing into a note…",
