@@ -3436,7 +3436,8 @@ export function ReaderInteractions({
       if (!popoverRef.current) return;
       const target = event.target instanceof Element ? event.target : null;
       // The page editor's toolbar acts on the open selection: a press there keeps it.
-      if (target?.closest("[data-selection-popover], .selection-mark, .link-pending-mark, [data-docs-editor] [data-edit-control]")) return;
+      // Read aloud at the top right reads the open selection (startReadAloud).
+      if (target?.closest("[data-selection-popover], .selection-mark, .link-pending-mark, [data-docs-editor] [data-edit-control], [data-read-aloud]")) return;
       setPopover(null);
       setSubmenu(null);
     };
@@ -3468,7 +3469,7 @@ export function ReaderInteractions({
       // came up under it (a table's border button at a cell's corner).
       const pressed = pressTarget ?? (event.target instanceof Element ? event.target : null);
       pressTarget = null;
-      if (pressed?.closest("[data-selection-popover], [data-docs-editor] [data-edit-control]")) return;
+      if (pressed?.closest("[data-selection-popover], [data-docs-editor] [data-edit-control], [data-read-aloud]")) return;
       // A drag that started inside the comment box can end over the article —
       // that is text editing, not a new selection.
       if (document.activeElement?.closest("[data-selection-popover]")) return;
@@ -10847,9 +10848,15 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   // Read aloud (read-aloud.tsx): the button at the top right, before
   // Breakwork. Pressed, the document is read from the block at the reading
   // position to the end (from the start when the reader is past the last
-  // words); pressed while reading, it pauses, then resumes; ✕ stops.
+  // words); pressed while reading, it pauses, then resumes; ✕ stops. With
+  // text highlighted, it reads the highlighted text and nothing else, as
+  // the toolbar's Read aloud does.
   function startReadAloud() {
     readAloudNew.seen();
+    if (popover && passageText(popover.anchor).trim()) {
+      void speakSelection();
+      return;
+    }
     // One voice at a time: the selection's reading stops.
     stopVoice();
     const container = containerRef.current;
@@ -10891,6 +10898,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   ) : (
     <button
       onClick={startReadAloud}
+      data-read-aloud
       data-track="read-document"
       data-tip={t("reader.readDocumentTitle")}
       className={`flex items-center gap-1.5 rounded-full bg-sand-100 px-3.5 py-1.5 text-xs font-semibold text-sand-600 shadow-soft hover:text-clay-800 max-sm:gap-1 max-sm:px-3${
