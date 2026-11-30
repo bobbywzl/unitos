@@ -21,6 +21,6 @@ export const en = {
   backToText: "Back to the text",
   // A mark's tooltip while the reader writes (Editing, Suggesting): a click
   // places the caret, so the mark opens with the modifier.
-  modClickAnnotation: "{keys}+click to view the annotation",
+  modClickAnnotation: "Hold or {keys}+click to view the annotation",
   modClickNote: "{keys}+click to view the note",
 };

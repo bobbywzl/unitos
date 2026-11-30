@@ -13,6 +13,6 @@ export const zh: Record<keyof typeof en, string> = {
   nextComment: "下一条评论",
   previousComment: "上一条评论",
   backToText: "返回正文",
-  modClickAnnotation: "{keys}+点击查看批注",
+  modClickAnnotation: "长按或 {keys}+点击查看批注",
   modClickNote: "{keys}+点击查看笔记",
 };
