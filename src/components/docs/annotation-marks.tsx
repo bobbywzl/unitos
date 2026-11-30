@@ -22,6 +22,7 @@ import { keys } from "@/components/docs/keys";
 import { aroundPageStarts, FIGURE, findIndexed, posInBlock } from "@/components/docs/layer/anchor";
 import { PAGE_FLASH_EVENT } from "@/components/docs/layer/events";
 import { annotationKindColor, LINK_KIND_VAR } from "@/lib/annotations/kind";
+import { HOLD_TOLERANCE_PX, WORDS_HOLD_MS } from "@/lib/hold-drag";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 import { MARK_SWEPT_EVENT, type MarkSweptDetail } from "@/lib/mark-sweep";
 
@@ -648,6 +649,10 @@ export const AnnotationMarks = Extension.create({
             // opens what the mark opens, before the browser or the page
             // takes the press for a selection. A chip opens it on a click.
             mousedown(view, event) {
+              if (view.editable && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+                holdMark(event);
+                return false;
+              }
               if (!view.editable || event.button !== 0 || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) {
                 return false;
               }
@@ -678,6 +683,32 @@ export const AnnotationMarks = Extension.create({
     ];
   },
 });
+
+/** A hold on an annotation's words in Editing (SPEC.md §29): the press
+    places the caret as any press does, and the pointer held still on the
+    words for WORDS_HOLD_MS opens the annotation's card, as its chip does.
+    Letting go sooner, or a move (a drag selects words), opens nothing. */
+function holdMark(event: MouseEvent) {
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest("[data-anchor-skip]")) return;
+  const mark = target?.closest<HTMLElement>('[data-docs-open="annotation"]');
+  if (!mark) return;
+  const at = { x: event.clientX, y: event.clientY };
+  const end = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener("mouseup", end, true);
+    window.removeEventListener("mousemove", onMove, true);
+  };
+  const onMove = (e: MouseEvent) => {
+    if (Math.hypot(e.clientX - at.x, e.clientY - at.y) > HOLD_TOLERANCE_PX) end();
+  };
+  const timer = window.setTimeout(() => {
+    end();
+    if (mark.isConnected) openMarkAt(mark, at);
+  }, WORDS_HOLD_MS);
+  window.addEventListener("mouseup", end, true);
+  window.addEventListener("mousemove", onMove, true);
+}
 
 /** The mark the last tap in Editing opened: a second tap on it places the caret. */
 let tappedMark: string | null = null;
