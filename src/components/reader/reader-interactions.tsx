@@ -398,6 +398,10 @@ function passageText(anchor: Anchor): string {
     .join("\n\n");
 }
 
+// The source id of the mark on the words the assistant is answering on
+// while its toolbar is closed: a click on the mark opens the toolbar again.
+const ASSISTANT_RUN_SOURCE = "assistant-run";
+
 type Popover = {
   anchor: Anchor;
   x: number;
@@ -2248,7 +2252,11 @@ export function ReaderInteractions({
   // The toolbar's question while it runs, and a failed run's message: shown
   // in the box of the toolbar that sent it (SPEC.md §6). The field itself is
   // free for the next question as soon as one is sent.
-  const [aiSent, setAiSent] = useState<{ text: string; from: Anchor } | null>(null);
+  // toolbar: the toolbar that sent it. Closed while the answer runs, a click
+  // on the passage's mark opens it again (ASSISTANT_RUN_SOURCE).
+  const [aiSent, setAiSent] = useState<{ text: string; from: Anchor; toolbar: Popover } | null>(null);
+  const aiSentRef = useRef(aiSent);
+  aiSentRef.current = aiSent;
   const [aiError, setAiError] = useState<{ text: string; from: Anchor } | null>(null);
   // A Comment whose save failed: the toolbar opens again on its words with
   // the box, the kept draft, and this reason under it (SPEC.md §6).
@@ -2307,7 +2315,10 @@ export function ReaderInteractions({
   const aiFieldRef = useRef<KeptFieldHandle>(null);
   const aiTyped = () => aiFieldRef.current?.value() ?? aiCommandRef.current;
   // The question is kept per selection as a toolbar draft (lib/toolbar-drafts.ts) until the answer lands.
-  useToolbarDraftRestore(submenu === "ai", "assistant", documentId, popover?.anchor ?? null, aiCommand, setAiCommand);
+  // The toolbar opened again on a question still running: the question shows
+  // on the line above the field, so the field does not take it back.
+  const aiRunningHere = aiBusy && popover !== null && aiSent?.from === popover.anchor;
+  useToolbarDraftRestore(submenu === "ai" && !aiRunningHere, "assistant", documentId, popover?.anchor ?? null, aiCommand, setAiCommand);
   // The running assistant turn, so Stop can abort it — the popover's Run
   // button before the chat card exists, or the chat card's Send button once
   // it does; only one is ever in flight at a time.
@@ -4992,6 +5003,20 @@ export function ReaderInteractions({
       const container = containerRef.current;
       // Another pane owns marks this pane does not paint.
       if (!container || !markOfSource(container, sourceId)) return;
+      // The assistant is answering on these words: its toolbar opens again,
+      // with the question and the thinking indicator.
+      if (sourceId === ASSISTANT_RUN_SOURCE) {
+        const sent = aiSentRef.current;
+        if (!sent) return;
+        // After the frame in which the click's own mouseup reads the
+        // selection: with no words selected it closes the toolbar.
+        requestAnimationFrame(() => {
+          if (aiSentRef.current !== sent) return;
+          setPopover(sent.toolbar);
+          setSubmenu("ai");
+        });
+        return;
+      }
       // Words under more than one note or annotation: a small chooser at the
       // click lists every one, and the one picked opens (SPEC.md §6).
       if (sources && sources.length > 1 && x !== undefined && y !== undefined) {
@@ -7860,7 +7885,7 @@ export function ReaderInteractions({
     setAiBusy(true);
     // The question leaves the field for the line above it: the next one can
     // be typed while this one runs (SPEC.md §6).
-    setAiSent({ text: command, from: anchor });
+    setAiSent({ text: command, from: anchor, toolbar: sent });
     setAiError(null);
     if (!commandText) setAiCommand("");
     const controller = new AbortController();
@@ -10124,7 +10149,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   const toolbarAnchor = popover?.anchor ?? null;
   const underToolbar = richText && !(toolbarAnchor && isCoreKey(toolbarAnchor.blockId)) ? null : toolbarAnchor;
   if (underToolbar) {
-    const running = aiBusy && popover !== null && underToolbar === popover.anchor && !popover.figure;
+    const running = aiBusy && popover !== null && underToolbar === aiSent?.from && !popover.figure;
     for (const s of segmentsOf(underToolbar)) {
       const existing = highlightsByBlock[s.blockId] ?? [];
       highlightsByBlock[s.blockId] = [
@@ -10134,6 +10159,23 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           : { sourceId: null, start: s.startOffset, end: s.endOffset, kind: "selection" as const },
       ];
     }
+  }
+  // The toolbar that sent the assistant a question closed before the answer
+  // (a press elsewhere, Escape): the run goes on, its passage keeps the
+  // assistant's mark, pulsing, and a click on the mark opens the toolbar
+  // again with the question and the thinking indicator.
+  if (aiBusy && aiSent && popover?.anchor !== aiSent.from && !aiSent.toolbar.figure && !richText) {
+    segmentsOf(aiSent.from).forEach((s, i) => {
+      highlightsByBlock[s.blockId] = [
+        ...(highlightsByBlock[s.blockId] ?? []),
+        {
+          ...thinAssistantMark(s.startOffset, s.endOffset),
+          sourceId: ASSISTANT_RUN_SOURCE,
+          running: true,
+          chipless: i > 0,
+        },
+      ];
+    });
   }
   // The first end of a pending link stays tinted, in the pane that owns it,
   // until the link closes or the banner cancels it.
