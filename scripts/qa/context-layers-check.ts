@@ -214,8 +214,8 @@ async function main() {
   check("the sidebar's rules layer holds the action types and the rules for actions, never the question, the caret, or the reader", askRules.includes("Rules for actions:") && askRules.includes("Action types") && !askRules.includes("and wages?") && !askRules.includes("caret stands") && !askRules.includes("Reader context"));
   check("the sidebar's rules layer is the same with the web on or off, and for every question", askRules === synthesisActions({ ...pageActs }));
   check("the sidebar's message holds the question, the caret, and the rules of the answer, never the action types", ask1.includes("Question: and wages?") && ask1.includes("[block b4]") && ask1.includes("Stop at the answer") && !ask1.includes("Rules for actions:") && !ask1.includes("Action types") && !ask2.includes("Action types"));
-  check("the sidebar's message names the rules layer", ask2.includes("The action types and the rules for actions stand after the document"));
-  check("Project scope: no actions, and the message says where a change runs", synthesisAskPrompt({ profile: actCtx.profile, lang: "en", scopeLabel: "this project", question: "x" }).includes("changes run from the This page scope"));
+  check("the sidebar's message names the rules layer", ask2.includes("The action types and the rules for actions stand above"));
+  check("Project scope: the rules layer lists every document, and a change anywhere is an action", synthesisActions({ ...pageActs, otherDocuments: [{ id: "d1", title: "Rents" }], open: false }).includes("Documents of the project (id — title):\nd1 — Rents") && askRules.includes("12. A change anywhere in the project") && askRules.includes("- edit_note {noteId, content, description}"));
   await send([documentLayer(title, pageBlocks, null, null), rulesLayer(askRules), materialLayer(material ?? ""), ...turns, { role: "user", content: ask1 }], "medium");
   const e = captured[captured.length - 1];
   check("This page reads the selection chat's document entry", JSON.stringify(systemOf(e)[0]) === JSON.stringify(systemOf(a)[0]));

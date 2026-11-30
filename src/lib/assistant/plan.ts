@@ -137,9 +137,17 @@ export const actionSchema = z.discriminatedUnion("type", [
     markdown: z.string().min(1).max(DOCUMENT_MARKDOWN_MAX),
     description,
   }),
+  // A note's or an annotation's text written anew (SPEC.md §7): content is
+  // its whole new text. The edit notice carries it; nothing is written
+  // before the reader approves.
+  z.object({ type: z.literal("edit_note"), noteId: z.string().min(1).max(64), content: z.string().min(1).max(50_000), description }),
 ]);
 
-export type RawAction = z.infer<typeof actionSchema>;
+/** documentId: the document the action changes, when the model names one
+    (an action that names no block of it); read beside the schema
+    (readActions). The plan finds the document of every other action from
+    its blocks (lib/assistant/project-plan.ts). */
+export type RawAction = z.infer<typeof actionSchema> & { documentId?: string };
 
 // The most actions one plan carries.
 export const ACTIONS_MAX = 20;
@@ -245,6 +253,7 @@ function inferType(fields: Record<string, unknown>, edits?: DocumentEdits): stri
   if (has("blockId") && has("quote") && has("color")) return "highlight";
   if (has("blockId") && has("quote") && (has("href") || has("toDocumentId"))) return "link";
   if (has("title") && has("markdown")) return "create_document";
+  if (has("noteId") && has("content")) return "edit_note";
   if (has("content")) return "add_note";
   if ("afterBlockId" in fields && has("text")) return "insert_paragraph";
   return "";
@@ -257,7 +266,8 @@ export function readActions(value: unknown, edits?: DocumentEdits): ReadActions 
   for (const item of list.slice(0, ACTIONS_MAX)) {
     const parsed = actionSchema.safeParse(lenient(item, edits));
     if (parsed.success) {
-      read.actions.push(parsed.data);
+      const named = item && typeof item === "object" ? (item as Record<string, unknown>).documentId : undefined;
+      read.actions.push(typeof named === "string" && named ? { ...parsed.data, documentId: named } : parsed.data);
       continue;
     }
     const fields = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
@@ -297,6 +307,8 @@ const ACTION_LINES: Record<RawAction["type"], string> = {
   rename_speaker: "- rename_speaker {speakerId, name, description} — rename a voice on every line it says.",
   create_document:
     "- create_document {title, markdown, description} — a new document of the project written from the material: a summary, a study guide, action items, an outline, a glossary. markdown: the whole new document; ## headings for its parts, paragraphs and - lists in plain words, and > quote lines, each one passage of one block copied word for word (a sentence or more), which becomes a link back to its place; a quote that is not the document's exact words is left out. Only when the message asks for a new document, page, or doc; never for notes, and never for words added to the open document.",
+  edit_note:
+    "- edit_note {noteId, content, description} — write a note's or an annotation's text anew: noteId is the id of its [note <id>] tag, content its whole new text, with every word that stays.",
   revise:
     "- revise {instruction, blockIds?, sections?, description} — a change to many blocks at once: the spelling or grammar across the document, its register, a section rewritten. The document is read part by part, and the edit of each block comes to the plan card. instruction: what the passes must do, in the assistant's words, so that it runs without the message: the kind of change, where, and the shape of the result, under 150 words; never the changed text itself, the errors found, or the sentences to change: the passes find them. blockIds: the blocks whose words the message names or quotes, and only those; a heading in blockIds is the heading alone. sections: the ids of the headings whose whole section the change covers, only when the message names a section as a whole (\"rewrite the Evidence section\"); a section is its heading and every block under it, down to the next heading of its level. A change to some lines or paragraphs under a heading names those blocks in blockIds, never the heading in sections. In the selection chat a command about the selection leaves blockIds and sections out: the selected blocks are the scope. A change the message asks for across the document (every, all, throughout, the document) leaves blockIds and sections out. reorder: true when the change moves blocks (group by theme, organize, put in order, move parts together): one pass reads the whole document and moves the blocks whole, never rewriting them, and adds a heading per group when the message asks for groups; the instruction still names every change to the words, and only those.",
 };
@@ -333,10 +345,11 @@ export const insertParagraphLine = (): string => ACTION_LINES.insert_paragraph;
 /** The action types as the prompts list them, one line per type: on a
     document with rich text, suggest in place of the block actions; on a
     document that takes no edits, neither; the transcript's actions on a
-    video's or an audio's document alone. */
-export function actionLines(edits: DocumentEdits, media = false): string[] {
+    video's or an audio's document alone; edit_note where the plan reads the
+    project's notes (the sidebar assistant). */
+export function actionLines(edits: DocumentEdits, media = false, notes = false): string[] {
   return (Object.keys(ACTION_LINES) as RawAction["type"][])
-    .filter((type) => fitsDocument(type, edits) && (media || !MEDIA_ACTIONS.has(type)))
+    .filter((type) => fitsDocument(type, edits) && (media || !MEDIA_ACTIONS.has(type)) && (notes || type !== "edit_note"))
     .map((type) => ACTION_LINES[type]);
 }
 
@@ -376,6 +389,9 @@ export type PlanContext = {
   // §7, words from a figure): new blocks right after it hold words read
   // from the picture, which the document's text cannot ground.
   figureBlockId?: string | null;
+  // The project's notes and annotations an edit_note may name, by id.
+  // Absent: the plan takes no edit_note (the selection chat).
+  notes?: Map<string, { content: string; annotation: boolean }>;
   t: TFunc;
 };
 
@@ -496,6 +512,14 @@ export function enrichActions(
       case "add_section":
         actions.push(action);
         continue;
+      case "edit_note": {
+        const note = ctx.notes?.get(action.noteId);
+        if (!note) warnings.push(t("api.warnNoteNotFound", { description: action.description }));
+        else if (note.content.trim() !== action.content.trim()) {
+          actions.push({ type: "edit_note", noteId: action.noteId, content: action.content, before: note.content, annotation: note.annotation, description: action.description });
+        }
+        continue;
+      }
       case "create_document": {
         const made = resolveDocumentQuotes(action.markdown, ctx);
         if (made.dropped > 0) warnings.push(t("api.warnQuotesDropped", { n: made.dropped, s: made.dropped === 1 ? "" : "s", description: action.description }));

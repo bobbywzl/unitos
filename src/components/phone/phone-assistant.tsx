@@ -127,6 +127,7 @@ export function PhoneAssistant({ project }: { project: PhoneProject }) {
           body: JSON.stringify({
             notebookId: project.id,
             scope: "notebook",
+            actions: false,
             task: "ask",
             question: q,
             web,

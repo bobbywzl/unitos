@@ -506,7 +506,21 @@ export type AssistantAction =
   // its title and its markdown, and the passages its quote lines copy, each
   // resolved to the open document's words (line: the line's index in the
   // markdown), so the new document links back to its sources.
-  | { type: "create_document"; title: string; markdown: string; quotes: (AssistantAnchor & { documentId: string; line: number })[]; description: string };
+  | { type: "create_document"; title: string; markdown: string; quotes: (AssistantAnchor & { documentId: string; line: number })[]; description: string }
+  // A note's or an annotation's text written anew (`before`: its text now).
+  // The edit notice carries it, never the plan card.
+  | NoteEditAction;
+
+export type NoteEditAction = { type: "edit_note"; noteId: string; content: string; before: string; annotation: boolean; description: string };
+
+/** The actions the assistant proposes on one document that is not the open
+    one (SPEC.md §7): the edit notice lists them, and that document's reader
+    takes them once the reader opens it. */
+export type PlanGroup = { documentId: string; title: string; actions: AssistantAction[]; warnings: string[] };
+
+/** The plan as the sidebar assistant's route sends it: the open document's
+    actions, the other documents', and the edits of notes and annotations. */
+export type ProjectPlan = { actions: AssistantAction[]; warnings: string[]; elsewhere?: PlanGroup[]; notes?: NoteEditAction[] };
 
 export type AssistantPlan = {
   reply: string | null;

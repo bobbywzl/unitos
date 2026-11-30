@@ -229,6 +229,7 @@ export const zh: Record<keyof typeof en, string> = {
   actionSetSpeaker: "说话人",
   actionRenameSpeaker: "重命名",
   actionDocument: "新文档",
+  actionEditNote: "编辑笔记",
   documentCreated: "新文档：{title}",
   detailDocument: "“{title}” · {n} 条引文链接回原文",
   detailInto: "添加到 {where} · “{quote}”",

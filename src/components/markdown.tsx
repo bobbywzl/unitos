@@ -573,7 +573,7 @@ function Image({ src, alt }: Override<"img">) {
 // the hidden Annotations section). An annotation opens on its mark: its card
 // in the Annotations tab when its document is open, else the reader on its
 // document. A note opens in the notes tray.
-async function showCitedNote(noteId: string, go: (href: string) => void): Promise<void> {
+export async function showCitedNote(noteId: string, go: (href: string) => void): Promise<void> {
   const showNote = () => {
     window.dispatchEvent(new CustomEvent("dissect:show-note", { detail: { noteId } }));
   };

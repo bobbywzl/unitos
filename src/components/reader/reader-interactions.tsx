@@ -874,6 +874,7 @@ const ACTION_LABEL_KEY: Record<AssistantAction["type"], TKey> = {
   set_speaker: "reader.actionSetSpeaker",
   rename_speaker: "reader.actionRenameSpeaker",
   create_document: "reader.actionDocument",
+  edit_note: "reader.actionEditNote",
 };
 
 // The assistant's commands on selected words (SPEC.md §29), in the chips'
@@ -2285,8 +2286,10 @@ export function ReaderInteractions({
   // split reader has two of these; the document id picks the one.
   useEffect(() => {
     const onPlan = (e: Event) => {
-      const detail = (e as CustomEvent<{ documentId: string; actions: AssistantAction[]; warnings: string[] }>).detail;
+      const detail = (e as CustomEvent<{ documentId: string; actions: AssistantAction[]; warnings: string[]; taken?: boolean }>).detail;
       if (!detail || detail.documentId !== documentId) return;
+      // The edit notice reads this: the document's reader has the plan.
+      detail.taken = true;
       const actions = offerFigureSuggestionsRef.current(detail.actions);
       if (actions.length === 0) return;
       parkPlan(null);

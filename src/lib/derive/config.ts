@@ -1,7 +1,7 @@
 import type { DerivationType } from "@prisma/client";
 import { isLang, LANG_COOKIE } from "@/lib/i18n/config";
 import { translate } from "@/lib/i18n/dictionaries";
-import type { AssistantAction } from "@/lib/types";
+import type { ProjectPlan } from "@/lib/types";
 
 // The models (SPEC.md §2). The assistant — its answers and its edit
 // commands — runs on Claude Sonnet 5.5 (CLAUDE_SONNET_5_5 below): it reads
@@ -475,17 +475,16 @@ export const STREAM_PLAN_TOKEN = "\u0000plan\u0000";
 
 export function splitStreamPlan(text: string): {
   text: string;
-  plan: { actions: AssistantAction[]; warnings: string[] } | null;
+  plan: ProjectPlan | null;
 } {
   const at = text.indexOf(STREAM_PLAN_TOKEN);
   if (at === -1) return { text, plan: null };
-  let plan: { actions: AssistantAction[]; warnings: string[] } | null = null;
+  let plan: ProjectPlan | null = null;
   try {
-    const parsed = JSON.parse(text.slice(at + STREAM_PLAN_TOKEN.length)) as {
-      actions?: AssistantAction[];
-      warnings?: string[];
-    };
-    plan = { actions: parsed.actions ?? [], warnings: parsed.warnings ?? [] };
+    const parsed = JSON.parse(text.slice(at + STREAM_PLAN_TOKEN.length)) as Partial<ProjectPlan>;
+    // elsewhere: the other documents' actions; notes: the edits of notes
+    // and annotations. Both go to the edit notice.
+    plan = { actions: parsed.actions ?? [], warnings: parsed.warnings ?? [], elsewhere: parsed.elsewhere ?? [], notes: parsed.notes ?? [] };
   } catch {
     // Still streaming, or cut off: no plan yet.
   }

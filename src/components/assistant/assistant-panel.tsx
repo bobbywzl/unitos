@@ -23,7 +23,7 @@ import { pickDriveFiles } from "@/lib/drive/picker-client";
 import { DRIVE_ASSISTANT_MIME_TYPES, type DrivePickedFile } from "@/lib/drive/types";
 import { useImeGuard } from "@/lib/ime";
 import { imageUrl, refuseImage, uploadImage } from "@/lib/images";
-import type { AssistantAction, SummaryDepth, SummaryLevels } from "@/lib/types";
+import type { AssistantAction, NoteEditAction, PlanGroup, SummaryDepth, SummaryLevels } from "@/lib/types";
 import { UPLOAD_CHUNK_BYTES } from "@/lib/video/types";
 import {
   ANSWER_MARK,
@@ -40,6 +40,7 @@ import {
   type AnswerComment,
 } from "@/components/assistant/answer-tools";
 import { ThinkingChips, useThinking } from "@/components/assistant/thinking-chips";
+import { proposeEdits, type EditCommand } from "@/lib/assistant/edit-notice";
 import { queuedKey } from "@/components/assistant/queued-list";
 import {
   hasSuggestRun,
@@ -113,17 +114,24 @@ type Turn = {
   // The plan the answer came with (SPEC.md §7, This page scope): the actions
   // the reader approves in the plan card, and the warnings for the ones the
   // server dropped. Not saved: the conversation keeps the answer alone.
-  plan?: { actions: AssistantAction[]; warnings: string[] };
+  // elsewhere and notes: the changes outside the open document, which the
+  // edit notice carries; command: what their suggestions run with.
+  plan?: { actions: AssistantAction[]; warnings: string[]; elsewhere?: PlanGroup[]; notes?: NoteEditAction[]; command?: EditCommand };
   // The run of the assistant's suggestions the answer asked for (SPEC.md
   // §29), by its key: the row under the answer follows it. Not saved.
   suggest?: string;
 };
 const plural = (n: number) => (n === 1 ? "" : "s");
+// How many changes an answer proposed outside the open document.
+const elsewhereCount = (plan: NonNullable<Turn["plan"]>): number =>
+  (plan.elsewhere ?? []).reduce((n, g) => n + g.actions.length, 0) + (plan.notes?.length ?? 0);
 // An answer as the next message's history reads it: with the actions it
 // proposed named, so a later "implement" reads which change it confirms.
 const withProposed = (turn: Turn): string => {
   const proposed = [
     ...(turn.plan?.actions.map((a) => a.description) ?? []),
+    ...(turn.plan?.elsewhere?.flatMap((g) => g.actions.map((a) => `${a.description} (in ${g.title})`)) ?? []),
+    ...(turn.plan?.notes?.map((a) => a.description) ?? []),
     ...(turn.suggest ? ["suggestions on the page"] : []),
   ].filter(Boolean);
   return proposed.length > 0 ? `${turn.content}\n\nProposed actions: ${proposed.join("; ")}` : turn.content;
@@ -1529,7 +1537,8 @@ function AssistantPanelBody({
       const body = {
         notebookId,
         scope,
-        documentId: scope === "document" ? documentId : undefined,
+        // Project scope names the open document too: "here" means it.
+        documentId: documentId ?? undefined,
         task: "ask",
         question: q,
         web,
@@ -1538,7 +1547,7 @@ function AssistantPanelBody({
         images: images.map((img) => ({ id: img.id, name: img.name })),
         files,
         // Where "here" is on the open page (SPEC.md §29).
-        caretBlockId: scope === "document" && documentId ? caretBlockIn(documentId) : undefined,
+        caretBlockId: documentId ? caretBlockIn(documentId) : undefined,
       };
       const res = await modelFetch("/api/assistant", {
         method: "POST",
@@ -1565,20 +1574,34 @@ function AssistantPanelBody({
       // A failure mid-stream arrives in-band; an empty stream is a failure too.
       const { text: answered, error: streamError } = splitStreamError(streamed);
       const { text: written, plan } = splitStreamPlan(answered);
-      if (streamError || (!written.trim() && !plan?.actions.length)) {
+      const elsewhere = plan?.elsewhere ?? [];
+      const noteEdits = plan?.notes ?? [];
+      const proposed = [...(plan?.actions ?? []), ...elsewhere.flatMap((g) => g.actions), ...noteEdits];
+      if (streamError || (!written.trim() && proposed.length === 0)) {
         setAnswer("");
         throw new Error(streamError ?? t("assistant.emptyResponse"));
       }
       // An answer that is its actions alone reads as what they do.
-      const text = written.trim() ? written : plan!.actions.map((a) => a.description).filter(Boolean).join(" ");
+      const text = written.trim() ? written : proposed.map((a) => a.description).filter(Boolean).join(" ");
       // The assistant's suggestions go to the open page (SPEC.md §29); the
       // other actions go to the reader's plan card (SPEC.md §7), where they
       // wait for approval, and Undo follows them.
       const suggest = plan?.actions.find((a): a is SuggestAction => a.type === "suggest");
       const actions = plan?.actions.filter((a) => a.type !== "suggest") ?? [];
-      const shown = plan ? { actions, warnings: plan.warnings } : undefined;
+      // The changes outside the open document go to the edit notice, which
+      // opens each document at its change for approval.
+      const command: EditCommand = {
+        command: q.slice(0, 4000),
+        material: text.slice(0, 20_000),
+        history: history
+          .filter((turn) => turn.content.trim())
+          .slice(-20)
+          .map((turn) => ({ role: turn.role, content: turn.content.slice(0, 8000) })),
+      };
+      const shown = plan ? { actions, warnings: plan.warnings, elsewhere, notes: noteEdits, command } : undefined;
       setAnswer(text, shown, suggest && requestSuggestions(suggest, q, text, history));
       if (shown && actions.length > 0) proposePlan(shown);
+      proposeEdits(notebookId, elsewhere, noteEdits, command);
       void saveConversation(() => savedWith(text), sideChatKey).then(
         (saved) => {
           if (saved) releaseMessage(notebookId, message.key);
@@ -2179,6 +2202,23 @@ function AssistantPanelBody({
                         </button>
                       </div>
                     )}
+                    {turn.plan && (turn.plan.elsewhere?.length || turn.plan.notes?.length) ? (
+                      <div className="mt-2 flex items-center gap-2 text-[12px] text-sand-600">
+                        <span>
+                          {t("assistant.proposedEdits", {
+                            n: elsewhereCount(turn.plan),
+                            s: plural(elsewhereCount(turn.plan)),
+                          })}
+                        </span>
+                        <button
+                          onClick={() => proposeEdits(notebookId, turn.plan!.elsewhere ?? [], turn.plan!.notes ?? [], turn.plan!.command ?? { command: "", material: turn.content, history: [] })}
+                          data-track="assistant-review-edits"
+                          className="rounded-full bg-sand-100 px-2.5 py-0.5 font-semibold text-sand-700 hover:bg-sand-200"
+                        >
+                          {t("assistant.reviewEdits")}
+                        </button>
+                      </div>
+                    ) : null}
                     {turn.suggest && <SuggestionRow runKey={turn.suggest} withSummary />}
                     {turn.plan && turn.plan.warnings.length > 0 && (
                       <ul className="mt-2 flex flex-col gap-1 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2">

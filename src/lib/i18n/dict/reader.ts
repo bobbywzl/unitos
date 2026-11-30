@@ -261,6 +261,7 @@ export const en = {
   actionSetSpeaker: "Speaker",
   actionRenameSpeaker: "Rename",
   actionDocument: "New document",
+  actionEditNote: "Edit note",
   documentCreated: "New document: {title}",
   detailDocument: "“{title}” · {n} quote{s} linked back",
   detailInto: "into {where} · “{quote}”",

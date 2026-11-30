@@ -20,14 +20,8 @@ import {
   SUGGEST_DEADLINE_MS,
 } from "@/lib/derive/config";
 import { loadProfile, pageNames, sectionSkeleton } from "@/lib/derive/context";
-import {
-  scanActionsFence,
-  enrichActions,
-  parseActionsFence,
-  planShape,
-  splitActionsFence,
-  type DocumentEdits,
-} from "@/lib/assistant/plan";
+import { scanActionsFence, planShape, splitActionsFence, type DocumentEdits } from "@/lib/assistant/plan";
+import { projectPlan } from "@/lib/assistant/project-plan";
 import { runRevise } from "@/lib/assistant/revise";
 import { callForJson, httpFailure, modelErrorMessage } from "@/lib/derive/json-call";
 import { failureLine, wordedReason } from "@/app/api/assistant/failure-line";
@@ -61,12 +55,14 @@ export const maxDuration = 300;
 
 // Assistant panel with two scopes, both reading the digest (SPEC.md §7).
 // Scope ids stay as wire values: document = This page (the open document
-// whole), notebook = Project (this project whole). SYNTHESIS derivations;
+// whole), notebook = Project (this project whole). At both the assistant
+// may propose changes anywhere in the project. SYNTHESIS derivations;
 // transient output.
 const assistantSchema = z.object({
   notebookId: z.string().min(1),
   scope: z.enum(["document", "notebook"]),
-  // document scope: the open document.
+  // document scope: the open document. notebook scope: the document the
+  // reader shows, when there is one: "here" and "this document" mean it.
   documentId: z.string().min(1).optional(),
   task: z.enum(["ask", "contradictions", "gaps", "unsourced"]),
   question: z.string().max(4000).optional(),
@@ -85,9 +81,12 @@ const assistantSchema = z.object({
   // (lib/assistant/attachments.ts).
   images: z.array(attachedImageSchema).max(MAX_IMAGES_PER_MESSAGE).optional(),
   files: z.array(attachedFileSchema).max(MAX_FILES_PER_MESSAGE).optional(),
-  // document scope: the block the caret stands in, the "here" of a change
-  // to a document with rich text (SPEC.md §29).
+  // The block the caret stands in in the open document, the "here" of a
+  // change to a document with rich text (SPEC.md §29).
   caretBlockId: z.string().min(1).max(64).optional(),
+  // false: a surface with no reader and no edit notice (the phone page)
+  // takes no actions; the answer says where a change runs.
+  actions: z.boolean().optional(),
 });
 
 
@@ -234,54 +233,62 @@ async function handle(req: Request, t: TFunc) {
   const systemChars = layers.reduce((n, layer) => n + (typeof layer.content === "string" ? layer.content.length : 0), 0);
 
   const lang = await currentLang();
-  // This page scope (SPEC.md §7): the assistant may propose actions on the
-  // open document and the notes. The sections and the attached documents
-  // go in the prompt; the plan validates against them after the answer. A
-  // document with rich text changes through the assistant's suggestions
-  // (SPEC.md §29).
+  // Both scopes (SPEC.md §7): the assistant may propose actions on any
+  // document of the project, the notes, and the annotations. The sections
+  // and the attached documents go in the prompt; the plan validates each
+  // action against its own document after the answer
+  // (lib/assistant/project-plan.ts). A document with rich text changes
+  // through the assistant's suggestions (SPEC.md §29).
   const act =
-    data.task === "ask" && data.scope === "document"
+    data.task === "ask" && data.actions !== false
       ? await (async () => {
-          // Whether the document has rich text, never the rich text itself:
-          // an import's runs to megabytes.
-          const [sections, attached, [open]] = await Promise.all([
+          const [sections, attached] = await Promise.all([
             sectionSkeleton(data.notebookId),
             db.notebookDocument.findMany({
               where: { notebookId: data.notebookId },
               include: { document: { select: { id: true, title: true } } },
             }),
-            db.$queryRaw<{ richText: boolean; format: string | null }[]>`
-              SELECT ("richText" IS NOT NULL) AS "richText", "format" FROM "Document" WHERE "id" = ${data.documentId!}`,
           ]);
+          const attachedDocs = attached.map((nd) => nd.document);
+          // The open document: the scope's at This page; at Project scope
+          // the one the reader shows, when the panel names it.
+          const openDocumentId = data.documentId && attachedDocs.some((d) => d.id === data.documentId) ? data.documentId : null;
+          if (data.scope !== "document" || !openDocumentId) {
+            return { sections, attachedDocs, openDocumentId, page: null };
+          }
+          // Whether the document has rich text, never the rich text itself:
+          // an import's runs to megabytes.
+          const [open] = await db.$queryRaw<{ richText: boolean; format: string | null }[]>`
+              SELECT ("richText" IS NOT NULL) AS "richText", "format" FROM "Document" WHERE "id" = ${openDocumentId}`;
           // An import another account's project holds takes no edits.
           const edits: DocumentEdits =
-            !open || !takesSuggestions(open) ? "blocks" : (await importShared(data.documentId!)) ? "none" : "suggestions";
+            !open || !takesSuggestions(open) ? "blocks" : (await importShared(openDocumentId)) ? "none" : "suggestions";
           // What each sheet keeps as it is, for the rules on sheets; a
           // video's or an audio's voices, chapters, and anchored words; a
           // handwritten document's pages and the blocks of each page's words.
           const [sheets, transcript, pages] = await Promise.all([
             open?.format === "sheets"
               ? db.block
-                  .findMany({ where: { documentId: data.documentId!, type: "SHEET" }, orderBy: { order: "asc" }, select: { id: true, type: true, html: true } })
+                  .findMany({ where: { documentId: openDocumentId, type: "SHEET" }, orderBy: { order: "asc" }, select: { id: true, type: true, html: true } })
                   .then(sheetKeepLines)
               : [],
-            transcriptContext(data.documentId!),
+            transcriptContext(openDocumentId),
             db.block
-              .findFirst({ where: { documentId: data.documentId!, type: "PAGE" }, select: { id: true } })
+              .findFirst({ where: { documentId: openDocumentId, type: "PAGE" }, select: { id: true } })
               .then((page) =>
                 page
-                  ? db.block.findMany({ where: { documentId: data.documentId! }, orderBy: { order: "asc" }, select: { id: true, type: true, page: true } }).then(pageLines)
+                  ? db.block.findMany({ where: { documentId: openDocumentId }, orderBy: { order: "asc" }, select: { id: true, type: true, page: true } }).then(pageLines)
                   : [],
               ),
           ]);
-          return { sections, attachedDocs: attached.map((nd) => nd.document), edits, format: open?.format ?? null, sheets, transcript, pages };
+          return { sections, attachedDocs, openDocumentId, page: { edits, sheets, transcript, pages } };
         })()
       : null;
   const messages: ModelMessage[] = [...layers];
   if (data.task === "ask") {
-    // The rules layer (lib/assistant/context.ts), at This page scope: the
-    // action types and the rules for actions, the same for every message,
-    // so the cache reads them. The rules of the answer stay in the message.
+    // The rules layer (lib/assistant/context.ts): the action types and the
+    // rules for actions, the same for every message, so the cache reads
+    // them. The rules of the answer stay in the message.
     if (act) {
       messages.splice(
         rulesAt,
@@ -289,11 +296,12 @@ async function handle(req: Request, t: TFunc) {
         rulesLayer(
           synthesisActions({
             sections: act.sections,
-            otherDocuments: act.attachedDocs.filter((d) => d.id !== data.documentId),
-            edits: act.edits,
-            sheets: act.sheets,
-            pages: act.pages,
-            transcript: act.transcript?.lines ?? null,
+            otherDocuments: act.attachedDocs.filter((d) => d.id !== (data.scope === "document" ? act.openDocumentId : null)),
+            open: data.scope === "document",
+            edits: act.page?.edits,
+            sheets: act.page?.sheets,
+            pages: act.page?.pages,
+            transcript: act.page?.transcript?.lines ?? null,
           }),
         ),
       );
@@ -358,7 +366,8 @@ async function handle(req: Request, t: TFunc) {
       files,
       imageCount: parts.length,
       actions: act !== null,
-      caretBlockId: act ? data.caretBlockId : undefined,
+      openDocument: act?.openDocumentId ? (data.scope === "document" ? "scope" : "shown") : null,
+      caretBlockId: act?.openDocumentId ? data.caretBlockId : undefined,
     });
     messages.push({
       role: "user",
@@ -455,71 +464,70 @@ async function handle(req: Request, t: TFunc) {
     // while the model reasons or searches, the real reason on failure).
     const encoder = new TextEncoder();
     let cancelled = false;
-    // The plan (SPEC.md §7): the fence's content as actions, validated and
-    // enriched against the real document, so the client executes ready-made
-    // requests after the reader approves them. Each action that does not
-    // read is a warning and the others stand; a fence where nothing reads
-    // is one warning. A suggest action that does not read runs with the
-    // answer, which says what will change, as its instruction.
+    // The plan (SPEC.md §7): the fence's content as actions, each validated
+    // and enriched against its own document (lib/assistant/project-plan.ts),
+    // so the client executes ready-made requests after the reader approves
+    // them. Each action that does not read is a warning and the others
+    // stand; a fence where nothing reads is one warning. A suggest action
+    // that does not read runs with the answer, which says what will change,
+    // as its instruction.
     //
     // A revise action (a document without rich text) is read part by part
     // now (lib/assistant/revise.ts): the plan carries the block actions it
     // finds in its place. Heartbeat spaces keep the stream open meanwhile;
     // the answer's end is trimmed, so they never show.
     const planFrom = async (answer: string, content: string, send: (chunk: string) => void) => {
-      const raw = parseActionsFence(content, answer, act!.edits);
-      if (!raw) return { actions: [], warnings: [t("api.warnActionsUnreadable")] };
-      const blocks = await db.block.findMany({
-        where: { documentId: data.documentId! },
-        orderBy: { order: "asc" },
-        select: { id: true, type: true, text: true, html: true, startTime: true, endTime: true, speaker: true },
-      });
-      const ctx = {
-        documentId: data.documentId!,
-        edits: act!.edits,
-        format: act!.format,
-        blocks,
-        transcript: act!.transcript,
-        attachedIds: new Set(act!.attachedDocs.map((d) => d.id)),
-        sectionIds: new Set(act!.sections.map((s) => s.id)),
-        // A web search's pages are not kept: with the web on, new words go unchecked.
-        sources: data.web ? undefined : [question, ...files.map((f) => f.text ?? ""), ...(data.history ?? []).map((turn) => turn.content)],
-        t,
-      };
-      const plan = enrichActions(raw, ctx);
-      const revise = plan.actions.find((a) => a.type === "revise");
-      if (!revise) return plan;
+      const history = data.history ?? [];
       const heartbeat = setInterval(() => send(" "), HEARTBEAT_MS);
       try {
-        const document = await db.document.findUnique({ where: { id: data.documentId! }, select: { title: true, references: true } });
-        const deadline = AbortSignal.timeout(Math.max(1_000, started + SUGGEST_DEADLINE_MS - Date.now()));
-        const revised = await runRevise({
-          userId: user.id,
-          document: { title: document?.title ?? "", references: document?.references ?? null, blocks },
-          shape: planShape(ctx),
-          profile,
-          lang,
+        return await projectPlan({
+          content,
+          answer,
+          notebookId: data.notebookId,
+          openDocumentId: act!.openDocumentId,
+          openEdits: act!.page?.edits ?? null,
+          attached: act!.attachedDocs,
+          sectionIds: new Set(act!.sections.map((s) => s.id)),
+          // A web search's pages are not kept: with the web on, new words go
+          // unchecked. Words may come from any document or note of the
+          // project: an action copies or moves them across it.
+          sources: data.web
+            ? undefined
+            : [
+                question,
+                ...files.map((f) => f.text ?? ""),
+                ...history.map((turn) => turn.content),
+                answer,
+                ...digest.parts.documents.map((d) => d.text),
+                ...digest.parts.notes.map((n) => n.content),
+              ],
           t,
-          command: question,
-          instruction: revise.instruction,
-          material: answer.slice(0, 20_000) || null,
-          history: (data.history ?? [])
-            .filter((turn) => turn.content.trim())
-            .slice(-20)
-            .map((turn) => ({ role: turn.role, content: turn.content.slice(0, 8000) })),
-          blockIds: revise.blockIds,
-          sections: revise.sections,
-          reorder: revise.reorder,
-          caretBlockId: data.caretBlockId ?? null,
-          thinking: resolvedThinking(data.thinking, depthInput),
-          signal: AbortSignal.any([req.signal, deadline]),
-          deadline,
+          revise: ({ ctx, title, references, action }) => {
+            const deadline = AbortSignal.timeout(Math.max(1_000, started + SUGGEST_DEADLINE_MS - Date.now()));
+            return runRevise({
+              userId: user.id,
+              document: { title, references, blocks: ctx.blocks as Parameters<typeof runRevise>[0]["document"]["blocks"] },
+              shape: planShape(ctx),
+              profile,
+              lang,
+              t,
+              command: question,
+              instruction: action.instruction,
+              material: answer.slice(0, 20_000) || null,
+              history: history
+                .filter((turn) => turn.content.trim())
+                .slice(-20)
+                .map((turn) => ({ role: turn.role, content: turn.content.slice(0, 8000) })),
+              blockIds: action.blockIds,
+              sections: action.sections,
+              reorder: action.reorder,
+              caretBlockId: ctx.documentId === act!.openDocumentId ? (data.caretBlockId ?? null) : null,
+              thinking: resolvedThinking(data.thinking, depthInput),
+              signal: AbortSignal.any([req.signal, deadline]),
+              deadline,
+            });
+          },
         });
-        const at = plan.actions.indexOf(revise);
-        return {
-          actions: [...plan.actions.slice(0, at), ...revised.actions, ...plan.actions.slice(at + 1)],
-          warnings: [...plan.warnings, ...revised.warnings],
-        };
       } finally {
         clearInterval(heartbeat);
       }
@@ -537,9 +545,8 @@ async function handle(req: Request, t: TFunc) {
           }
         };
         // The answer streams up to the actions block; the block and what
-        // follows stay on the server. This page scope reads it as the plan;
-        // Project scope proposes nothing, so a block written there anyway is
-        // dropped: the reader never sees the JSON. Text that could still
+        // follows stay on the server, which reads it as the plan: the
+        // reader never sees the JSON. Text that could still
         // become the block (a fence whose JSON is not read yet) waits for
         // the next chunk (scanActionsFence).
         let relayed = "";
