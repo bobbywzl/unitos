@@ -6158,7 +6158,16 @@ export function ReaderInteractions({
         ) {
           return;
         }
-        showToast(t("reader.blockNotOpen"));
+        // A block of another document of the project (the assistant cites
+        // what it read through the project lookup): that document opens at
+        // the block. No document holds it: the toast.
+        void fetch(`/api/notebooks/${notebookId}/block?blockId=${encodeURIComponent(blockId)}`)
+          .then((res) => (res.ok ? (res.json() as Promise<{ documentId: string | null }>) : { documentId: null }))
+          .catch(() => ({ documentId: null }))
+          .then(({ documentId: holder }) => {
+            if (holder && holder !== documentId) router.push(`/n/${notebookId}?doc=${holder}&block=${blockId}`);
+            else showToast(t("reader.blockNotOpen"));
+          });
         return;
       }
       if (!part) {
@@ -6179,7 +6188,7 @@ export function ReaderInteractions({
     };
     window.addEventListener("dissect:flash-block", onFlashBlock);
     return () => window.removeEventListener("dissect:flash-block", onFlashBlock);
-  }, [t, jumpToWords]);
+  }, [t, jumpToWords, notebookId, documentId, router]);
 
   // Every toast fades after 5 seconds, action or not; the Undo toast after
   // the plan's actions stays UNDO_MS.
