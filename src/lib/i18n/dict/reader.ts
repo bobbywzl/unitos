@@ -31,6 +31,7 @@ export const en = {
   note: "Note",
   addToNotes: "Add to notes",
   addToNotesTitle: "Make a new note in {section} with the selection as its quote",
+  addToNotesPickTitle: "Pick the section of the new note",
   addToNotesMoreTitle: "Write the note, pick the section, or add to a note",
   // The Add to notes bubble: a comment field, the sections for a new note,
   // and Add to a note…, which appends the quote and the comment to a note.

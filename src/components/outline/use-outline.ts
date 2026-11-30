@@ -25,7 +25,7 @@ import { joinNoteContents } from "@/lib/notes/join";
 import { isEditingNote } from "@/components/outline/editing-notes";
 import { NOTE_BACK_EVENT, postUndoPill, usePostedUndo, type NoteBack, type UndoPillPost } from "@/lib/notes/undo-pill";
 import type { QuoteDrag } from "@/lib/quote-drag";
-import { appendToBody } from "@/lib/note-title";
+import { appendToBody, editDraft } from "@/lib/note-title";
 import type { NotebookView, NoteView, SectionView } from "@/lib/types";
 import { useT } from "@/components/lang-provider";
 import { useCollapsedView, type CollapsedView } from "@/components/use-collapsed-view";
@@ -225,6 +225,9 @@ export type OutlineActions = {
   /** The notes out in floating cards, in the order they were taken out. */
   floating: FloatingEdit[];
   floatNote: (edit: FloatingEdit) => void;
+  /** A note Add to notes just made (SPEC.md §6): it joins its section and
+      opens in a floating card, its editor open under the quote. */
+  floatAddedNote: (sectionId: string, id: string, content: string, row?: Partial<NoteView>) => void;
   /** A floating card's draft as it is typed, so docking can carry it. */
   floatingDraftChanged: (id: string, draft: string) => void;
   /** Close a note's floating card. reopen: the note's tray card opens its editor on the draft. */
@@ -529,6 +532,11 @@ export function useOutline(notebook: NotebookView, canEdit = true, documentId: s
   // card never re-renders the workspace.
   const [floating, setFloating] = useState<FloatingEdit[]>([]);
   const floatingDraft = useRef(new Map<string, string>());
+  // A note Add to notes just made, waiting for its place in the tree: a note
+  // in a section made in the same press comes with the refresh. Its card
+  // opens once the tree holds it, so the card never opens on a note it
+  // cannot find.
+  const [awaitedFloat, setAwaitedFloat] = useState<string | null>(null);
   if (prevSections !== notebook.sections) {
     setPrevSections(notebook.sections);
     setTree(notebook.sections);
@@ -536,6 +544,13 @@ export function useOutline(notebook: NotebookView, canEdit = true, documentId: s
     if (restored.length > 0) setBackSections((prev) => withoutKeys(prev, restored));
     const notesIn = [...backNotes.keys()].filter((id) => placeOf(notebook.sections, id));
     if (notesIn.length > 0) setBackNotes((prev) => withoutKeys(prev, notesIn));
+  }
+  const awaited = awaitedFloat ? placeOf(rawTree, awaitedFloat)?.note : undefined;
+  if (awaitedFloat && awaited) {
+    setAwaitedFloat(null);
+    // The editor opens with the caret under the quote (editDraft).
+    const edit = { id: awaited.id, draft: editDraft(awaited.content), original: awaited.content, editing: true };
+    setFloating((list) => [...list.filter((f) => f.id !== edit.id), edit]);
   }
 
   // Offline, the refresh waits for the network (SPEC.md §17, lib/offline/queue.ts).
@@ -1669,6 +1684,14 @@ export function useOutline(notebook: NotebookView, canEdit = true, documentId: s
       floatingDraft.current.set(edit.id, edit.draft);
       // A note already out keeps its card; the new landing takes its place.
       setFloating((list) => [...list.filter((f) => f.id !== edit.id), edit]);
+    },
+    floatAddedNote(sectionId, id, content, row) {
+      setTree((prev) =>
+        updateSection(prev, sectionId, (s) =>
+          s.notes.some((n) => n.id === id) ? s : { ...s, notes: [...s.notes, localNote(id, content, documentId, row)] },
+        ),
+      );
+      setAwaitedFloat(id);
     },
     floatingDraftChanged(id, draft) {
       floatingDraft.current.set(id, draft);

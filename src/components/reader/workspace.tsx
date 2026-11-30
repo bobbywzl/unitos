@@ -9,6 +9,7 @@ import type {
   HistoryEntry,
   GeneratedDocumentView,
   NotebookView,
+  NoteView,
   RecommendedLinkView,
 } from "@/lib/types";
 import {
@@ -536,6 +537,10 @@ export function Workspace({
     };
   }, [collapsed, split, revealTray]);
 
+  const floatAddedRef = useRef(actions.floatAddedNote);
+  useEffect(() => {
+    floatAddedRef.current = actions.floatAddedNote;
+  });
   // Issue cards jump to their note: open the tray on notes (below md, the
   // sheet), open the note if it is collapsed (the card listens for
   // dissect:open-note), scroll, flash.
@@ -578,6 +583,21 @@ export function Workspace({
           window.dispatchEvent(new CustomEvent("dissect:open-note", { detail: { noteId } })),
         );
       }, 100);
+    };
+    // A note Add to notes just made (SPEC.md §6): it opens in a floating
+    // card, as a note dragged out of the tray does, its editor open under
+    // the quote. On a phone, and for a note still in the offline queue, the
+    // tray shows it as before: a closed tray stays closed and the Notes
+    // button blooms.
+    const onFloatNote = (e: Event) => {
+      const { noteId, sectionId, content, row, queued } = (
+        e as CustomEvent<{ noteId: string; sectionId: string; content: string; row?: Partial<NoteView>; queued?: boolean }>
+      ).detail;
+      if (quietAdd.current.phone || queued === true || !canEdit) {
+        window.dispatchEvent(new CustomEvent("dissect:show-note", { detail: { noteId, quiet: true } }));
+        return;
+      }
+      floatAddedRef.current(sectionId, noteId, content, row);
     };
     // A mark the reader has no card for focuses its card in the Annotations
     // tab, opening the card if it is collapsed (dissect:open-annotation).
@@ -634,12 +654,14 @@ export function Workspace({
       setCorpusDistill({ shownId: distillationId });
     };
     window.addEventListener("dissect:show-note", onShowNote);
+    window.addEventListener("dissect:float-note", onFloatNote);
     window.addEventListener("dissect:focus-annotation", onFocusAnnotation);
     window.addEventListener("dissect:show-annotations", onShowAnnotations);
     window.addEventListener(OPEN_CONVERSATION_EVENT, onOpenConversation);
     window.addEventListener("dissect:open-corpus-distillation", onOpenCorpusDistillation);
     return () => {
       window.removeEventListener("dissect:show-note", onShowNote);
+      window.removeEventListener("dissect:float-note", onFloatNote);
       window.removeEventListener("dissect:focus-annotation", onFocusAnnotation);
       window.removeEventListener("dissect:show-annotations", onShowAnnotations);
       window.removeEventListener(OPEN_CONVERSATION_EVENT, onOpenConversation);
