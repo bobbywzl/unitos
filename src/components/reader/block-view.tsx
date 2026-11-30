@@ -150,6 +150,10 @@ export type Highlight = {
   // Closed, a stored AI annotation is its underline and its symbol alone,
   // so it never reads as the live selection (globals.css .tool-mark).
   open?: boolean;
+  // The assistant is answering on these words and its toolbar is closed
+  // (reader-interactions.tsx ASSISTANT_RUN_SOURCE): the mark pulses, and a
+  // click opens the toolbar again.
+  running?: boolean;
   // The tool's output continued into a conversation — Explain+, Simplify+,
   // Analyze+, Visualize+ (SPEC.md §21): the symbol carries a plus.
   plus?: boolean;
@@ -182,7 +186,7 @@ export function anchorClass(anchor: Highlight): string {
   // globals.css .tool-mark-*): its card closed, the underline and the
   // symbol alone, no fill; open, the fill in the same color.
   if (anchor.annotation && anchor.tool) {
-    return `${anchor.open ? "anchor-mark" : "tool-mark"} tool-mark-${anchor.tool}`;
+    return `${anchor.open ? "anchor-mark" : "tool-mark"} tool-mark-${anchor.tool}${anchor.running ? " tool-mark-running" : ""}`;
   }
   // A comment's mark fills in the comment color.
   if (anchor.annotation && anchor.comment && !anchor.color) return "comment-mark";

@@ -830,7 +830,7 @@ async function chatCompletion(body, res) {
 
 // The import's model (lib/claude.ts) speaks Anthropic's Messages API: the
 // same prompt sniffing, in the Messages response shape.
-function anthropicMessage(body, res) {
+async function anthropicMessage(body, res) {
   const all = [textOf(body.system), ...(body.messages ?? []).map((m) => textOf(m.content))].join(
     "\n",
   );
@@ -863,6 +863,7 @@ function anthropicMessage(body, res) {
       index: 0,
       content_block: { type: "text", text: "" },
     });
+    if (DELAY_MS) await sleep(DELAY_MS);
     for (let i = 0; i < text.length; i += 40) {
       send("content_block_delta", {
         type: "content_block_delta",
@@ -881,6 +882,7 @@ function anthropicMessage(body, res) {
     return;
   }
 
+  if (DELAY_MS) await sleep(DELAY_MS);
   res.writeHead(200, { "content-type": "application/json" });
   res.end(
     JSON.stringify({

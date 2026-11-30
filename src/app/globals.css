@@ -313,6 +313,26 @@ mark,
 .tool-mark:hover {
   background-color: var(--mark-bg);
 }
+/* The assistant is answering on these words with its toolbar closed
+   (block-view.tsx running): the fill pulses until the answer lands. */
+.tool-mark-running {
+  cursor: pointer;
+  background-color: var(--mark-bg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tool-mark-running {
+    animation: mark-running 1.4s ease-in-out infinite;
+  }
+}
+@keyframes mark-running {
+  0%,
+  100% {
+    background-color: transparent;
+  }
+  50% {
+    background-color: var(--mark-bg);
+  }
+}
 .salience-mark {
   --mark-bg: color-mix(in srgb, var(--sage-500) 28%, transparent);
   background-color: var(--mark-bg);
