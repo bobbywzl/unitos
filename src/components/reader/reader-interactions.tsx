@@ -1114,6 +1114,10 @@ type AssistantBar = {
   input: string;
   busy: boolean;
   error: string | null;
+  // Closed while its command runs (a press elsewhere, Escape): the run goes
+  // on, the box is not drawn, the passage keeps the assistant's mark, and a
+  // press on the mark draws the box again (ASSISTANT_RUN_SOURCE).
+  away?: boolean;
 };
 
 // The page editor's suggestion code, loaded with the first command: the
@@ -2415,6 +2419,8 @@ export function ReaderInteractions({
   }, [chatFocusTick]);
   // The assistant's bar at the bottom of the pane (SPEC.md §29).
   const [bar, setBar] = useState<AssistantBar | null>(null);
+  // The bar closed: gone, or away while its command runs.
+  const leftBar = (b: AssistantBar | null): AssistantBar | null => (b?.busy ? { ...b, away: true } : null);
   // Highlighting an answer in the chat card (SPEC.md §7): Start side chat,
   // Ask about this, Comment.
   const {
@@ -3016,7 +3022,7 @@ export function ReaderInteractions({
     explain: bubble ? `${bubble.run ?? ""}:${bubble.noteId ?? ""}:${bubble.kind}` : null,
     simplify: simplifyCard ? `${simplifyCard.run ?? ""}:${simplifyCard.noteId ?? ""}` : null,
     assistant: assistantChat ? `${assistantChat.noteId ?? ""}:${assistantChat.anchor?.blockId ?? ""}:${assistantChat.anchor?.startOffset ?? ""}` : null,
-    bar: bar ? bar.key : null,
+    bar: bar && !bar.away ? bar.key : null,
     comment: commentCard ? `${commentCard.noteId ?? ""}:${commentCard.anchor?.blockId ?? ""}` : null,
     link: linkCard ? linkCard.linkId : null,
     annotation: annotationCard ? annotationCard.sourceId : null,
@@ -3175,7 +3181,7 @@ export function ReaderInteractions({
     else if (layer === "assistant") {
       clearAnswerSelection();
       setAssistantChat(null);
-    } else if (layer === "bar") setBar(null);
+    } else if (layer === "bar") setBar(leftBar);
     else if (layer === "comment") setCommentCard(null);
     else if (layer === "link") setLinkCard(null);
     else if (layer === "annotation") setAnnotationCard(null);
@@ -5006,6 +5012,10 @@ export function ReaderInteractions({
       // The assistant is answering on these words: its toolbar opens again,
       // with the question and the thinking indicator.
       if (sourceId === ASSISTANT_RUN_SOURCE) {
+        if (barRef.current?.away) {
+          setBar((b) => (b?.away ? { ...b, away: false } : b));
+          return;
+        }
         const sent = aiSentRef.current;
         if (!sent) return;
         // After the frame in which the click's own mouseup reads the
@@ -8134,12 +8144,15 @@ export function ReaderInteractions({
         busy: false,
         messages: [...messages, { role: "user", content: text }, { role: "assistant", content: turn.reply, suggestKey: turn.suggestKey }],
       };
-      if (turn.suggestKey) setBar((b) => (same(b) ? { ...done, input: b.input } : b));
+      // Away: the suggestions are in the text with their cards, and the bar
+      // stays closed.
+      if (turn.suggestKey) setBar((b) => (same(b) ? (b.away ? null : { ...done, input: b.input }) : b));
       else if (same(barRef.current)) barToCard(done);
     } catch (err) {
       // Stopped: a typed instruction comes back to the field.
       const error = controller.signal.aborted ? null : failureLine(err, t);
-      setBar((b) => (same(b) ? { ...b, busy: false, error, input: b.input || (chip ? "" : text) } : b));
+      // Away: the bar shows again, with why and the instruction.
+      setBar((b) => (same(b) ? { ...b, busy: false, away: false, error, input: b.input || (chip ? "" : text) } : b));
     } finally {
       if (barAbortRef.current === controller) barAbortRef.current = null;
     }
@@ -8237,7 +8250,7 @@ export function ReaderInteractions({
   }
   const placeBarRef = useRef(placeBar);
   placeBarRef.current = placeBar;
-  const barOpenKey = bar?.key ?? null;
+  const barOpenKey = bar && !bar.away ? bar.key : null;
   useLayoutEffect(() => {
     if (!barOpenKey) return;
     const editor = barRef.current?.figure ? null : pageEditorIn(containerRef.current);
@@ -8276,12 +8289,12 @@ export function ReaderInteractions({
   }, [barOpenKey, barLanded, docsShift]);
 
   // A press anywhere but the bar closes it.
-  const barOpen = bar !== null;
+  const barOpen = bar !== null && !bar.away;
   useEffect(() => {
     if (!barOpen) return;
     const onDown = (e: PointerEvent) => {
       if (e.target instanceof Element && e.target.closest("[data-assistant-bar]")) return;
-      setBar(null);
+      setBar(leftBar);
     };
     document.addEventListener("pointerdown", onDown, true);
     return () => document.removeEventListener("pointerdown", onDown, true);
@@ -10164,14 +10177,26 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   // (a press elsewhere, Escape): the run goes on, its passage keeps the
   // assistant's mark, pulsing, and a click on the mark opens the toolbar
   // again with the question and the thinking indicator.
-  if (aiBusy && aiSent && popover?.anchor !== aiSent.from && !aiSent.toolbar.figure && !richText) {
-    segmentsOf(aiSent.from).forEach((s, i) => {
+  // The page editor's bar the same: its passage keeps the mark while its
+  // command runs, pulsing once the bar is closed.
+  // The page editor draws no tint under its open toolbar (above): there the
+  // passage keeps the mark while the toolbar is open too.
+  const toolbarAway = popover?.anchor !== aiSent?.from;
+  const toolbarRun =
+    aiBusy && aiSent && !aiSent.toolbar.figure && (toolbarAway || (richText && !isCoreKey(aiSent.from.blockId)))
+      ? aiSent.from
+      : null;
+  const barRun = bar?.busy && !bar.figure ? bar.anchor : null;
+  const runAnchor = toolbarRun ?? barRun;
+  const runAway = toolbarRun !== null ? toolbarAway : bar?.away === true;
+  if (runAnchor) {
+    segmentsOf(runAnchor).forEach((s, i) => {
       highlightsByBlock[s.blockId] = [
         ...(highlightsByBlock[s.blockId] ?? []),
         {
           ...thinAssistantMark(s.startOffset, s.endOffset),
           sourceId: ASSISTANT_RUN_SOURCE,
-          running: true,
+          running: runAway,
           chipless: i > 0,
         },
       ];
@@ -12437,8 +12462,8 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
       {/* The assistant's box (SPEC.md §29), at the words where the toolbox
           stood (placeBar): the status of its edit, the field, the commands,
           and the foot row Viewing's box has. */}
-      <Presence show={bar !== null} exit="pop">
-      {bar && (
+      <Presence show={bar !== null && !bar.away} exit="pop">
+      {bar && !bar.away && (
         <div
           ref={barBoxRef}
           data-assistant-bar
