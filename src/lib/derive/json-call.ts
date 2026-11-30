@@ -1,3 +1,4 @@
+import { stripCiteTags } from "@/lib/cite-tags";
 import type { WebSources } from "@/lib/web-search";
 import { APICallError, generateText, RetryError, type ModelMessage, type ToolSet } from "ai";
 import type { LanguageModel } from "ai";
@@ -149,7 +150,9 @@ export async function callForJson<S extends z.ZodType>(params: {
         params.toolCallUsd && toolCalls > 0 ? computeCostUsd(usage.model, tokens) + toolCalls * params.toolCallUsd : undefined,
       );
     }
-    return { text: result.text, finishReason: result.finishReason };
+    // A web turn's text carries cite tags (lib/cite-tags.ts): they come off
+    // before the JSON is read.
+    return { text: params.tools ? stripCiteTags(result.text) : result.text, finishReason: result.finishReason };
   };
   // A Claude call the safety classifiers declined runs once more on the
   // fallback model. Direct to Anthropic, the request's own `fallbacks`
