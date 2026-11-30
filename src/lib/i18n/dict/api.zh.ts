@@ -122,7 +122,6 @@ export const zh: Record<keyof typeof en, string> = {
   warnSourceQuoteNotFound: "笔记出处已丢弃：未找到该引文。（{description}）",
   warnBlockNotFoundOrNotText: "已跳过：未找到块或不是文本块。（{description}）",
   warnQuoteNotFound: "已跳过：块中未找到该引文。（{description}）",
-  warnNoteNotFound: "已跳过：未找到笔记。（{description}）",
   warnBlockNotFound: "已跳过：未找到块。（{description}）",
   warnOnlyTextEdited: "已跳过：只有文本块可以编辑。（{description}）",
   warnLinkTargetNotAttached: "已跳过：链接目标不是此项目中的另一个文档。（{description}）",

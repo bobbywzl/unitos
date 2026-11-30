@@ -482,9 +482,8 @@ export function splitStreamPlan(text: string): {
   let plan: ProjectPlan | null = null;
   try {
     const parsed = JSON.parse(text.slice(at + STREAM_PLAN_TOKEN.length)) as Partial<ProjectPlan>;
-    // elsewhere: the other documents' actions; notes: the edits of notes
-    // and annotations. Both go to the edit notice.
-    plan = { actions: parsed.actions ?? [], warnings: parsed.warnings ?? [], elsewhere: parsed.elsewhere ?? [], notes: parsed.notes ?? [] };
+    // elsewhere: the other documents' actions, which go to the edit notice.
+    plan = { actions: parsed.actions ?? [], warnings: parsed.warnings ?? [], elsewhere: parsed.elsewhere ?? [] };
   } catch {
     // Still streaming, or cut off: no plan yet.
   }

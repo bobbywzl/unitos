@@ -23,7 +23,7 @@ import { pickDriveFiles } from "@/lib/drive/picker-client";
 import { DRIVE_ASSISTANT_MIME_TYPES, type DrivePickedFile } from "@/lib/drive/types";
 import { useImeGuard } from "@/lib/ime";
 import { imageUrl, refuseImage, uploadImage } from "@/lib/images";
-import type { AssistantAction, NoteEditAction, PlanGroup, SummaryDepth, SummaryLevels } from "@/lib/types";
+import type { AssistantAction, PlanGroup, SummaryDepth, SummaryLevels } from "@/lib/types";
 import { UPLOAD_CHUNK_BYTES } from "@/lib/video/types";
 import {
   ANSWER_MARK,
@@ -114,9 +114,9 @@ type Turn = {
   // The plan the answer came with (SPEC.md §7, This page scope): the actions
   // the reader approves in the plan card, and the warnings for the ones the
   // server dropped. Not saved: the conversation keeps the answer alone.
-  // elsewhere and notes: the changes outside the open document, which the
-  // edit notice carries; command: what their suggestions run with.
-  plan?: { actions: AssistantAction[]; warnings: string[]; elsewhere?: PlanGroup[]; notes?: NoteEditAction[]; command?: EditCommand };
+  // elsewhere: the changes to other documents, which the edit notice
+  // carries; command: what their suggestions run with.
+  plan?: { actions: AssistantAction[]; warnings: string[]; elsewhere?: PlanGroup[]; command?: EditCommand };
   // The run of the assistant's suggestions the answer asked for (SPEC.md
   // §29), by its key: the row under the answer follows it. Not saved.
   suggest?: string;
@@ -124,14 +124,13 @@ type Turn = {
 const plural = (n: number) => (n === 1 ? "" : "s");
 // How many changes an answer proposed outside the open document.
 const elsewhereCount = (plan: NonNullable<Turn["plan"]>): number =>
-  (plan.elsewhere ?? []).reduce((n, g) => n + g.actions.length, 0) + (plan.notes?.length ?? 0);
+  (plan.elsewhere ?? []).reduce((n, g) => n + g.actions.length, 0);
 // An answer as the next message's history reads it: with the actions it
 // proposed named, so a later "implement" reads which change it confirms.
 const withProposed = (turn: Turn): string => {
   const proposed = [
     ...(turn.plan?.actions.map((a) => a.description) ?? []),
     ...(turn.plan?.elsewhere?.flatMap((g) => g.actions.map((a) => `${a.description} (in ${g.title})`)) ?? []),
-    ...(turn.plan?.notes?.map((a) => a.description) ?? []),
     ...(turn.suggest ? ["suggestions on the page"] : []),
   ].filter(Boolean);
   return proposed.length > 0 ? `${turn.content}\n\nProposed actions: ${proposed.join("; ")}` : turn.content;
@@ -1575,8 +1574,7 @@ function AssistantPanelBody({
       const { text: answered, error: streamError } = splitStreamError(streamed);
       const { text: written, plan } = splitStreamPlan(answered);
       const elsewhere = plan?.elsewhere ?? [];
-      const noteEdits = plan?.notes ?? [];
-      const proposed = [...(plan?.actions ?? []), ...elsewhere.flatMap((g) => g.actions), ...noteEdits];
+      const proposed = [...(plan?.actions ?? []), ...elsewhere.flatMap((g) => g.actions)];
       if (streamError || (!written.trim() && proposed.length === 0)) {
         setAnswer("");
         throw new Error(streamError ?? t("assistant.emptyResponse"));
@@ -1598,10 +1596,10 @@ function AssistantPanelBody({
           .slice(-20)
           .map((turn) => ({ role: turn.role, content: turn.content.slice(0, 8000) })),
       };
-      const shown = plan ? { actions, warnings: plan.warnings, elsewhere, notes: noteEdits, command } : undefined;
+      const shown = plan ? { actions, warnings: plan.warnings, elsewhere, command } : undefined;
       setAnswer(text, shown, suggest && requestSuggestions(suggest, q, text, history));
       if (shown && actions.length > 0) proposePlan(shown);
-      proposeEdits(notebookId, elsewhere, noteEdits, command);
+      proposeEdits(notebookId, elsewhere, command);
       void saveConversation(() => savedWith(text), sideChatKey).then(
         (saved) => {
           if (saved) releaseMessage(notebookId, message.key);
@@ -2202,7 +2200,7 @@ function AssistantPanelBody({
                         </button>
                       </div>
                     )}
-                    {turn.plan && (turn.plan.elsewhere?.length || turn.plan.notes?.length) ? (
+                    {turn.plan?.elsewhere?.length ? (
                       <div className="mt-2 flex items-center gap-2 text-[12px] text-sand-600">
                         <span>
                           {t("assistant.proposedEdits", {
@@ -2211,7 +2209,7 @@ function AssistantPanelBody({
                           })}
                         </span>
                         <button
-                          onClick={() => proposeEdits(notebookId, turn.plan!.elsewhere ?? [], turn.plan!.notes ?? [], turn.plan!.command ?? { command: "", material: turn.content, history: [] })}
+                          onClick={() => proposeEdits(notebookId, turn.plan!.elsewhere ?? [], turn.plan!.command ?? { command: "", material: turn.content, history: [] })}
                           data-track="assistant-review-edits"
                           className="rounded-full bg-sand-100 px-2.5 py-0.5 font-semibold text-sand-700 hover:bg-sand-200"
                         >

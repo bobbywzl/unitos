@@ -874,7 +874,6 @@ const ACTION_LABEL_KEY: Record<AssistantAction["type"], TKey> = {
   set_speaker: "reader.actionSetSpeaker",
   rename_speaker: "reader.actionRenameSpeaker",
   create_document: "reader.actionDocument",
-  edit_note: "reader.actionEditNote",
 };
 
 // The assistant's commands on selected words (SPEC.md §29), in the chips'

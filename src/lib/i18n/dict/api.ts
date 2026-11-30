@@ -139,7 +139,6 @@ export const en = {
   warnSourceQuoteNotFound: "Note source dropped: the quote was not found. ({description})",
   warnBlockNotFoundOrNotText: "Skipped: block not found or not text. ({description})",
   warnQuoteNotFound: "Skipped: the quote was not found in its block. ({description})",
-  warnNoteNotFound: "Skipped: note not found. ({description})",
   warnBlockNotFound: "Skipped: block not found. ({description})",
   warnOnlyTextEdited: "Skipped: only text blocks can be edited. ({description})",
   warnLinkTargetNotAttached: "Skipped: the link target is not another attached document. ({description})",

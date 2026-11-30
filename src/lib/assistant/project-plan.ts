@@ -14,16 +14,16 @@ import {
   type ReadActions,
 } from "@/lib/assistant/plan";
 import { transcriptContext } from "@/lib/assistant/transcript";
-import type { AssistantAction, NoteEditAction, PlanGroup, ProjectPlan } from "@/lib/types";
+import type { AssistantAction, PlanGroup, ProjectPlan } from "@/lib/types";
 
 // The sidebar assistant's plan across the project (SPEC.md §7): an action
-// may change any document of the project, a note, or an annotation, at both
-// scopes. Each action goes to the document its blocks stand in (else the
+// may change any document of the project, at both scopes. It never rewrites
+// a note or an annotation the reader has. Each action goes to the document its blocks stand in (else the
 // document it names, else the open one), and every document's actions are
 // validated against that document by the plan's one code path
 // (enrichActions). The open document's actions go to its plan card or its
-// suggestions as before; the other documents' and the notes' go to the edit
-// notice, and nothing is written before the reader approves.
+// suggestions as before; the other documents' go to the edit notice, and
+// nothing is written before the reader approves.
 
 type RevisePart = Extract<AssistantAction, { type: "revise" }>;
 
@@ -168,10 +168,8 @@ export async function projectPlan(input: ProjectPlanInput): Promise<ProjectPlan>
   };
 
   const warnings = read.unreadable.map((u) => t("api.warnActionUnreadable", { description: u.label }));
-  const noteEdits = read.actions.filter((a) => a.type === "edit_note");
   const groups = new Map<string, RawAction[]>();
   for (const action of read.actions) {
-    if (action.type === "edit_note") continue;
     const documentId = documentOf(action);
     if (!documentId) {
       warnings.push(t("api.warnActionNotForDocument", { description: action.description }));
@@ -180,7 +178,7 @@ export async function projectPlan(input: ProjectPlanInput): Promise<ProjectPlan>
     groups.set(documentId, [...(groups.get(documentId) ?? []), action]);
   }
 
-  const plan: ProjectPlan = { actions: [], warnings, elsewhere: [], notes: [] };
+  const plan: ProjectPlan = { actions: [], warnings, elsewhere: [] };
   for (const [documentId, raw] of groups) {
     const isOpen = documentId === input.openDocumentId;
     const document = await documentContext(documentId, isOpen ? input.openEdits : null);
@@ -216,35 +214,6 @@ export async function projectPlan(input: ProjectPlanInput): Promise<ProjectPlan>
     }
   }
 
-  if (noteEdits.length > 0) {
-    // The project's own notes and annotations; an assistant conversation
-    // keeps its transcript in its content, which no edit rewrites.
-    const rows = await db.note.findMany({
-      where: {
-        id: { in: noteEdits.map((a) => a.noteId) },
-        section: { notebookId: input.notebookId },
-        sideChatOfId: null,
-        OR: [{ derivationType: null }, { derivationType: { not: "SYNTHESIS" } }],
-      },
-      select: { id: true, content: true, section: { select: { hidden: true } } },
-    });
-    const enriched = enrichActions(
-      { actions: noteEdits, unreadable: [] },
-      {
-        documentId: "",
-        edits: "none",
-        format: null,
-        blocks: [],
-        attachedIds,
-        sectionIds: input.sectionIds,
-        notes: new Map(rows.map((n) => [n.id, { content: n.content, annotation: n.section.hidden }])),
-        t,
-      },
-    );
-    plan.notes = enriched.actions.filter((a): a is NoteEditAction => a.type === "edit_note");
-    plan.warnings.push(...enriched.warnings);
-  }
   if (plan.elsewhere!.length === 0) delete plan.elsewhere;
-  if (plan.notes!.length === 0) delete plan.notes;
   return plan;
 }

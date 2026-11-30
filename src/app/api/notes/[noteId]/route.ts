@@ -64,10 +64,6 @@ const patchSchema = z.object({
   // An editor's Cancel (use-note-draft.ts): History starts a new entry for
   // this write, so the text it replaces stays a version (SPEC.md §12).
   newEdit: z.boolean().optional(),
-  // The assistant's edit of a note (the edit notice, SPEC.md §7): the text
-  // this write replaces is kept as a version first, when History does not
-  // hold it yet, so no words of the note are lost.
-  keepBefore: z.boolean().optional(),
   // A draft left of a note that is not in the project's notes on load
   // (use-outline.ts): its words go to a new note when the note is gone. A
   // note that still exists refuses the write; its own project's load saves
@@ -297,12 +293,6 @@ async function writeNote(noteId: string, data: PatchData, t: T, keptAs?: string)
         });
         // A changed text is the note's history (SPEC.md §12).
         if (content !== undefined && content !== stored) {
-          if (data.keepBefore) {
-            const last = await tx.noteEdit.findFirst({ where: { noteId }, orderBy: { createdAt: "desc" }, select: { content: true } });
-            if (!last || last.content.trim() !== stored.trim()) {
-              await tx.noteEdit.create({ data: { noteId, userId: note.createdById, content: stored } });
-            }
-          }
           await recordNoteEdit(noteId, access.user.id || null, content, tx, { before: stored, fresh: data.newEdit === true });
           // A quote deleted from the note takes its source with it: the mark
           // in the reader no longer points at a note that lost the words
