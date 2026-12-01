@@ -113,6 +113,4 @@ export const en = {
   themeLightDesc: "Always light",
   themeDark: "Dark",
   themeDarkDesc: "Always dark",
-  themeSystem: "System",
-  themeSystemDesc: "Follow the device",
 };

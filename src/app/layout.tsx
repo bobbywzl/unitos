@@ -46,14 +46,13 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#1a1714" },
-    { color: "#f5ead8" },
-  ],
 };
 
-// Applies the stored theme before paint; follows the system while theme is "system".
-const themeScript = `(function(){try{var m=window.matchMedia("(prefers-color-scheme: dark)");function a(){var t=localStorage.getItem("theme");document.documentElement.classList.toggle("dark",t==="dark"||(t!=="light"&&m.matches));}a();m.addEventListener("change",a);}catch(e){}})();`;
+// Applies the stored theme before paint. The theme is the one the reader
+// picked in Settings (light until then); the device's setting never changes it.
+// A pick in another tab arrives by the storage event. The script owns the
+// theme-color tag, so the browser's bar matches the theme.
+const themeScript = `(function(){try{var c=document.createElement("meta");c.name="theme-color";document.head.appendChild(c);function a(){var d=false;try{d=localStorage.getItem("theme")==="dark";}catch(e){}document.documentElement.classList.toggle("dark",d);c.content=d?"#1a1714":"#f5ead8";}a();window.addEventListener("storage",function(e){if(e.key===null||e.key==="theme")a();});}catch(e){}})();`;
 
 // Everything under the language provider: the page and the app-wide layers.
 function shell(children: React.ReactNode) {

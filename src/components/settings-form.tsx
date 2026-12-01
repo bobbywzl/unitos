@@ -19,40 +19,49 @@ import type { SubscriptionSummary } from "@/lib/billing/subscription";
 import { StorageBar } from "@/components/storage-bar";
 import { SubscriptionPanel } from "@/components/billing/subscription-panel";
 
-type Theme = "light" | "dark" | "system";
+type Theme = "light" | "dark";
 
 const THEMES: { value: Theme; label: TKey; description: TKey }[] = [
   { value: "light", label: "settings.themeLight", description: "settings.themeLightDesc" },
   { value: "dark", label: "settings.themeDark", description: "settings.themeDarkDesc" },
-  { value: "system", label: "settings.themeSystem", description: "settings.themeSystemDesc" },
 ];
 
 // The operator's contact for deletion requests — the address the Privacy
 // Policy names (dict/legal.ts).
 const CONTACT_EMAIL = "robertwzl311@gmail.com";
 
-// Theme lives in localStorage; the layout script applies it on load. This store
-// keeps the selected card in sync without effects.
+// Theme lives in localStorage; the layout script applies it on load. The theme
+// is the one picked here (light until then); the device's setting never
+// changes it. This store keeps the selected card in sync without effects, and
+// the storage event brings a pick made in another tab.
 const themeListeners = new Set<() => void>();
 
 function readTheme(): Theme {
-  const stored = localStorage.getItem("theme");
-  return stored === "light" || stored === "dark" ? stored : "system";
+  try {
+    return localStorage.getItem("theme") === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
 }
 
 function subscribeTheme(cb: () => void) {
   themeListeners.add(cb);
+  window.addEventListener("storage", cb);
   return () => {
     themeListeners.delete(cb);
+    window.removeEventListener("storage", cb);
   };
 }
 
 function setTheme(theme: Theme) {
-  localStorage.setItem("theme", theme);
-  const dark =
-    theme === "dark" ||
-    (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  try {
+    localStorage.setItem("theme", theme);
+  } catch {
+    // Storage is off: the theme holds for this page.
+  }
+  const dark = theme === "dark";
   document.documentElement.classList.toggle("dark", dark);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#1a1714" : "#f5ead8");
   for (const cb of themeListeners) cb();
 }
 
@@ -184,7 +193,7 @@ export function SettingsForm({
 }) {
   const t = useT();
   const lang = useLang();
-  const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "system");
+  const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "light");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [name, setName] = useState(account?.name ?? "");

@@ -99,6 +99,4 @@ export const zh: Record<keyof typeof en, string> = {
   themeLightDesc: "始终浅色",
   themeDark: "深色",
   themeDarkDesc: "始终深色",
-  themeSystem: "系统",
-  themeSystemDesc: "跟随设备",
 };
