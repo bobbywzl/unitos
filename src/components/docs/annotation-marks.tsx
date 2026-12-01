@@ -668,8 +668,17 @@ export const AnnotationMarks = Extension.create({
             // On a touch screen, which has no Ctrl+click, a tap on a mark
             // opens it in Editing too (tapMark).
             click(view, event) {
-              if (view.editable) return tapMark(view, event);
               const target = event.target instanceof Element ? event.target : null;
+              // The words the assistant is answering on (its box closed):
+              // a plain click in Editing draws the box again, as in Viewing.
+              // The mark goes when the answer lands, so the click costs the
+              // reader nothing: the caret is placed all the same.
+              const running = view.editable ? target?.closest(".tool-mark-running[data-docs-open]") : null;
+              if (running && !target?.closest("[data-anchor-skip]") && (window.getSelection()?.isCollapsed ?? true)) {
+                openMarkAt(running, { x: event.clientX, y: event.clientY });
+                return false;
+              }
+              if (view.editable) return tapMark(view, event);
               if (!target?.closest("[data-docs-open]") || target.closest("[data-anchor-skip]")) return false;
               if (!(window.getSelection()?.isCollapsed ?? true)) return false;
               if (openMarkAt(target, { x: event.clientX, y: event.clientY })) event.stopPropagation();

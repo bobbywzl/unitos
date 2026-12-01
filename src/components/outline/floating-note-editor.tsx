@@ -160,7 +160,19 @@ function landing(edit: FloatingEdit, width: number): Pos {
   }
   const tray = trayRect();
   const edge = tray ? tray.left : window.innerWidth - 52;
-  return clampPos({ left: edge - width - 24, top: 96 }, width);
+  const left = edge - width - 24;
+  return clampPos({ left, top: Math.max(96, underDocsHeader(left + width / 2)) }, width);
+}
+
+/** The top, on screen, under the page editor's header and its Unitos row
+    (Read aloud, Collapse), in the pane at x: the header stands over the
+    pane's cards, so a card that lands higher has its head hidden and the
+    row's buttons on its words. 0 in a pane with no page editor. */
+function underDocsHeader(x: number): number {
+  const header = findPane(x, 96 + 40)?.querySelector<HTMLElement>(".docs-header");
+  if (!header) return 0;
+  const row = header.querySelector<HTMLElement>(".docs-unitos-row")?.getBoundingClientRect();
+  return Math.max(header.getBoundingClientRect().bottom, row && row.height > 0 ? row.bottom : 0) + 8;
 }
 
 /** The reader pane under a point, else the first pane. Null when no article is open. */
