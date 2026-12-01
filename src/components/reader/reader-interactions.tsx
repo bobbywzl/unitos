@@ -5010,8 +5010,9 @@ export function ReaderInteractions({
       // Another pane owns marks this pane does not paint.
       if (!container || !markOfSource(container, sourceId)) return;
       // The assistant is answering on these words: its toolbar opens again,
-      // with the question and the thinking indicator.
-      if (sourceId === ASSISTANT_RUN_SOURCE) {
+      // with the question and the thinking indicator. On words another
+      // note or annotation marks too, the click is the run's while it runs.
+      if (sourceId === ASSISTANT_RUN_SOURCE || sources?.includes(ASSISTANT_RUN_SOURCE)) {
         if (barRef.current?.away) {
           setBar((b) => (b?.away ? { ...b, away: false } : b));
           return;
