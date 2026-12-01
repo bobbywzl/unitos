@@ -104,8 +104,12 @@ export const CORE_RULE =
 
 // The length line of an answer that explains: the shortest answer that
 // carries the core and its reasoning.
+// An answer is markdown: a tag would show as text, or be dropped
+// (lib/markdown-html.ts). Repeated exact wording (CLAUDE.md rule 7).
+export const NO_HTML_RULE = "Never write an HTML tag (<b>, <i>, <br>, <sup>): format with markdown.";
+
 export const ANSWER_LENGTH =
-  "Length: the shortest answer that carries the core and its reasoning. A lookup takes one to three sentences: a question of who, which, when, where, how many, or whether that the document answers in its own words, or what the document itself states about one thing (what it recommends, concludes, or reports). A question of meaning, argument, or interpretation that the document does not answer in one place (why, how two parts compare, what follows) usually takes 80 to 200 words; go longer only when the reader asks for detail or the reasoning needs more steps. Use markdown: short paragraphs, bold for the one or two key terms, no headings.";
+  `Length: the shortest answer that carries the core and its reasoning. A lookup takes one to three sentences: a question of who, which, when, where, how many, or whether that the document answers in its own words, or what the document itself states about one thing (what it recommends, concludes, or reports). A question of meaning, argument, or interpretation that the document does not answer in one place (why, how two parts compare, what follows) usually takes 80 to 200 words; go longer only when the reader asks for detail or the reasoning needs more steps. Use markdown: short paragraphs, bold for the one or two key terms, no headings. ${NO_HTML_RULE}`;
 
 // The assistant's answer (SPEC.md §7): the sidebar's and the selection chat's
 // reply carry these four in place of ANSWER_LENGTH, GROUNDING_RULE, and
@@ -171,7 +175,7 @@ export const ASSISTANT_GROUNDING =
 /** The assistant's style: PLAIN_RULE's plain words, with the labels the
     shape asks for. */
 export const ASSISTANT_STYLE =
-  `Style: work the whole answer out before you write a word; write only the result. Short sentences, one point per sentence. No idioms, no preamble, no filler, no restating the question, no point made twice. ${PLAIN_RULE} Where a term, a step, or a wrong assumption would trip this reader up, clear it in one line at the point where it comes up.`;
+  `Style: work the whole answer out before you write a word; write only the result. Short sentences, one point per sentence. No idioms, no preamble, no filler, no restating the question, no point made twice. ${PLAIN_RULE} Where a term, a step, or a wrong assumption would trip this reader up, clear it in one line at the point where it comes up. ${NO_HTML_RULE}`;
 
 // The connection line every template that reads the reader's notes and
 // annotations carries: what the reader already wrote is named where it bears
