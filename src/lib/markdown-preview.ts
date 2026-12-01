@@ -1,4 +1,5 @@
 import { stripCiteTags } from "@/lib/cite-tags";
+import { stripHtmlTags } from "@/lib/markdown-html";
 import { parseNote, visibleText } from "@/lib/note-markup";
 
 // Markdown as one plain line, for small previews (a collapsed note or
@@ -25,7 +26,9 @@ export function markdownPreview(text: string): string {
     // for a URL.
     .replace(BLOCK_TAG, "")
     .replace(IMAGE, "$1");
-  return visibleText(parseNote(source)).replace(/\s+/g, " ").trim();
+  // An HTML tag is no word (lib/markdown-html.ts); the note style tags stay
+  // for parseNote.
+  return visibleText(parseNote(stripHtmlTags(source))).replace(/\s+/g, " ").trim();
 }
 
 // The first words of a line that fit in max characters, cut at a word
