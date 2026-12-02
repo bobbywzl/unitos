@@ -60,6 +60,7 @@ import { findWeblinks } from "@/lib/weblinks";
 import { isImeKey, useImeGuard } from "@/lib/ime";
 import { isHeicFile } from "@/lib/image-jpeg";
 import { SPEECH_WAIT_MS, speakText } from "@/lib/voice/browser-voice";
+import { speechClip } from "@/lib/voice/pcm";
 import { imageFigureHtml, isImageFile } from "@/lib/images";
 import { markdownStyleKey } from "@/lib/markdown-style";
 import { reportError } from "@/lib/error-log";
@@ -7565,7 +7566,7 @@ export function ReaderInteractions({
         const detail = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(detail?.error ?? t("reader.voiceFailedStatus", { status: res.status }));
       }
-      const blob = await res.blob();
+      const blob = await speechClip(res);
       if (voiceRunRef.current !== run) return;
       const audio = new Audio(URL.createObjectURL(blob));
       voiceAudioRef.current = audio;

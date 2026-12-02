@@ -1,0 +1,80 @@
+// A stand-in for the Gemini Live API (lib/voice/live.ts), for local checks:
+// no call leaves this machine. One WebSocket server on :3397.
+//   GEMINI_API_KEY=mock GEMINI_LIVE_URL=ws://localhost:3397/live
+//
+// A text in: a tone as 24 kHz PCM, 50 ms per character, then turnComplete.
+// A recording in (activityStart … activityEnd): its transcript, in two
+// messages, then turnComplete: "heard <seconds> seconds", or MOCK_LIVE_WORDS.
+// A recording of silence (every sample near zero) has no words.
+//   MOCK_LIVE_REFUSE=top   refuses a setup with generationConfig (the other
+//                          place for responseModalities is then tried)
+//   MOCK_LIVE_REFUSE=all   refuses every setup (no credit)
+//   GET http://localhost:3397/log → what each session sent
+import http from "node:http";
+import { createRequire } from "node:module";
+
+const { WebSocketServer } = createRequire(import.meta.url)("ws");
+const PORT = Number(process.env.MOCK_LIVE_PORT ?? 3397);
+const log = [];
+
+const server = http.createServer((req, res) => {
+  if (req.method === "DELETE") log.length = 0;
+  res.writeHead(200, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(log));
+});
+const wss = new WebSocketServer({ server });
+
+function tone(seconds) {
+  const pcm = Buffer.alloc(Math.round(seconds * 24_000) * 2);
+  for (let i = 0; i < pcm.length / 2; i++) pcm.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / 24_000)), i * 2);
+  return pcm;
+}
+
+wss.on("connection", (ws, req) => {
+  const entry = { key: new URL(req.url, "http://x").searchParams.get("key"), setup: null, text: null, audioBytes: 0, mimeType: null };
+  log.push(entry);
+  let loud = false;
+  // Binary frames, as the real server sends.
+  const send = (message) => ws.send(Buffer.from(JSON.stringify(message)));
+  ws.on("message", (raw) => {
+    const message = JSON.parse(raw.toString());
+    if (message.setup) {
+      entry.setup = message.setup;
+      const refuse = process.env.MOCK_LIVE_REFUSE;
+      if (refuse === "all") return ws.close(1011, "You exceeded your current quota.");
+      if (refuse === "top" && message.setup.generationConfig) {
+        return ws.close(1007, 'Invalid JSON payload received. Unknown name "generationConfig" at \'setup\'');
+      }
+      return send({ setupComplete: {} });
+    }
+    const input = message.realtimeInput ?? {};
+    if (typeof input.text === "string") {
+      entry.text = input.text;
+      const said = input.text.replace(/^Read this text aloud, word for word:\n\n/, "");
+      const pcm = tone(said.length * 0.05);
+      for (let at = 0; at < pcm.length; at += 9600) {
+        send({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: pcm.subarray(at, at + 9600).toString("base64") } }] } } });
+      }
+      send({ serverContent: { generationComplete: true } });
+      send({ serverContent: { turnComplete: true } });
+    }
+    if (input.audio) {
+      const pcm = Buffer.from(input.audio.data, "base64");
+      entry.audioBytes += pcm.length;
+      entry.mimeType = input.audio.mimeType;
+      for (let i = 0; i + 1 < pcm.length && !loud; i += 2) if (Math.abs(pcm.readInt16LE(i)) > 300) loud = true;
+    }
+    if (input.activityEnd) {
+      if (loud) {
+        const words = process.env.MOCK_LIVE_WORDS ?? `heard ${(entry.audioBytes / 32_000).toFixed(1)} seconds`;
+        const half = Math.ceil(words.length / 2);
+        send({ serverContent: { inputTranscription: { text: words.slice(0, half) } } });
+        send({ serverContent: { inputTranscription: { text: words.slice(half) } } });
+      }
+      send({ serverContent: { modelTurn: { parts: [{ inlineData: { data: tone(0.1).toString("base64") } }] } } });
+      send({ serverContent: { turnComplete: true } });
+    }
+  });
+});
+
+server.listen(PORT, () => console.log(`mock Gemini Live on :${PORT}`));

@@ -14,6 +14,7 @@ import { newNoteId } from "@/lib/notes/client-id";
 import { saveNoteText } from "@/lib/notes/save-text";
 import { clearPhoneDraft, readPhoneDraft, readPhoneSection, writePhoneDraft, writePhoneSection } from "@/lib/phone-draft";
 import { recognitionCtor } from "@/lib/voice-typing";
+import { recordingForModel } from "@/lib/voice/pcm";
 
 // The phone page's Notes tab (SPEC.md §33): the section, its notes, and the
 // note box. A note is typed or spoken, and Add note writes it at the top of
@@ -265,10 +266,12 @@ function RecordButton({
     }
     setState("writing");
     try {
+      // The voice model hears PCM (lib/voice/pcm.ts).
+      const body = await recordingForModel(blob);
       const res = await fetch(`/api/speech/transcribe?notebookId=${encodeURIComponent(projectId)}`, {
         method: "POST",
-        headers: { "Content-Type": blob.type || "audio/webm" },
-        body: blob,
+        headers: { "Content-Type": body.type || "audio/webm" },
+        body,
       });
       const answer = (await res.json().catch(() => null)) as { text?: string; error?: string } | null;
       if (!res.ok) onError(answer?.error ?? t("phone.heardNothing"));

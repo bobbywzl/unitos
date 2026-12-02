@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { serverT } from "@/lib/i18n/server";
-import { grokConfigured, segmentsText } from "@/lib/video/grok";
-import { NoSpeech, transcribe, transcriptionConfigured } from "@/lib/video/transcribe";
+import { grokConfigured } from "@/lib/video/grok";
+import { NoSpeech } from "@/lib/video/transcribe";
+import { liveConfigured } from "@/lib/voice/live";
+import { spokenConfigured, spokenText } from "@/lib/voice/spoken";
 
 // Spoken words written out (SPEC.md §6, voice typing; §33, the phone page).
 // Voice typing records what the reader says, cuts the recording at each
@@ -15,9 +17,10 @@ import { NoSpeech, transcribe, transcriptionConfigured } from "@/lib/video/trans
 //   POST /api/speech/transcribe?language=  body: the recording  → { text }
 //
 // GET says what this deploy can do, so the page picks how it listens: `model`
-// when the voice model is set (lib/video/grok.ts), `any` when some rung of
-// the transcription ladder is. POST runs the ladder (lib/video/transcribe),
-// the voice model first, for the signed-in account, which the cost is
+// when the voice model is set (Gemini 4 Live, lib/voice/live.ts) or the
+// ladder's first rung is (lib/video/grok.ts), `any` when anything can write a
+// recording out. POST asks the voice model, then the ladder
+// (lib/voice/spoken.ts), for the signed-in account, which the cost is
 // counted under. `language` is the language the reader chose for voice
 // typing, a hint for the model.
 
@@ -30,14 +33,14 @@ const MAX_BYTES = 4 * 1024 * 1024;
 export async function GET() {
   const t = await serverT();
   if (!(await currentUser())) return NextResponse.json({ error: t("common.signInToContinue") }, { status: 401 });
-  return NextResponse.json({ model: grokConfigured(), any: transcriptionConfigured() });
+  return NextResponse.json({ model: liveConfigured() || grokConfigured(), any: spokenConfigured() });
 }
 
 export async function POST(req: Request) {
   const t = await serverT();
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: t("common.signInToContinue") }, { status: 401 });
-  if (!transcriptionConfigured()) {
+  if (!spokenConfigured()) {
     return NextResponse.json({ error: t("api.voiceNoteNeedsKey") }, { status: 503 });
   }
 
@@ -51,18 +54,13 @@ export async function POST(req: Request) {
 
   const hint = new URL(req.url).searchParams.get("language") ?? "";
   try {
-    const { segments } = await transcribe(
-      { kind: "upload", bytes, mimeType },
-      {
-        deadline: Date.now() + 100_000,
-        userId: user.id,
-        // One person speaking: no voices to tell apart.
-        speakers: false,
-        language: /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(hint) ? hint : undefined,
-        noSpeechEnds: true,
-      },
-    );
-    return NextResponse.json({ text: segmentsText(segments) });
+    const text = await spokenText(bytes, mimeType, {
+      deadline: Date.now() + 100_000,
+      userId: user.id,
+      language: /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(hint) ? hint : undefined,
+      noSpeechEnds: true,
+    });
+    return NextResponse.json({ text });
   } catch (err) {
     // A recording with no words in it (a cough, a door) is not a failure.
     if (err instanceof NoSpeech) return NextResponse.json({ text: "" });

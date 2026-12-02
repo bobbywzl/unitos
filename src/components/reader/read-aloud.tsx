@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { READING_LINE_PX } from "@/lib/reading-position";
 import { SPEECH_WAIT_MS, speakText } from "@/lib/voice/browser-voice";
+import { speechClip } from "@/lib/voice/pcm";
 
 // Read aloud for the whole document (SPEC.md §6, Voice): the button beside
 // Collapse reads the document from the block at the reading position to the
 // end, block by block, in the voice the selection's Read aloud uses
-// (POST /api/speech: the free Edge voice, then OpenAI TTS when its key is
-// set; the browser voice when the route answers 503, and for the rest of the
+// (POST /api/speech: the voice model, Gemini 4 Live, then the free Edge
+// voice, then OpenAI TTS when its key is set; the browser voice when the route answers 503, and for the rest of the
 // reading after that, so no block waits on a server that cannot read). The next two blocks' audio is fetched while
 // one plays, so the reading runs on without gaps. The block being read
 // carries the read-aloud mark, drawn over the pane, never in the text, and
@@ -191,7 +192,7 @@ export function useReadAloud({
         const detail = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(detail?.error ?? failedLineRef.current(res.status));
       }
-      return { url: URL.createObjectURL(await res.blob()) };
+      return { url: URL.createObjectURL(await speechClip(res)) };
     })();
     // A prefetched clip that fails says so when its turn comes.
     clip.then(() => ready.current.add(i)).catch(() => {});

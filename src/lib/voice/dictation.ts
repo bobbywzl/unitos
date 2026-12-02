@@ -1,4 +1,5 @@
 import { recognitionCtor } from "@/lib/voice-typing";
+import { recordingForModel } from "@/lib/voice/pcm";
 
 // Voice typing through the voice model (SPEC.md §6, voice typing). The
 // browser records what the reader says and cuts the recording at each pause;
@@ -6,9 +7,11 @@ import { recognitionCtor } from "@/lib/voice-typing";
 // and the words are handed on in the order they were said. So the words land
 // a moment after each pause, punctuated, in whatever language was spoken.
 //
-// Why phrases and not a live stream: the model's streaming door is a
-// WebSocket opened with the provider's key, which has to stay on a server,
-// and the app's host runs no WebSocket server. A phrase is a plain request.
+// Why phrases and not one stream from the browser: the voice model (Gemini 4
+// Live, lib/voice/live.ts) is reached over a WebSocket opened with the
+// provider's key, which has to stay on a server, and the app's host runs no
+// WebSocket server. A phrase is a plain request; the server opens the
+// model's session for it.
 //
 // Each phrase is recorded by its own MediaRecorder, so every upload is a
 // whole file. The cut falls in a silence, so no word is lost between two
@@ -290,8 +293,10 @@ export class Dictation {
 
   /** The words of one phrase; "" when nothing was said in it, null when it
       could not be written out. */
-  private async write(blob: Blob): Promise<string | null> {
+  private async write(recording: Blob): Promise<string | null> {
     try {
+      // The voice model hears PCM (lib/voice/pcm.ts).
+      const blob = await recordingForModel(recording);
       const res = await fetch(`/api/speech/transcribe?language=${encodeURIComponent(this.language)}`, {
         method: "POST",
         headers: { "Content-Type": blob.type || "audio/webm" },
