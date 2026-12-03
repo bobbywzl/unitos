@@ -1,11 +1,9 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { authEnabled, currentUser } from "@/lib/auth";
 import { peopleByIds, roleOf } from "@/lib/collab";
 import { db } from "@/lib/db";
-import { serverT } from "@/lib/i18n/server";
 import type { NotebookView, SectionView } from "@/lib/types";
-import { ArrowLeftIcon } from "@/components/icons";
+import { BackToReader } from "@/components/back-to-reader";
 import { FeedbackHeaderButton } from "@/components/feedback-button";
 import { AccountGuard } from "@/components/account-guard";
 import { ActiveTimeClock } from "@/components/active-time-clock";
@@ -19,13 +17,18 @@ import { accountTier } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
 
-export default async function NotesPage(props: { params: Promise<{ notebookId: string }> }) {
+export default async function NotesPage(props: {
+  params: Promise<{ notebookId: string }>;
+  searchParams: Promise<{ doc?: string }>;
+}) {
   const { notebookId } = await props.params;
+  // The document the reader had open, when the link carried it: Back opens it.
+  const { doc } = await props.searchParams;
   const user = await currentUser();
   if (!user) redirect("/signin");
   // The project's rows read side by side (Prisma reads a nested include one
   // relation at a time, in sequence), with the translator and the billing switch.
-  const [notebookCore, notebookDocuments, sections, t, billing] = await Promise.all([
+  const [notebookCore, notebookDocuments, sections, billing] = await Promise.all([
     db.notebook.findUnique({ where: { id: notebookId }, include: { collaborators: true } }),
     // Attach order: the columns of the By document view (SPEC.md §6).
     db.notebookDocument.findMany({
@@ -47,7 +50,6 @@ export default async function NotesPage(props: { params: Promise<{ notebookId: s
         },
       },
     }),
-    serverT(),
     billingLinks(),
   ]);
   if (!notebookCore) notFound();
@@ -137,23 +139,11 @@ export default async function NotesPage(props: { params: Promise<{ notebookId: s
       <AccountGuard userId={user.id} enabled={authEnabled()} />
       <ActiveTimeClock enabled={authEnabled()} />
       <header className="mb-[34px] flex items-center gap-2">
-        <Link
-          href="/"
-          className="flex items-center gap-2 rounded-full bg-sand-100 py-[7px] pr-4 pl-3 text-[13px] text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800"
-        >
-          <ArrowLeftIcon size={15} />
-          {t("common.works")}
-        </Link>
+        <BackToReader notebookId={notebook.id} documentId={doc ?? null} />
         <div className="ml-auto flex items-center gap-2">
           <CollabProvider value={collab}>
             <SaveIndicator />
           </CollabProvider>
-          <Link
-            href={`/n/${notebook.id}`}
-            className="rounded-full border border-line px-4 py-1.5 text-[13px] text-sand-700 hover:bg-clay-100 hover:text-clay-800"
-          >
-            {t("outline.reader")}
-          </Link>
           <FeedbackHeaderButton />
         </div>
       </header>

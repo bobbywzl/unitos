@@ -92,6 +92,7 @@ export const en = {
   appName: "Unitos",
   appDescription: "Notes-centric app for deep reading",
   works: "Projects",
+  back: "Back",
   settings: "Settings",
   signOut: "Sign out",
   cancel: "Cancel",

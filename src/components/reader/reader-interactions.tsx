@@ -133,6 +133,9 @@ import { ArticleErrors } from "@/components/reader/article-errors";
 import { Bibliography, referenceCard, setReferenceCards } from "@/components/reader/bibliography";
 import type { ConversionInfo } from "@/components/reader/conversion-strip";
 import { HIGHLIGHT_HUES, HUE_DOT, HUE_KEY } from "@/components/reader/hues";
+import { SectionPlus } from "@/components/panels/section-plus";
+import { HueLabelBox, hueLabelWanted, type HueLabelAsk } from "@/components/panels/hue-label";
+import { useAnnotationSections } from "@/lib/annotations/sections-store";
 import type { PageMark } from "@/components/reader/page-block";
 import type { PageSize } from "@/lib/handwritten/pages";
 import { useCollab } from "@/components/collab/collab-context";
@@ -2085,6 +2088,13 @@ export function ReaderInteractions({
     });
   }
   const [toast, setToast] = useState<string | null>(null);
+  // A highlight color's label, asked after the first highlight in the color
+  // and opened from a highlight's card (hue-label.tsx).
+  const [hueLabelAsk, setHueLabelAsk] = useState<HueLabelAsk | null>(null);
+  const closeHueLabel = useCallback(() => setHueLabelAsk(null), []);
+  const annotationSections = useAnnotationSections();
+  const hueLabelOf = (color: string | null) =>
+    annotationSections.sections.find((s) => s.color === (color ?? "clay")) ?? null;
   // In the page editor the toasts sit under its header and Unitos row.
   const underDocsHeader = useUnderDocsHeader(containerRef, Boolean(richText));
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -7654,6 +7664,18 @@ export function ReaderInteractions({
     const { anchor } = popover;
     setCommentError(null);
     setToolError(null);
+    // The first highlight in a color asks what the color means, under the
+    // highlighted words (hue-label.tsx).
+    if (input.color) {
+      const sel = window.getSelection();
+      const rect = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null;
+      const color = input.color;
+      if (rect && rect.width > 0) {
+        void hueLabelWanted(color).then((wanted) => {
+          if (wanted) setHueLabelAsk({ color, left: rect.left, top: rect.bottom + 8 });
+        });
+      }
+    }
     await flushLiveBlock(anchor.blockId);
     markFreshAnchor(anchor);
     // Every segment of the passage paints at once, a comment as a comment.
@@ -11600,6 +11622,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           })}
         </div>
       )}
+      {hueLabelAsk && <HueLabelBox key={`${hueLabelAsk.color}:${hueLabelAsk.left}:${hueLabelAsk.top}`} ask={hueLabelAsk} onClose={closeHueLabel} />}
       <Presence show={annotationCard !== null} exit="pop">
       {annotationCard && (
         <div
@@ -11637,6 +11660,28 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             >
               {annotationCard.kind === "highlight" ? t("reader.highlight") : t("reader.comment")}
             </span>
+            {/* The color's label: a press names it, or renames it. */}
+            {annotationCard.kind === "highlight" && (
+              <button
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  const box = e.currentTarget.getBoundingClientRect();
+                  const label = hueLabelOf(annotationCard.color);
+                  setHueLabelAsk({
+                    color: annotationCard.color ?? "clay",
+                    left: box.left,
+                    top: box.bottom + 6,
+                    title: label?.title ?? "",
+                  });
+                }}
+                data-track="highlight-color-label"
+                data-no-drag
+                data-tip={t("panels.colorLabelTitle")}
+                className="ml-1.5 max-w-28 truncate rounded-full bg-sand-100 px-2 py-0.5 text-[11px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+              >
+                {hueLabelOf(annotationCard.color)?.title ?? t("panels.colorLabel")}
+              </button>
+            )}
             {/* One head for every card a mark opens (SPEC.md §6): the kind
                 and Delete, away from ✕; then Link across texts (a
                 highlight) and ✕. */}
@@ -11651,6 +11696,14 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
               <TrashIcon size={coarse ? 15 : 13} />
             </button>
             <span className="ml-auto flex items-center gap-0.5">
+              {annotationCard.noteId && (
+                <SectionPlus
+                  noteId={annotationCard.noteId}
+                  kind={annotationCard.kind}
+                  color={annotationCard.color}
+                  className={`flex ${cardIcon} items-center justify-center rounded-full text-sand-600 hover:bg-clay-100 hover:text-clay-800`}
+                />
+              )}
               {/* A link across texts starts from the highlight: the next
                   words the reader selects, here or in another text, close it. */}
               {annotationCard.kind === "highlight" && (
@@ -11919,10 +11972,12 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                 onClick={() => void annotate({ color, comment: (submenu === "comment" && commentNow().trim()) || undefined })}
                 data-track={`highlight:${color}`}
                 aria-label={t("reader.highlightIn", { color: t(HUE_KEY[color]) })}
-                data-tip={t(
-                  submenu === "comment" && commentDraft.trim() ? "reader.highlightInWithNote" : "reader.highlightIn",
-                  { color: t(HUE_KEY[color]) },
-                )}
+                data-tip={
+                  t(
+                    submenu === "comment" && commentDraft.trim() ? "reader.highlightInWithNote" : "reader.highlightIn",
+                    { color: t(HUE_KEY[color]) },
+                  ) + (hueLabelOf(color) ? ` · ${hueLabelOf(color)!.title}` : "")
+                }
                 className={`${coarse ? "size-7" : "size-5"} rounded-full transition-transform hover:scale-110 disabled:opacity-40`}
                 style={{ background: HUE_DOT[color] }}
               />
@@ -12604,6 +12659,9 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                   shows Expand once it holds a conversation. */}
               {(bubble.kind === "visualize" ? bubble.conversation.length > 0 : bubble.text || bubble.conversation.length > 0) &&
                 expandButton("explain")}
+              {bubble.noteId && !bubble.streaming && (
+                <SectionPlus noteId={bubble.noteId} kind={bubble.kind} className={CARD_ACTION} />
+              )}
               <button
                 onClick={closeExplain}
                 data-track={`${bubble.kind}-close`}
@@ -12758,6 +12816,9 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                 </button>
               )}
               {simplifyCard.conversation.length > 0 && expandButton("simplify")}
+              {simplifyCard.noteId && !simplifyCard.streaming && (
+                <SectionPlus noteId={simplifyCard.noteId} kind="simplify" className={CARD_ACTION} />
+              )}
               <button
                 onClick={closeSimplify}
                 data-track="simplify-close"
@@ -12980,6 +13041,13 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
               </button>
             )}
             <span className="ml-auto flex items-center gap-0.5">
+              {commentCard.noteId && (
+                <SectionPlus
+                  noteId={commentCard.noteId}
+                  kind="comment"
+                  className={`flex ${cardIcon} items-center justify-center rounded-full text-sand-600 hover:bg-clay-100 hover:text-clay-800`}
+                />
+              )}
               {commentCard.noteId && canEdit && (
                 <button
                   onClick={() => void resolveCommentCard()}
@@ -13178,6 +13246,9 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             </span>
             <span className="flex shrink-0 items-center gap-0.5">
               {assistantChat.messages.length > 0 && expandButton("assistant")}
+              {assistantChat.noteId && (
+                <SectionPlus noteId={assistantChat.noteId} kind="assistant" className={CARD_ACTION} />
+              )}
               <button
                 onClick={closeAssistantChat}
                 data-track="assistant-card-close"

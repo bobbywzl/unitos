@@ -3275,6 +3275,17 @@ li[data-checked] > .note-box::before {
   min-height: var(--tile-min);
   max-height: var(--tile-max);
 }
+/* Sticky notes (SPEC.md §6): the notes full page's tiles, inside their
+   section's box. Square, small, on a warm ground. */
+.note-sticky {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+}
+.note-sticky .note-tile {
+  aspect-ratio: 1 / 1;
+  border-radius: 6px 6px 20px 6px;
+  background: color-mix(in srgb, #f3d47a 30%, var(--card));
+}
 .note-tile:hover {
   box-shadow: var(--shadow-float);
 }

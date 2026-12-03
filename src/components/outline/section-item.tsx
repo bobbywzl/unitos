@@ -10,6 +10,7 @@ import { DragHandle, SortableGroup, SortableItem, useDropHeader, type HandleProp
 import { notesList, sectionsList } from "@/components/outline/board-lists";
 import { NoteCard } from "@/components/outline/note-card";
 import { NoteComposer, focusComposer } from "@/components/outline/note-composer";
+import { NoteTile } from "@/components/outline/note-tile";
 import { SaveStateLabel } from "@/components/outline/save-state";
 import { SECTION_ACTION, SECTION_ADD_NOTE } from "@/components/outline/section-action";
 import { useNoteCompose } from "@/components/outline/use-note-compose";
@@ -30,6 +31,8 @@ export function SectionItem({
   onOpenBoard,
   nudge,
   nested,
+  tiles = false,
+  onOpenNote,
 }: {
   section: SectionView;
   actions: OutlineActions;
@@ -42,6 +45,11 @@ export function SectionItem({
   /** The onboarding nudge's target: the first section of the page. */
   nudge?: boolean;
   nested?: boolean;
+  /** The notes full page's sticky notes (SPEC.md §6): the section is a box,
+      and its notes are tiles side by side; a click on a tile opens the note
+      whole (onOpenNote). False: the notes are cards in a list. */
+  tiles?: boolean;
+  onOpenNote?: (noteId: string) => void;
 }) {
   const t = useT();
   const { canEdit } = useCollab();
@@ -102,7 +110,19 @@ export function SectionItem({
   const keptState = kept && kept.state !== "saving" ? kept.state : null;
 
   return (
-    <section ref={rootRef} className={`group flex flex-col gap-2.5 ${nested ? "mt-4 pl-5" : ""}`}>
+    <section
+      ref={rootRef}
+      data-section-box={tiles ? section.id : undefined}
+      className={`group flex flex-col gap-2.5 ${
+        tiles
+          ? nested
+            ? "mt-1 rounded-[22px] border border-line p-3.5"
+            : "rounded-[28px] bg-sand-100 p-4 md:p-5"
+          : nested
+            ? "mt-4 pl-5"
+            : ""
+      }`}
+    >
       <div
         data-drop-header={notesList(section.id)}
         data-drop-first={notes[0]?.id ?? ""}
@@ -234,13 +254,23 @@ export function SectionItem({
         <SortableGroup
           id={notesList(section.id)}
           ids={notes.map((n) => n.id)}
-          className="flex flex-col gap-2.5"
+          layout={tiles ? "grid" : "column"}
+          className={tiles ? "note-board note-sticky" : "flex flex-col gap-2.5"}
         >
           {notes.map((note) => (
             <SortableItem key={actions.noteKey(note.id)} id={note.id}>
-              {(noteHandle) => (
-                <NoteCard note={note} actions={actions} handle={noteHandle} variant="page" search={search} />
-              )}
+              {(noteHandle) =>
+                tiles ? (
+                  <NoteTile
+                    note={note}
+                    actions={actions}
+                    handle={canEdit ? noteHandle : undefined}
+                    onOpen={(id) => onOpenNote?.(id)}
+                  />
+                ) : (
+                  <NoteCard note={note} actions={actions} handle={noteHandle} variant="page" search={search} />
+                )
+              }
             </SortableItem>
           ))}
         </SortableGroup>
@@ -261,6 +291,8 @@ export function SectionItem({
                     search={search}
                     onOpenBoard={onOpenBoard}
                     nested
+                    tiles={tiles}
+                    onOpenNote={onOpenNote}
                   />
                 )}
               </SortableItem>

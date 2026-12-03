@@ -2,7 +2,7 @@
 
 import { TOUCH_HIT } from "@/components/outline/touch-hit";
 import { useEditingNotes } from "@/components/outline/editing-notes";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { isImeKey } from "@/lib/ime";
 import type { NotebookView } from "@/lib/types";
 import { useCollab } from "@/components/collab/collab-context";
@@ -17,6 +17,8 @@ import { CompareView } from "@/components/outline/compare-view";
 import { DocumentColumns } from "@/components/outline/document-columns";
 import { MergeUndoBar } from "@/components/outline/merge-undo";
 import { NoteCard } from "@/components/outline/note-card";
+import { NoteTile } from "@/components/outline/note-tile";
+import { AnnotationSideHost } from "@/components/outline/annotation-side";
 import { SectionBoard } from "@/components/outline/section-board";
 import { SectionItem } from "@/components/outline/section-item";
 import { NoteGroups, NotesViewMenu, useNoteGrouping } from "@/components/outline/note-groups";
@@ -95,6 +97,24 @@ export function Outline({ notebook }: { notebook: NotebookView }) {
   // key: Tab walks the board, and a composer the page draws for the same
   // section never takes the caret from the board's (section-board.tsx).
   const behind = board !== null || undefined;
+  // Sticky notes (SPEC.md §6): by section, in the collapsed view, and with
+  // no search, every section is a box and its notes are tiles. Expand all
+  // shows the notes as whole cards in a list; a search lists what it found.
+  const tiles = actions.notesView === "collapsed" && !needle;
+  // The note open over the page from its tile; null = none.
+  const [openNote, setOpenNote] = useState<string | null>(null);
+  const opened = openNote ? (notesById.get(openNote) ?? null) : null;
+  useEffect(() => {
+    if (!opened) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || isImeKey(e)) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+      setOpenNote(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [opened]);
 
   return (
     <div className="flex flex-col">
@@ -167,7 +187,7 @@ export function Outline({ notebook }: { notebook: NotebookView }) {
           )}
         </div>
       ) : (
-      <div inert={behind} className="flex flex-col gap-[30px] pt-[22px]">
+      <div inert={behind} data-notes-tiles={tiles || undefined} className="flex flex-col gap-[30px] pt-[22px]">
         {/* One drag across the whole page (SPEC.md §6): a note dragged out
             of its section drops into any other, a note held over another
             joins it, and a section reorders among its siblings. */}
@@ -182,6 +202,13 @@ export function Outline({ notebook }: { notebook: NotebookView }) {
           }
           overlay={(itemId) => {
             const note = notesById.get(itemId);
+            if (note && tiles) {
+              return (
+                <div className="note-sticky w-[190px]">
+                  <NoteTile note={note} actions={actions} onOpen={() => {}} lifted />
+                </div>
+              );
+            }
             if (note) return <NoteCard note={note} actions={actions} variant="page" search={query} />;
             const section = findSection(tree, itemId);
             return section ? (
@@ -194,7 +221,7 @@ export function Outline({ notebook }: { notebook: NotebookView }) {
           <SortableGroup
             id={SECTIONS_LIST}
             ids={tree.map((s) => s.id)}
-            className="flex flex-col gap-[30px]"
+            className={tiles ? "flex flex-col gap-5" : "flex flex-col gap-[30px]"}
           >
             {tree.map((section, i) => (
               <SortableItem key={section.id} id={section.id}>
@@ -206,6 +233,8 @@ export function Outline({ notebook }: { notebook: NotebookView }) {
                     search={query}
                     onOpenBoard={setBoard}
                     nudge={i === 0}
+                    tiles={tiles}
+                    onOpenNote={setOpenNote}
                   />
                 )}
               </SortableItem>
@@ -240,6 +269,29 @@ export function Outline({ notebook }: { notebook: NotebookView }) {
       {/* One pill on every surface: a reject's Undo too (SPEC.md §6). */}
       {board === null && (
         <MergeUndoBar actions={actions} rejected={lastRejected} onUndoReject={() => void undoReject()} />
+      )}
+
+      {/* The open note: its whole card over the page. A click beside it, ✕,
+          or Esc closes it; the tile behind keeps its place. */}
+      {opened && board === null && (
+        <div data-note-open className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/25 p-4 pt-[6vh] md:p-8 md:pt-[8vh]">
+          <button aria-label={t("common.close")} onClick={() => setOpenNote(null)} className="fixed inset-0 cursor-default" tabIndex={-1} />
+          <div className="content-in relative w-full max-w-[760px]">
+            <div className="relative w-full min-w-0">
+              <button
+                onClick={() => setOpenNote(null)}
+                data-track="board-note-close"
+                aria-label={t("common.close")}
+                data-tip={t("common.close")}
+                className="absolute -top-9 right-0 flex size-7 items-center justify-center rounded-full bg-card text-sand-600 shadow-soft hover:bg-clay-100 hover:text-clay-800"
+              >
+                ✕
+              </button>
+              <NoteCard note={opened} actions={actions} variant="page" opened />
+            </div>
+            <AnnotationSideHost />
+          </div>
+        </div>
       )}
 
       <Presence show={board !== null} exit="fade">
