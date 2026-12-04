@@ -1,9 +1,7 @@
 import type { en } from "@/lib/i18n/dict/settings";
 
 export const zh: Record<keyof typeof en, string> = {
-  autoSave: "修改自动保存",
   profile: "个人资料",
-  profileDesc: "你在共享项目中的形象——头像、符号和颜色会标注你的笔记和编辑。",
   picture: "头像",
   uploadPicture: "上传头像",
   removePicture: "移除",
@@ -11,11 +9,7 @@ export const zh: Record<keyof typeof en, string> = {
   name: "名字",
   namePh: "你的名字",
   symbol: "符号",
-  symbolDesc: "徽章上显示的 1–2 个字符。留空 = 姓名首字符。",
-  color: "颜色",
   background: "背景",
-  backgroundDesc:
-    "你是谁、为什么而读。每个 AI 工具都会读它：笔记、提取、分析。可选。",
   backgroundPh: "如：斯坦福学生，修过随机微积分、统计和量子力学。为尽职调查而读。",
   singleReader:
     "此实例未开启登录——当前以单人阅读器模式运行。设置 GOOGLE_CLIENT_ID、GOOGLE_CLIENT_SECRET 和 SESSION_SECRET 即可在 /signin 开启 Google 登录。",
@@ -96,9 +90,6 @@ export const zh: Record<keyof typeof en, string> = {
   language: "语言",
   theme: "主题",
   themeLight: "浅色",
-  themeLightDesc: "始终浅色",
   themeDark: "深色",
-  themeDarkDesc: "始终深色",
-  themeSystem: "系统",
-  themeSystemDesc: "跟随设备",
+  more: "更多",
 };
