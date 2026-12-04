@@ -861,8 +861,9 @@ const NoteCardBody = memo(function NoteCardBody({
           </span>
         </button>
       )}
-      {/* Copy, History, Delete on the open note's header row: on a hover
-          and on focus where the pointer hovers, at rest on touch. */}
+      {/* Copy and History on the open note's header row: on a hover and on
+          focus where the pointer hovers, at rest on touch. Delete is the
+          red ✕ at the row's end. */}
       {!collapsed && !editing && !merging && !pending && (
         <span className="flex shrink-0 items-center gap-2 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover/note:opacity-100 pointer-fine:focus-within:opacity-100">
           <button
@@ -886,22 +887,6 @@ const NoteCardBody = memo(function NoteCardBody({
           >
             {t("outline.history")}
           </button>
-          {canEdit && (
-            <button
-              // No confirm: the note leaves at once, and the Undo pill offers
-              // it back (SPEC.md §6).
-              onClick={() => {
-                // The focus goes on to the next note, not to the page.
-                focusNextCard(note.id, "note-collapse");
-                commands.removeNotes([note.id]);
-              }}
-              data-track="note-delete"
-              data-tip={t("outline.deleteNoteTitle")}
-              className={`text-[11.5px] text-red-500 hover:text-red-700 ${TOUCH_HIT}`}
-            >
-              {t("common.delete")}
-            </button>
-          )}
         </span>
       )}
       {row && author && <PersonBadge person={author} size={14} />}
@@ -994,6 +979,24 @@ const NoteCardBody = memo(function NoteCardBody({
             }`}
           >
             <TickIcon />
+          </button>
+        )}
+        {/* Delete: the red ✕ at the top right of the open note. No confirm:
+            the note leaves at once, and the Undo pill offers it back
+            (SPEC.md §6). */}
+        {canEdit && !collapsed && !editing && !merging && !pending && (
+          <button
+            onClick={() => {
+              // The focus goes on to the next note, not to the page.
+              focusNextCard(note.id, "note-collapse");
+              commands.removeNotes([note.id]);
+            }}
+            data-track="note-delete"
+            aria-label={t("common.delete")}
+            data-tip={t("outline.deleteNoteTitle")}
+            className={`flex size-6 items-center justify-center rounded-full text-[13px] leading-none font-semibold text-red-500 transition-colors hover:bg-red-50 hover:text-red-700 ${TOUCH_HIT}`}
+          >
+            ✕
           </button>
         )}
       </span>

@@ -468,7 +468,7 @@ export function HistoryPanel({
     return person ? (
       <PersonBadge person={person} size={20} />
     ) : (
-      <span className="size-5 shrink-0 rounded-full border border-dashed border-sand-400" />
+      <span className="size-5 shrink-0 rounded-full bg-sand-200" />
     );
   };
 

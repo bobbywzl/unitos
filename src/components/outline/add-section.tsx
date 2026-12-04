@@ -16,7 +16,7 @@ export function AddSection({ onAdd }: { onAdd: (title: string) => Promise<void> 
       <button
         onClick={() => setOpen(true)}
         data-tip={t("outline.addSectionTitle")}
-        className="flex items-center gap-2 self-start rounded-full border-[1.5px] border-dashed border-sand-400 px-[18px] py-2 text-[13px] text-sand-600 hover:bg-clay-100 hover:text-clay-800"
+        className="flex items-center gap-2 self-start rounded-full bg-card text-sand-700 shadow-soft px-[18px] py-2 text-[13px] transition-colors hover:bg-clay-100 hover:text-clay-800"
       >
         <PlusIcon size={14} />
         {t("outline.addSection")}

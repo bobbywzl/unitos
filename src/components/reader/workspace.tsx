@@ -1012,7 +1012,7 @@ export function Workspace({
             className={`relative hidden size-[34px] shrink-0 items-center justify-center rounded-full hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40 md:flex ${
               offlineSaved
                 ? "border border-sage-300 bg-sage-200 text-sage-800"
-                : "border border-dashed border-sand-400 text-sand-600"
+                : "bg-card text-sand-700 shadow-soft"
             }`}
           >
             <OfflineIcon size={15} />
