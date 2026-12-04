@@ -1321,7 +1321,7 @@ An import is a document made from a PDF judged an article, a web page, a Markdow
 
 ## 32. Breakwork (removed)
 
-Breakwork is removed (2026-12): the button, the canvas, the Breakwork assistant, its routes, and its loop. The stored structures stay in the database: the column `NotebookDocument.structure` is kept and nothing reads or writes it.
+Breakwork is removed (2026-12): the button, the canvas, the Breakwork assistant, its routes, and its loop. The stored structures are deleted at the owner's request (migration `breakwork_data_removed`): the column `NotebookDocument.structure` is emptied, and it stays in the table, unread, until a later migration drops it.
 
 ## 33. The app: iPhone, iPad, and Mac
 

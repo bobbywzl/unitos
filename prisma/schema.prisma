@@ -735,8 +735,9 @@ model NotebookDocument {
   distillations Json? // DISTILL output: [{id, question, createdAt, quotes}], newest first, per notebook per document (SPEC.md §4)
   extractions   Json? // EXTRACT output: [{id, createdAt, origin, spans}], oldest first — the index gives the label (SPEC.md §4)
   formalized    Json? // FORMALIZE output: {article: {title, markdown, createdAt, createdById}}; Regenerate overwrites
-  // Breakwork's structure (SPEC.md §32, removed): kept so no stored
-  // structure is lost. Nothing reads or writes it.
+  // Breakwork's structure (SPEC.md §32, removed): emptied by the migration
+  // breakwork_data_removed at the owner's request. Nothing reads or writes
+  // it; a later migration can drop the column.
   structure     Json?
   // The folder the document sits in within this project (SPEC.md §6); null
   // = the project itself, outside every folder. Deleting the folder moves
