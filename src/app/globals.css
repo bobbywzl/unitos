@@ -3313,6 +3313,12 @@ li[data-checked] > .note-box::before {
   border-radius: 6px 6px 20px 6px;
   background: color-mix(in srgb, #f3d47a 30%, var(--card));
 }
+/* The dark sticky note is lighter than the card: its faint labels take a
+   lighter sand, so they read at 4.5:1. */
+.dark .note-sticky .note-tile {
+  --sand-500: #d3c9b9;
+  --sand-600: #ddd3c3;
+}
 .note-tile:hover {
   box-shadow: var(--shadow-float);
 }
