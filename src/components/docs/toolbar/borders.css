@@ -18,12 +18,16 @@
   padding-top: var(--docs-box-inner-before, 0pt) !important;
 }
 
-/* On a light background in dark mode the words keep the light theme's ink
-   and links, as on a page with a color. */
-.dark .docs-prose [data-shading-light] {
+/* On a light background in dark mode (a paragraph's shading, a cell's
+   background, a highlight: --on-light, lib/theme-color.ts) the words keep
+   the light theme's ink and links, as on a page with a color. */
+.dark .docs-prose [data-shading-light],
+.dark .docs-prose [style*="--on-light"] {
   --docs-ink: #000000;
   --docs-link: #1155cc;
   --docs-grid: #000000;
+  --docs-gray-3: #434343;
+  --docs-gray-2: #666666;
   color: var(--docs-ink);
 }
 

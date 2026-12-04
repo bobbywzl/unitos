@@ -5,6 +5,8 @@
 // per range: a new one replaces the old one on the same range, and where two
 // ranges overlap the later span wins.
 
+import { darkColor, isLightBackground, ON_LIGHT_MARK } from "@/lib/theme-color";
+
 export const NAMED_COLORS = ["color-ink", "color-clay", "color-sage", "color-gold", "color-plum"] as const;
 export type NamedColor = (typeof NAMED_COLORS)[number];
 export type HexColor = `#${string}`;
@@ -75,13 +77,23 @@ export function colorClass(style: string): string | null {
   return style.startsWith("color-") ? `text-${style}` : null;
 }
 
+type CustomCss = { color?: string; backgroundColor?: string; "--tc-dark"?: string; "--on-light"?: string };
+
 /** The inline CSS for a wheel color and a highlight covering a run of text.
-    A highlight is mixed with transparency so the text reads on both themes. */
-export function customCss(color: string | undefined, highlight: string | undefined): { color?: string; backgroundColor?: string } | null {
-  const css: { color?: string; backgroundColor?: string } = {};
-  if (color?.startsWith("color:") && CUSTOM.test(color)) css.color = color.slice(6);
+    A highlight is mixed with transparency so the text reads on both themes.
+    The color carries the shade it draws in on the dark page, and a highlight
+    that stays light in dark mode the mark that keeps its words dark
+    (lib/theme-color.ts). */
+export function customCss(color: string | undefined, highlight: string | undefined): CustomCss | null {
+  const css: CustomCss = {};
+  if (color?.startsWith("color:") && CUSTOM.test(color)) {
+    css.color = color.slice(6);
+    const dark = darkColor(css.color);
+    if (dark) css["--tc-dark"] = dark;
+  }
   if (highlight && CUSTOM.test(highlight)) {
     css.backgroundColor = `color-mix(in srgb, ${highlight.slice(10)} 55%, transparent)`;
+    if (isLightBackground(css.backgroundColor)) css["--on-light"] = "1";
   }
   return css.color || css.backgroundColor ? css : null;
 }
@@ -90,7 +102,12 @@ export function customCss(color: string | undefined, highlight: string | undefin
 export function customCssText(color: string | undefined, highlight: string | undefined): string {
   const css = customCss(color, highlight);
   if (!css) return "";
-  return [css.color ? `color:${css.color}` : "", css.backgroundColor ? `background-color:${css.backgroundColor}` : ""]
+  return [
+    css.color ? `color:${css.color}` : "",
+    css.backgroundColor ? `background-color:${css.backgroundColor}` : "",
+    css["--tc-dark"] ? `--tc-dark:${css["--tc-dark"]}` : "",
+    css["--on-light"] ? ON_LIGHT_MARK : "",
+  ]
     .filter(Boolean)
     .join(";");
 }
