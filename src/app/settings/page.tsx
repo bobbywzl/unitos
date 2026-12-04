@@ -1,9 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { accountData } from "@/lib/account-data";
 import { authEnabled, currentUser } from "@/lib/auth";
-import { subscriptionSummary } from "@/lib/billing/subscription";
-import { billingLinks } from "@/lib/billing/switch";
 import { db } from "@/lib/db";
 import { driveConfig } from "@/lib/drive/config";
 import { serverT } from "@/lib/i18n/server";
@@ -12,8 +9,7 @@ import { Logo } from "@/components/logo";
 import { AccountGuard } from "@/components/account-guard";
 import { FeedbackHeaderButton } from "@/components/feedback-button";
 import { SettingsForm } from "@/components/settings-form";
-import { accountStorage } from "@/lib/storage";
-import { accountTier, betaOn, tierState } from "@/lib/tiers";
+import { accountTier } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
 
@@ -21,12 +17,7 @@ export default async function SettingsPage() {
   const t = await serverT();
   const user = await currentUser();
   if (!user) redirect("/signin");
-  const [profile, data, billing, storage] = await Promise.all([
-    db.readerProfile.findUnique({ where: { userId: user.id } }),
-    accountData(user, authEnabled()),
-    billingLinks(),
-    accountStorage(user.id),
-  ]);
+  const profile = await db.readerProfile.findUnique({ where: { userId: user.id } });
 
   // The profile is one Background field. Older purpose and application values
   // merge into it here, so nothing typed before the change is lost; the next
@@ -45,8 +36,7 @@ export default async function SettingsPage() {
       }
     : null;
 
-  // Google Drive under Connections (SPEC.md §14): shown when the account can
-  // link or has linked. The local reader has no account row to link on.
+  // Google Drive (SPEC.md §14), linked on the More page.
   const drive = driveConfig(user);
 
   return (
@@ -70,23 +60,8 @@ export default async function SettingsPage() {
       <SettingsForm
         account={account}
         background={background}
-        plan={{
-          state: accountTier(user, authEnabled()),
-          trialEndsAt: user.trialEndsAt?.toISOString() ?? null,
-          // The beta (TIERS.md): the app has every account on Ultra; the
-          // subscription panel's status reads the record, like the plan page.
-          record: authEnabled() && betaOn() ? tierState(user) : null,
-        }}
-        // The subscription panel (SPEC.md §24): the account's subscription as
-        // Stripe reports it, while billing is on.
-        billing={billing ? { subscription: await subscriptionSummary(user) } : null}
-        drive={
-          drive && (drive.canLink || drive.linked)
-            ? { linked: drive.linked, canLink: drive.canLink, access: drive.access, grant: drive.grant }
-            : null
-        }
-        data={data}
-        storage={storage}
+        tier={accountTier(user, authEnabled())}
+        driveNudge={Boolean(drive?.canLink && !drive.linked)}
       />
     </main>
   );
