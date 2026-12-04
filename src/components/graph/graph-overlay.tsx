@@ -233,7 +233,7 @@ export function GraphOverlay({
               listOpen
                 ? "border-line bg-clay-100 text-clay-800"
                 : recommended.length > 0
-                  ? "border-dashed border-clay-400 text-clay-800"
+                  ? "border-clay-400 bg-card text-clay-800"
                   : "border-line text-sand-600"
             }`}
           >

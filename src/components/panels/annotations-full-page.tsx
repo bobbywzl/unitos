@@ -245,6 +245,10 @@ export function AnnotationsFullPage({
     const droppable = sortBy === "section";
     const startX = e.clientX;
     const startY = e.clientY;
+    const source = e.currentTarget;
+    const box = source.getBoundingClientRect();
+    const grabX = e.clientX - box.left;
+    const grabY = e.clientY - box.top;
     let ghost: HTMLElement | null = null;
     let target: string | null = null;
     const boxAt = (x: number, y: number) => {
@@ -257,16 +261,16 @@ export function AnnotationsFullPage({
     const onMove = (ev: PointerEvent) => {
       if (!ghost) {
         if (!droppable || Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
-        ghost = document.createElement("div");
-        ghost.className = "card-drag-ghost";
-        ghost.textContent = annotationSummary(tile.item).slice(0, 80);
-        ghost.style.left = "0";
-        ghost.style.top = "0";
+        // The tile itself follows the pointer: a copy of it, lifted and
+        // tilted, held where it was pressed.
+        ghost = source.cloneNode(true) as HTMLElement;
+        ghost.removeAttribute("data-annotation-tile");
+        ghost.style.cssText = `position:fixed;left:0;top:0;z-index:60;width:${box.width}px;height:${box.height}px;margin:0;pointer-events:none;box-shadow:var(--shadow-float);rotate:2deg;scale:1.03;opacity:1;will-change:transform;`;
         document.body.append(ghost);
         setDragging(tile.item.id);
         window.getSelection()?.removeAllRanges();
       }
-      ghost.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 12}px)`;
+      ghost.style.transform = `translate(${ev.clientX - grabX}px, ${ev.clientY - grabY}px)`;
       target = boxAt(ev.clientX, ev.clientY);
       setOver(target);
     };
@@ -464,11 +468,11 @@ export function AnnotationsFullPage({
               key={box.key}
               data-annotation-box={box.key}
               data-section-drop={box.drop ? box.key : undefined}
-              className={`group/box mb-5 flex break-inside-avoid flex-col gap-3 rounded-[28px] border-2 p-4 transition-colors ${
+              className={`group/box mb-5 flex break-inside-avoid flex-col gap-3 rounded-[28px] border-2 p-4 transition-[background-color,border-color,box-shadow] duration-200 ${
                 lit
-                  ? "border-clay bg-clay-100"
+                  ? "border-clay bg-clay-100 shadow-float"
                   : dragging !== null && box.drop
-                    ? "border-dashed border-sand-400 bg-sand-100"
+                    ? "border-sand-300 bg-sand-100"
                     : "border-transparent bg-sand-100"
               }`}
             >
@@ -489,7 +493,7 @@ export function AnnotationsFullPage({
                 )}
               </div>
               {box.tiles.length === 0 ? (
-                <p className="rounded-2xl border border-dashed border-sand-300 px-3 py-5 text-center text-[12.5px] text-sand-500">
+                <p className="rounded-2xl bg-card/60 px-3 py-5 text-center text-[12.5px] text-sand-500">
                   {box.drop ? t("panels.dropHere") : ""}
                 </p>
               ) : (
@@ -511,7 +515,7 @@ export function AnnotationsFullPage({
           );
         })}
         {/* A new section: the box that makes one. */}
-        <section className="mb-5 break-inside-avoid rounded-[28px] border-2 border-dashed border-sand-300 p-4">
+        <section className="mb-5 break-inside-avoid rounded-[28px] bg-card p-4 shadow-soft transition-colors hover:bg-clay-100">
           {naming ? (
             <input
               autoFocus

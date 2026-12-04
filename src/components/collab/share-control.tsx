@@ -146,7 +146,7 @@ export function ShareControl({
         aria-expanded={open}
         data-tip={t("panes.shareTitle")}
         className={`rounded-full px-3.5 py-1.5 text-[13px] hover:bg-clay-100 hover:text-clay-800 ${
-          shared ? "border border-line text-sand-700" : "border border-dashed border-sand-400 text-sand-600"
+          shared ? "border border-line text-sand-700" : "bg-card text-sand-700 shadow-soft"
         }`}
       >
         {t("panes.share")}
@@ -219,7 +219,7 @@ export function ShareControl({
                     {c.person ? (
                       <PersonBadge person={c.person} size={26} />
                     ) : (
-                      <span className="flex size-[26px] shrink-0 items-center justify-center rounded-full border border-dashed border-sand-400 text-[11px] text-sand-500">
+                      <span className="flex size-[26px] shrink-0 items-center justify-center rounded-full bg-sand-200 text-[11px] text-sand-600">
                         ?
                       </span>
                     )}
