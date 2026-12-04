@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { LangSwitcher } from "@/components/lang-switcher";
+import { bigChoice, LangSwitcher } from "@/components/lang-switcher";
 import { useLang, useT } from "@/components/lang-provider";
 import { PersonBadge } from "@/components/collab/person-badge";
 import type { AccountData } from "@/lib/account-data";
 import type { DriveAccess } from "@/lib/drive/types";
 import type { TKey } from "@/lib/i18n/dictionaries";
-import { PERSON_COLORS, personOf, type Person } from "@/lib/person";
+import { personOf, type Person } from "@/lib/person";
 import { api, ApiError } from "@/lib/api";
 import { ACCOUNT_HEADER } from "@/lib/constants";
 import { tabAccount } from "@/lib/tab-account";
@@ -21,10 +21,14 @@ import { SubscriptionPanel } from "@/components/billing/subscription-panel";
 
 type Theme = "light" | "dark";
 
-const THEMES: { value: Theme; label: TKey; description: TKey }[] = [
-  { value: "light", label: "settings.themeLight", description: "settings.themeLightDesc" },
-  { value: "dark", label: "settings.themeDark", description: "settings.themeDarkDesc" },
+const THEMES: { value: Theme; label: TKey }[] = [
+  { value: "light", label: "settings.themeLight" },
+  { value: "dark", label: "settings.themeDark" },
 ];
+
+// More stays open across a reload and a return from Stripe or Google, for
+// this tab.
+const MORE_KEY = "unitos:settings:more";
 
 // The operator's contact for deletion requests — the address the Privacy
 // Policy names (dict/legal.ts).
@@ -158,11 +162,12 @@ const primaryButton =
 const secondaryButton =
   "shrink-0 rounded-full border border-line px-4 py-1.5 text-xs font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40";
 
-// Settings: one Profile section (picture, name, symbol, color, background),
-// Language and Theme (one row each), the subscription and Storage,
-// Connections (sign-in and Google Drive), then Your data (every stored field
-// and count about the account), last.
-// Changes save automatically.
+// Settings: one Profile section (picture, name, symbol, background), Language
+// and Theme (two big buttons each), then More: the subscription and Storage,
+// Connections (sign-in and Google Drive), and Your data (every stored field
+// and count about the account). More opens with its button.
+// Changes save automatically. Settings has no color control: the stored
+// color is sent back as it is with every save, so it is kept.
 export function SettingsForm({
   account,
   background,
@@ -199,6 +204,26 @@ export function SettingsForm({
   const [name, setName] = useState(account?.name ?? "");
   const [symbol, setSymbol] = useState(account?.storedSymbol ?? "");
   const [color, setColor] = useState(account?.storedColor ?? "");
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect */
+    try {
+      if (sessionStorage.getItem(MORE_KEY) === "1") setMore(true);
+    } catch {
+      // Storage is off: More opens closed.
+    }
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
+  function toggleMore() {
+    const next = !more;
+    setMore(next);
+    try {
+      if (next) sessionStorage.setItem(MORE_KEY, "1");
+      else sessionStorage.removeItem(MORE_KEY);
+    } catch {
+      // Storage is off: More holds for this page.
+    }
+  }
   const [picture, setPicture] = useState(account?.picture ?? "");
   const [backgroundText, setBackgroundText] = useState(background);
   const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
@@ -222,6 +247,8 @@ export function SettingsForm({
     if (!result) return;
     /* eslint-disable react-hooks/set-state-in-effect */
     setDriveNotice(result === "linked" ? t("panes.driveLinked") : t("panes.driveAuthFailed"));
+    // The notice is under More.
+    setMore(true);
     /* eslint-enable react-hooks/set-state-in-effect */
     window.history.replaceState(null, "", window.location.pathname);
   }, [t]);
@@ -513,29 +540,38 @@ export function SettingsForm({
     { label: "settings.dataLogs", value: t("settings.dataLogsValue") },
   ];
 
+  const backgroundField = (
+    <label className="block">
+      <span className={fieldLabel}>{t("settings.background")}</span>
+      <textarea
+        value={backgroundText}
+        onChange={(e) => setBackgroundText(e.target.value)}
+        placeholder={t("settings.backgroundPh")}
+        rows={2}
+        className="mt-1 w-full rounded-2xl bg-sand-100 p-3 text-sm outline-none placeholder:text-sand-500"
+      />
+    </label>
+  );
+
   return (
-    <div className="space-y-10">
-      <div className="flex h-4 items-center justify-end gap-3 text-xs text-sand-600">
-        {/* One line: a failed save's line takes the place of the rest. */}
-        {error && status !== "saving" ? (
-          <span className="text-red-500">{error}</span>
-        ) : status === "saving" ? (
-          t("common.saving")
-        ) : status === "saved" ? (
-          t("common.saved")
-        ) : (
-          t("settings.autoSave")
-        )}
-      </div>
-
+    <div className="space-y-8">
       <section className="space-y-3">
-        <h2 className={sectionTitle}>{t("settings.profile")}</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className={sectionTitle}>{t("settings.profile")}</h2>
+          {/* One line: a failed save's line takes the place of the rest. */}
+          <span className="text-xs text-sand-600" aria-live="polite">
+            {error && status !== "saving" ? (
+              <span className="text-red-500">{error}</span>
+            ) : status === "saving" ? (
+              t("common.saving")
+            ) : status === "saved" ? (
+              t("common.saved")
+            ) : null}
+          </span>
+        </div>
         {account && preview ? (
-          <div className="space-y-5 rounded-2xl bg-card p-5 shadow-soft">
-            <p className="text-xs text-sand-600">{t("settings.profileDesc")}</p>
-
-            <div className="flex items-center gap-4">
-              <PersonBadge person={preview} size={64} title={t("settings.picture")} />
+          <div className="space-y-4 rounded-2xl bg-card p-5 shadow-soft">
+            <div className="flex items-center gap-3">
               <input
                 ref={fileRef}
                 type="file"
@@ -547,79 +583,45 @@ export function SettingsForm({
                   e.target.value = "";
                 }}
               />
+              {/* The badge is the upload button. */}
               <button
                 onClick={() => fileRef.current?.click()}
-                className="rounded-full border border-line px-4 py-1.5 text-xs font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+                aria-label={t("settings.uploadPicture")}
+                data-tip={t("settings.uploadPicture")}
+                className="shrink-0 rounded-full hover:opacity-80"
               >
-                {t("settings.uploadPicture")}
+                <PersonBadge person={preview} size={52} title={t("settings.picture")} />
               </button>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={t("settings.namePh")}
+                aria-label={t("settings.name")}
+                className="min-w-0 flex-1 rounded-full bg-sand-100 px-4 py-2.5 text-sm outline-none placeholder:text-sand-500"
+              />
+              <input
+                value={symbol}
+                onChange={(e) => setSymbol(e.target.value.slice(0, 4))}
+                placeholder={preview.symbol}
+                maxLength={4}
+                aria-label={t("settings.symbol")}
+                data-tip={t("settings.symbol")}
+                className="w-20 shrink-0 rounded-full bg-sand-100 px-3 py-2.5 text-center text-sm outline-none placeholder:text-sand-500"
+              />
+            </div>
+
+            {backgroundField}
+
+            <div className="flex items-center gap-3 border-t border-line pt-4">
+              <span className="truncate text-xs text-sand-600">{account.email}</span>
               {picture && (
                 <button
                   onClick={() => void removePicture()}
-                  className="text-xs text-sand-600 hover:text-red-600"
+                  className="ml-auto shrink-0 text-xs text-sand-600 hover:text-red-600"
                 >
                   {t("settings.removePicture")}
                 </button>
               )}
-            </div>
-
-            <div className="grid grid-cols-[1fr_120px] gap-4">
-              <label className="block">
-                <span className={fieldLabel}>{t("settings.name")}</span>
-                <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={t("settings.namePh")}
-                  className="mt-1 w-full rounded-full bg-sand-100 px-4 py-2 text-sm outline-none placeholder:text-sand-500"
-                />
-              </label>
-              <label className="block">
-                <span className={fieldLabel}>{t("settings.symbol")}</span>
-                <input
-                  value={symbol}
-                  onChange={(e) => setSymbol(e.target.value.slice(0, 4))}
-                  placeholder={preview.symbol}
-                  maxLength={4}
-                  className="mt-1 w-full rounded-full bg-sand-100 px-4 py-2 text-center text-sm outline-none placeholder:text-sand-500"
-                />
-              </label>
-            </div>
-            <p className="-mt-3 text-[11px] text-sand-500">{t("settings.symbolDesc")}</p>
-
-            <div>
-              <span className={fieldLabel}>{t("settings.color")}</span>
-              <div className="mt-1.5 flex gap-2">
-                {PERSON_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    onClick={() => setColor(color === c ? "" : c)}
-                    aria-label={c}
-                    aria-pressed={color === c || (!color && preview.color === c)}
-                    className={`size-7 rounded-full ${
-                      color === c || (!color && preview.color === c)
-                        ? "outline-2 outline-offset-2 outline-clay-500"
-                        : ""
-                    }`}
-                    style={{ background: c }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <label className="block">
-              <span className={fieldLabel}>{t("settings.background")}</span>
-              <textarea
-                value={backgroundText}
-                onChange={(e) => setBackgroundText(e.target.value)}
-                placeholder={t("settings.backgroundPh")}
-                rows={3}
-                className="mt-1 w-full rounded-2xl bg-sand-100 p-3 text-sm outline-none placeholder:text-sand-500"
-              />
-            </label>
-            <p className="-mt-3 text-[11px] text-sand-500">{t("settings.backgroundDesc")}</p>
-
-            <div className="flex items-center gap-2 border-t border-line pt-4">
-              <span className="truncate text-xs text-sand-600">{account.email}</span>
               <a
                 href="/api/auth/logout"
                 // Sign out removes the account's offline copies first
@@ -630,61 +632,64 @@ export function SettingsForm({
                   const target = e.currentTarget.href;
                   void clearSaved().finally(() => window.location.assign(target));
                 }}
-                className="ml-auto rounded-full border border-line px-3 py-1 text-xs text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+                className={`${picture ? "" : "ml-auto "}${secondaryButton}`}
               >
                 {t("common.signOut")}
               </a>
             </div>
           </div>
         ) : (
-          <div className="space-y-5 rounded-2xl bg-card p-5 shadow-soft">
-            <label className="block">
-              <span className={fieldLabel}>{t("settings.background")}</span>
-              <textarea
-                value={backgroundText}
-                onChange={(e) => setBackgroundText(e.target.value)}
-                placeholder={t("settings.backgroundPh")}
-                rows={3}
-                className="mt-1 w-full rounded-2xl bg-sand-100 p-3 text-sm outline-none placeholder:text-sand-500"
-              />
-            </label>
-            <p className="-mt-3 text-[11px] text-sand-500">{t("settings.backgroundDesc")}</p>
-            <p className="border-t border-line pt-4 text-xs text-sand-600">
-              {t("settings.singleReader")}
-            </p>
-          </div>
+          <div className="rounded-2xl bg-card p-5 shadow-soft">{backgroundField}</div>
         )}
       </section>
 
-      {/* Language and Theme: one row each, under Profile. A theme's
-          description is its tooltip. */}
+      {/* Language and Theme: two big buttons each, under the heading. */}
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className={sectionTitle}>{t("settings.language")}</h2>
-          <LangSwitcher />
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className={sectionTitle}>{t("settings.theme")}</h2>
-          <div className="flex gap-1">
-            {THEMES.map((th) => (
-              <button
-                key={th.value}
-                onClick={() => setTheme(th.value)}
-                aria-pressed={theme === th.value}
-                data-tip={t(th.description)}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                  theme === th.value
-                    ? "bg-ink text-paper"
-                    : "bg-card text-sand-600 shadow-soft hover:text-clay-800"
-                }`}
-              >
-                {t(th.label)}
-              </button>
-            ))}
-          </div>
+        <h2 className={sectionTitle}>{t("settings.language")}</h2>
+        <LangSwitcher tone="big" />
+      </section>
+      <section className="space-y-3">
+        <h2 className={sectionTitle}>{t("settings.theme")}</h2>
+        <div className="grid grid-cols-2 gap-3">
+          {THEMES.map((th) => (
+            <button
+              key={th.value}
+              onClick={() => setTheme(th.value)}
+              aria-pressed={theme === th.value}
+              className={bigChoice(theme === th.value)}
+            >
+              {t(th.label)}
+            </button>
+          ))}
         </div>
       </section>
 
+      {/* More: everything else. While it is closed its button stands for the
+          Link Google Drive button to the onboarding nudge
+          (components/nudges.tsx). */}
+      <button
+        onClick={toggleMore}
+        aria-expanded={more}
+        data-nudge={!more && drive?.canLink && !driveGrant ? "drive" : undefined}
+        className={`flex w-full items-center justify-center gap-2 ${bigChoice(false)}`}
+      >
+        {t("settings.more")}
+        <svg
+          viewBox="0 0 16 16"
+          aria-hidden
+          className={`size-4 transition-transform ${more ? "rotate-180" : ""}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M3.5 6l4.5 4.5L12.5 6" />
+        </svg>
+      </button>
+
+      {more && (
+        <>
       <section className="space-y-3">
         <h2 className={sectionTitle}>{t("settings.subscription")}</h2>
         {/* The subscription panel (SPEC.md §24): the plan, its status, the
@@ -757,6 +762,9 @@ export function SettingsForm({
               {t("settings.connectionsNone")}
             </p>
           )}
+          {!account && (
+            <p className="border-t border-line pt-4 text-xs text-sand-600">{t("settings.singleReader")}</p>
+          )}
         </div>
       </section>
 
@@ -785,7 +793,8 @@ export function SettingsForm({
           </p>
         </div>
       </section>
-
+        </>
+      )}
     </div>
   );
 }

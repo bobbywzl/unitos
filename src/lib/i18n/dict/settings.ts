@@ -2,10 +2,7 @@
 // exists in both languages — zh's type enforces it.
 
 export const en = {
-  autoSave: "Changes save automatically",
   profile: "Profile",
-  profileDesc:
-    "How you appear on shared projects — your picture, symbol, and color label your notes and edits.",
   picture: "Picture",
   uploadPicture: "Upload picture",
   removePicture: "Remove",
@@ -13,11 +10,7 @@ export const en = {
   name: "Name",
   namePh: "Your name",
   symbol: "Symbol",
-  symbolDesc: "1–2 characters shown on your badge. Empty = the first letter of your name.",
-  color: "Color",
   background: "Background",
-  backgroundDesc:
-    "Who you are and what you read for. Every AI tool reads it: notes, extraction, analysis. Optional.",
   backgroundPh: "e.g. Stanford student, stochastic calc + stats + quantum. Reading for due diligence.",
   singleReader:
     "Sign-in is off — this instance runs as a single reader. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and SESSION_SECRET to open Google sign-in at /signin.",
@@ -110,7 +103,6 @@ export const en = {
   language: "Language",
   theme: "Theme",
   themeLight: "Light",
-  themeLightDesc: "Always light",
   themeDark: "Dark",
-  themeDarkDesc: "Always dark",
+  more: "More",
 };
