@@ -2,7 +2,7 @@
 // browser. The model hears raw 16-bit PCM at 16 kHz and speaks raw 16-bit
 // PCM at 24 kHz; a browser records compressed audio (webm, mp4) and plays
 // files. So a recording is decoded here and sent as a WAV file of that PCM,
-// and the voice's PCM gets a WAV header here before it plays. Client only.
+// and the voice's PCM plays here while it streams. Client only.
 
 const INPUT_RATE = 16_000;
 /** The route's body limit is 4 MB: a recording longer than this is sent as
