@@ -116,6 +116,7 @@ export const en = {
 
   // Links
   linkSelfTarget: "A document-level link cannot point at itself",
+  linkNoText: "This document has no words to link from.",
 
   // Annotations
   commentEmpty: "Comment is empty",
@@ -322,11 +323,6 @@ export const en = {
   grammarNeedsKey: "No model is configured for the grammar check.",
   grammarNeedsPremium: "Grammar suggestions need Unitos Premium.",
   grammarFailed: "The grammar check failed",
-  // Breakwork (SPEC.md §32)
-  structureNeedsKey: "No model is configured for the Breakwork assistant.",
-  structureFailed: "The Breakwork assistant failed. {reason}",
-  structureTimedOut: "The Breakwork assistant ran out of time before the answer ended. Ask for less at once, or try again.",
-  structureStale: "The structure changed elsewhere. It was reloaded; make the change again.",
   videoNoReparse: "Video documents do not re-parse",
   reparseRunning: "A re-parse of this document is already running",
   shapeSwitchNeedsPdf: "This document has no stored PDF to switch from",

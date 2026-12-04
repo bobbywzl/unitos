@@ -374,7 +374,7 @@
 .docs-tb-right[data-folded="mode"] .docs-mode-caption-text {
   opacity: 0;
 }
-/* The Unitos tools (Breakwork, Collapse, Extract): a row under the
+/* The Unitos tools (Read aloud, Collapse): a row under the
    toolbar's right end, over the canvas, in line with the ruler's right end.
    Only the buttons take the pointer: the page under the row's gaps stays
    in reach. */

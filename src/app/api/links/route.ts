@@ -18,8 +18,12 @@ const anchorSchema = z.object({
 const createSchema = z.object({
   fromDocumentId: z.string().min(1),
   toDocumentId: z.string().min(1),
-  anchor: anchorSchema,
+  // The from end. Absent = a link drawn in the graph, document to document:
+  // it anchors on the from document's first block with words (its title, as
+  // a rule), whole, so the link paints there in the reader.
+  anchor: anchorSchema.optional(),
   toAnchor: anchorSchema.optional(), // the other end; absent = document-level link
+  reason: z.string().max(2000).optional(),
 });
 
 // Link a text range in one document to another document. Recorded as a LINK_ADD
@@ -33,7 +37,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: t("api.linkSelfTarget") }, { status: 400 });
   }
 
-  if (data.anchor.endOffset <= data.anchor.startOffset) {
+  if (data.anchor && data.anchor.endOffset <= data.anchor.startOffset) {
     return NextResponse.json({ error: t("api.anchorOffsetsInvalid") }, { status: 400 });
   }
 
@@ -47,7 +51,21 @@ export async function POST(req: Request) {
   // re-parse gives every block a new id while an open reader still sends the
   // old ones. Provenance is non-negotiable (SPEC.md §1): the stored quote is
   // the text at the stored offsets, or the anchor is rejected.
-  const anchor = resolveAnchor(await documentBlocks(data.fromDocumentId), data.anchor);
+  const fromBlocks = await documentBlocks(data.fromDocumentId);
+  let fromAnchor = data.anchor;
+  if (!fromAnchor) {
+    const first = fromBlocks.find((b) => b.text.trim() !== "");
+    if (!first) return NextResponse.json({ error: t("api.linkNoText") }, { status: 400 });
+    fromAnchor = {
+      blockId: first.id,
+      startOffset: 0,
+      endOffset: first.text.length,
+      quotedText: first.text,
+      prefix: "",
+      suffix: "",
+    };
+  }
+  const anchor = resolveAnchor(fromBlocks, fromAnchor);
   if (!anchor) {
     return NextResponse.json({ error: t("api.anchorNotResolvedInDocument") }, { status: 400 });
   }
@@ -70,6 +88,7 @@ export async function POST(req: Request) {
     const created = await tx.docLink.create({
       data: {
         createdById: access.user.id,
+        reason: data.reason?.trim() || null,
         fromDocumentId: data.fromDocumentId,
         fromBlockId: anchor.blockId,
         startOffset: anchor.startOffset,

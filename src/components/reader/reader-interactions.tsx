@@ -97,7 +97,6 @@ import {
   ChevronDownIcon,
   CheckIcon,
   CollapseIcon,
-  StructureIcon,
   CommentIcon,
   DefineIcon,
   ExpandIcon,
@@ -129,7 +128,6 @@ import { useUnderDocsHeader } from "@/components/reader/under-docs-header";
 import { FingerSelect } from "@/components/reader/finger-select";
 import { JottingLayer } from "@/components/reader/jotting-layer";
 import { hasReadableBlocks, ReadAloudMark, readPieces, useReadAloud } from "@/components/reader/read-aloud";
-import { OPEN_STRUCTURE_EVENT } from "@/components/reader/open-structure";
 import { ArticleErrors } from "@/components/reader/article-errors";
 import { Bibliography, referenceCard, setReferenceCards } from "@/components/reader/bibliography";
 import type { ConversionInfo } from "@/components/reader/conversion-strip";
@@ -169,14 +167,7 @@ import {
 } from "@/lib/annotation-reference";
 import { ANNOTATION_KIND_KEY, annotationKindColor, LINK_KIND_VAR } from "@/lib/annotations/kind";
 import { NEW_GLOW_CLASS, NewPill, useNewFeature } from "@/components/new-feature";
-import dynamic from "next/dynamic";
-import type { PieceAnnotation } from "@/components/structure/structure-context";
 
-// Breakwork (SPEC.md §32) loads with its canvas only when it opens.
-const StructureOverlay = dynamic(
-  () => import("@/components/structure/structure-overlay").then((m) => m.StructureOverlay),
-  { ssr: false, loading: () => null },
-);
 import type { PageSetup, RichNode } from "@/lib/docs/schema";
 import type { DocsMedia, Imported } from "@/components/docs/docs-editor";
 import { pageCellSelection, pageEditorIn, pageSelectionOfRange, tabOpensToolbox, wordAtCaret } from "@/components/docs/layer/anchor";
@@ -5601,22 +5592,8 @@ export function ReaderInteractions({
   );
   // The New glow (SPEC.md §18) on the Collapse button until it is pressed.
   const collapseNew = useNewFeature("collapse");
-  // Breakwork (SPEC.md §32): the overlay over the reader, and its glow.
-  const [structureOpen, setStructureOpen] = useState(false);
-  const structureNew = useNewFeature("structure");
-  // The side bar's Breakwork button names the open document: its reader
-  // opens the structure (open-structure.ts).
-  useEffect(() => {
-    if (transcript || embedded) return;
-    const onOpen = (e: Event) => {
-      if ((e as CustomEvent<{ documentId: string | null }>).detail?.documentId !== documentId) return;
-      setStructureOpen(true);
-    };
-    window.addEventListener(OPEN_STRUCTURE_EVENT, onOpen);
-    return () => window.removeEventListener(OPEN_STRUCTURE_EVENT, onOpen);
-  }, [documentId, transcript, embedded]);
   // Read aloud for the whole document (read-aloud.tsx, SPEC.md §6 Voice):
-  // the button beside Breakwork, its glow, and the reading.
+  // the button before Collapse, its glow, and the reading.
   const readAloudNew = useNewFeature("readAloud");
   const readable = !transcript && !embedded && hasReadableBlocks(blocks);
   const readAloud = useReadAloud({
@@ -5627,28 +5604,6 @@ export function ReaderInteractions({
   const stopReadAloud = readAloud.stop;
   // Another document in the pane: its reading stops.
   useEffect(() => stopReadAloud, [documentId, stopReadAloud]);
-  // What each block carries, for the pieces of the structure: every
-  // annotation and note anchored in it, its kind and its words.
-  const structureAnnotations = useMemo<Record<string, PieceAnnotation[]>>(() => {
-    const byBlock: Record<string, PieceAnnotation[]> = {};
-    const seen = new Set<string>();
-    for (const [blockId, list] of Object.entries(wholeAnchorHighlights)) {
-      for (const h of list) {
-        const key = `${blockId}|${h.sourceId}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const bubble = annotationBubbles[h.sourceId];
-        const stored = annotationsBySource[h.sourceId];
-        const item: PieceAnnotation = bubble
-          ? { kind: bubble.kind, color: null, text: bubble.content, sourceId: h.sourceId, noteId: bubble.noteId }
-          : stored
-            ? { kind: stored.kind, color: stored.color, text: stored.content, sourceId: h.sourceId, noteId: stored.noteId }
-            : { kind: "note", color: null, text: "", sourceId: h.sourceId, noteId: h.noteId };
-        (byBlock[blockId] ??= []).push(item);
-      }
-    }
-    return byBlock;
-  }, [wholeAnchorHighlights, annotationBubbles, annotationsBySource]);
   const [flippedBlocks, setFlippedBlocks] = useState<ReadonlySet<string>>(() => new Set());
   // Collapse on or off, or one block read whole or folded, draws other
   // words: a card about words no longer drawn closes, and its mark reopens
@@ -10971,7 +10926,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     </button>
   );
   // Read aloud (read-aloud.tsx): the button at the top right, before
-  // Breakwork. Pressed, the document is read from the block at the reading
+  // Collapse. Pressed, the document is read from the block at the reading
   // position to the end (from the start when the reader is past the last
   // words); pressed while reading, it pauses, then resumes; ✕ stops. With
   // text highlighted, it reads the highlighted text and nothing else, as
@@ -11033,25 +10988,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
       <VolumeIcon size={13} />
       <span className="max-[380px]:sr-only">{t("reader.readDocument")}</span>
       {readAloudNew.isNew && <NewPill />}
-    </button>
-  );
-  // Breakwork (SPEC.md §32): the button at the top right, beside Collapse.
-  // Pressed, the structure opens over the reader.
-  const structureButton = (
-    <button
-      onClick={() => {
-        structureNew.seen();
-        setStructureOpen(true);
-      }}
-      data-track="structure"
-      data-tip={t("structure.structureButtonTitle")}
-      className={`flex items-center gap-1.5 rounded-full bg-sand-100 px-3.5 py-1.5 text-xs font-semibold text-sand-600 shadow-soft hover:text-clay-800${
-        structureNew.isNew ? ` ${NEW_GLOW_CLASS}` : ""
-      }`}
-    >
-      <StructureIcon size={13} />
-      {t("structure.structure")}
-      {structureNew.isNew && <NewPill />}
     </button>
   );
   // The annotation each card over the article holds, as a reference
@@ -11367,7 +11303,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           Extract — stands over the scroller's top, in the place and height
           of the page editor's title row (docs-editor.tsx) or of the block
           article's top padding, so a view switch moves nothing (SPEC.md
-          §6). The page editor keeps Breakwork and Collapse under its toolbar. */}
+          §6). The page editor keeps Collapse under its toolbar. */}
       {split && !transcript && (
         <div
           className={`${PANE_HEADER}${richText ? "" : " bg-paper"}`}
@@ -11378,7 +11314,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           {!richText && articleMenu}
           <div className="relative ml-auto flex shrink-0 items-center gap-2">
             {readAloudButton}
-            {!richText && structureButton}
             {!richText && collapseButton}
             {distillButton}
             {/* The article's errors: under the buttons, over the text. */}
@@ -11448,7 +11383,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             {t("common.done")}
           </button>
         )}
-        {/* Breakwork and Extract are in the side bar (workspace.tsx). */}
+        {/* Extract is in the side bar (workspace.tsx). */}
         {!split && !transcript && !embedded && !richText && readAloudButton}
         {!split && !transcript && !embedded && !richText && collapseButton}
       </div>
@@ -11538,14 +11473,12 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                 ...richText,
                 canEdit,
                 // Read aloud and Collapse: under the toolbar's right end, as
-                // at the article's top right; Breakwork and Extract are in
-                // the side bar (workspace.tsx). In a split view each pane
-                // keeps its own Breakwork here and its Read aloud and Extract
-                // in the pane header.
+                // at the article's top right; Extract is in the side bar
+                // (workspace.tsx). In a split view each pane keeps its Read
+                // aloud and Extract in the pane header.
                 aiControls: !embedded ? (
                   <>
                     {!split && readAloudButton}
-                    {split && structureButton}
                     {collapseButton}
                   </>
                 ) : null,
@@ -13396,29 +13329,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
       )}
       </Presence>
 
-      <Presence show={structureOpen} exit="fade">
-      {structureOpen && (
-        <StructureOverlay
-          notebookId={notebookId}
-          documentId={documentId}
-          title={title}
-          blocks={blocks}
-          annotationsByBlock={structureAnnotations}
-          onClose={() => setStructureOpen(false)}
-          onOpenBlock={(blockId, sourceId) => {
-            setStructureOpen(false);
-            // The overlay leaves first; the jump needs the reader's own scroller.
-            setTimeout(() => {
-              if (sourceId) {
-                window.dispatchEvent(new CustomEvent("dissect:open-annotation", { detail: { sourceId } }));
-              } else {
-                window.dispatchEvent(new CustomEvent("dissect:flash-block", { detail: { blockId } }));
-              }
-            }, 50);
-          }}
-        />
-      )}
-      </Presence>
 
       <Presence show={distillOpen} exit="fade">
       {distillOpen && (

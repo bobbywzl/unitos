@@ -104,18 +104,6 @@ export function CollapseIcon(props: IconProps) {
   );
 }
 
-// Breakwork (SPEC.md §32): three boxes, one over two, joined.
-export function StructureIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <rect x="8" y="3" width="8" height="6" rx="1.5" />
-      <rect x="2" y="15" width="8" height="6" rx="1.5" />
-      <rect x="14" y="15" width="8" height="6" rx="1.5" />
-      <path d="M12 9v3M6 15v-3h12v3" />
-    </Icon>
-  );
-}
-
 export function SparkleIcon(props: IconProps) {
   return (
     <Icon {...props}>
@@ -138,15 +126,6 @@ export function MoreIcon(props: IconProps) {
       <circle cx="12" cy="12" r="1" />
       <circle cx="5" cy="12" r="1" />
       <circle cx="19" cy="12" r="1" />
-    </Icon>
-  );
-}
-
-/** A star: a piece's stars in Breakwork. Filled when `filled`. */
-export function StarIcon({ filled, ...props }: IconProps & { filled?: boolean }) {
-  return (
-    <Icon {...props}>
-      <path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z" fill={filled ? "currentColor" : "none"} />
     </Icon>
   );
 }

@@ -17,7 +17,8 @@ import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 import { ClearConversation } from "@/components/assistant/clear-conversation";
 import { useChatDraft, useKeptChat, writeChatDraft, type KeptTurn } from "@/lib/kept-chat";
 
-// Stitch (SPEC.md §22): the box at the foot of the graph, a conversation
+// Stitch (SPEC.md §22): the small box at the bottom left of the graph —
+// folded to its name until pressed — a conversation
 // with the assistant across the project's documents. It answers in the box:
 // a question, or what the documents say on a topic, every point with the
 // block it rests on (a ¶ chip opens that document at the block). It makes
@@ -30,8 +31,7 @@ import { useChatDraft, useKeptChat, writeChatDraft, type KeptTurn } from "@/lib/
 // nothing to read says why (the transcript still being written, or failed
 // with the stored reason). The conversation is kept for the account per
 // project (lib/kept-chat.ts), so closing the graph, leaving the page, or a
-// reload keeps it; Clear conversation removes it. The box folds to a pill
-// so the canvas is clear.
+// reload keeps it; Clear conversation removes it.
 
 type Turn = KeptTurn & { data?: { result?: StitchResult } };
 
@@ -109,7 +109,7 @@ export function StitchBox({
     writeChatDraft(draftKey, text);
   }
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -206,12 +206,12 @@ export function StitchBox({
         data-track="stitch-expand"
         aria-label={t("stitch.stitchExpand")}
         data-tip={t("stitch.stitchTitle")}
-        className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-4 py-2 text-[13px] font-semibold text-paper shadow-float hover:bg-clay-800 print:hidden"
+        className="absolute bottom-4 left-4 z-20 flex items-center gap-2 rounded-[18px] bg-card px-4 py-3 text-[14px] font-semibold text-sand-800 shadow-float hover:bg-clay-100 hover:text-clay-800 print:hidden"
       >
-        <SparkleIcon size={14} />
+        <SparkleIcon size={15} className="text-clay" />
         {t("stitch.stitch")}
         {turns.length > 0 && (
-          <span className="rounded-full bg-paper/20 px-1.5 text-[11px] tabular-nums">{turns.length}</span>
+          <span className="rounded-full bg-sand-100 px-1.5 text-[11px] tabular-nums text-sand-700">{turns.length}</span>
         )}
       </button>
     );
@@ -220,7 +220,7 @@ export function StitchBox({
   return (
     <div
       data-track-surface="sidebar"
-      className="absolute bottom-4 left-1/2 z-20 flex w-[680px] max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col rounded-[22px] border border-line bg-card/95 shadow-float backdrop-blur-md print:hidden"
+      className="menu-in absolute bottom-4 left-4 z-20 flex max-h-[calc(100%-32px)] w-[400px] max-w-[calc(100%-32px)] flex-col rounded-[22px] bg-card shadow-float print:hidden"
       role="region"
       aria-label={t("stitch.stitch")}
     >
@@ -275,8 +275,8 @@ export function StitchBox({
             data-track="stitch-pick"
             aria-pressed={picking}
             data-tip={t("stitch.stitchPickTitle")}
-            className={`rounded-full border px-2.5 py-0.5 hover:bg-clay-100 hover:text-clay-800 ${
-              picking ? "border-clay bg-clay text-clay-fg hover:bg-clay-600 hover:text-clay-fg" : "border-line"
+            className={`rounded-full px-2.5 py-0.5 hover:bg-clay-100 hover:text-clay-800 ${
+              picking ? "bg-clay text-clay-fg hover:bg-clay-600 hover:text-clay-fg" : "bg-sand-100"
             }`}
           >
             {t(picking ? "stitch.stitchPickDone" : "stitch.stitchPick")}
@@ -295,7 +295,7 @@ export function StitchBox({
       )}
 
       {turns.length > 0 && (
-        <div ref={bodyRef} className="flex max-h-[40vh] flex-col gap-2.5 overflow-y-auto px-4 pt-3">
+        <div ref={bodyRef} className="flex min-h-0 flex-col gap-2.5 overflow-y-auto px-4 pt-3">
           {turns.map((turn, i) =>
             turn.role === "user" ? (
               <p key={i} className="ml-auto max-w-[85%] rounded-2xl bg-sand-100 px-3.5 py-2 text-[13px] whitespace-pre-wrap text-sand-800">
@@ -358,7 +358,7 @@ export function StitchBox({
               type="button"
               onClick={stop}
               data-track="stitch-stop"
-              className="flex h-[38px] items-center gap-1.5 rounded-full border border-line px-4 text-xs font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+              className="flex h-[38px] items-center gap-1.5 rounded-full bg-sand-100 px-4 text-xs font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
             >
               <StopIcon size={12} />
               {t("stitch.stitchStop")}

@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 
 // Where the reader's toasts and errors sit in the page editor: 8 px under
-// the Unitos row (Breakwork, Collapse, Extract), which hangs under the
+// the Unitos row (Read aloud, Collapse), which hangs under the
 // page editor's header. The header and the row change height (the title row
 // hidden, no ruler on a narrow pane, the row wrapping on a phone), so the
 // place is measured, never a fixed number: a toast at a fixed top went under

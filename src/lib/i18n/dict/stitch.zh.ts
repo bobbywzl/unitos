@@ -2,21 +2,18 @@ import type { en } from "@/lib/i18n/dict/stitch";
 
 export const zh: Record<keyof typeof en, string> = {
   generated: "生成文档",
-  generatedDesc: "缝合为项目写的每个页面，最新在前。点击一行在阅读器中打开。",
-  generatedEmpty: "尚未生成文档。在下方让缝合根据文档写一个页面。",
+  generatedEmpty: "尚未生成文档。",
   generatedFrom: "来自指令：{command}",
   generatedToggleTitle: "显示缝合为项目写的页面",
   openGenerated: "打开此生成文档",
   blockCount: "{n} 个块",
-  deleteGenerated: "删除",
   deleteGeneratedTitle: "删除此生成文档",
   confirmDeleteGenerated: "删除此生成文档？其批注一并删除。引用它的笔记保留引文。",
 
   stitch: "缝合",
   stitchTitle: "缝合：助手在项目的文档之间工作——回答和提取，并在你要求时绘制链接或写新页面",
   stitchPlaceholder: "助手应在这些文档之间做什么？",
-  stitchHint:
-    "助手阅读在图谱中选取的文档，未选取时阅读全部文档；视频或音频文档读其逐字稿。它在这里回答：提一个问题，或让它提取这些文档关于某个主题的说法。只有在你要求时，它才在片段之间绘制链接或写一个新页面。链接在推荐链接中等待接受；页面放在生成文档下。每条回复都说明从每篇文档读了什么。",
+  stitchHint: "向选取的文档提问；未选取时读全部文档。",
   stitchSend: "发送",
   stitchRunning: "正在阅读文档…",
   stitchStop: "停止",

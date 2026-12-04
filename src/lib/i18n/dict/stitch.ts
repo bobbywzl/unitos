@@ -4,13 +4,11 @@
 
 export const en = {
   generated: "Generated content",
-  generatedDesc: "Every page Stitch wrote for the project, newest first. A row opens it in the reader.",
-  generatedEmpty: "Nothing generated yet. Ask Stitch below for a page built from the documents.",
+  generatedEmpty: "Nothing generated yet.",
   generatedFrom: "From the command: {command}",
   generatedToggleTitle: "Show the pages Stitch wrote for the project",
   openGenerated: "Open this generated document",
   blockCount: "{n} blocks",
-  deleteGenerated: "Delete",
   deleteGeneratedTitle: "Delete this generated document",
   confirmDeleteGenerated: "Delete this generated document? Its annotations go with it. Notes that quote it keep their quotes.",
 
@@ -18,8 +16,7 @@ export const en = {
   stitch: "Stitch",
   stitchTitle: "Stitch: the assistant works across the project's documents — answers and extracts, and when asked draws links or writes a new page",
   stitchPlaceholder: "What should the assistant do across these documents?",
-  stitchHint:
-    "The assistant reads the documents picked in the graph, or every document when none is picked; a video or audio document as its transcript. It answers here: ask a question, or ask it to extract what the documents say on a topic. It draws links between passages or writes a new page only when you ask for one. Links await Accept in Recommended links; a page lands under Generated content. Every reply says what was read of each document.",
+  stitchHint: "Ask across the picked documents, or all of them.",
   stitchSend: "Send",
   stitchRunning: "Reading the documents…",
   stitchStop: "Stop",

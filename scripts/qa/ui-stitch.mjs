@@ -26,6 +26,8 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage();
 await page.goto(`${BASE}/n/${NB}?doc=${DOC}`, { waitUntil: "networkidle", timeout: 120_000 });
 await page.locator('[data-track="graph"]').first().click();
+// Stitch opens folded at the bottom left.
+await page.locator('[data-track="stitch-expand"]').click();
 const box = page.locator('[role="region"][aria-label="Stitch"]');
 await box.waitFor({ timeout: 30_000 });
 // A conversation an earlier run kept is cleared first.
