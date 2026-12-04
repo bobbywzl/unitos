@@ -43,6 +43,7 @@ import {
 } from "@/components/reader/document-delete";
 import { ReparseLossList, useReparseLosses } from "@/components/reader/reparse-losses";
 import type { DocumentKind } from "@/lib/document-order";
+import { DocumentKindIcon } from "@/components/reader/document-kind-icon";
 import type { SameFileIn } from "@/lib/parse/attach";
 import {
   IngestProgress,
@@ -1323,7 +1324,7 @@ export function DocumentBar({
           data-track="document-open"
           data-doc-row={d.id}
           data-active-row={d.id === activeId || undefined}
-          className={`min-w-0 flex-1 overflow-hidden px-4 py-2 text-left text-[13px] whitespace-nowrap ${
+          className={`flex min-w-0 flex-1 items-center gap-2 overflow-hidden px-4 py-2 text-left text-[13px] whitespace-nowrap ${
             d.id === activeId
               ? "font-semibold text-ink"
               : "text-sand-700 hover:bg-clay-100 hover:text-clay-800"
@@ -1332,12 +1333,16 @@ export function DocumentBar({
           data-tip={isStale(d) ? t("panes.reparseStaleTitle") : d.title}
           onPointerEnter={isStale(d) ? undefined : (e) => tipWhenCut(e.currentTarget, d.title, 44)}
         >
-          {clipWords(d.title, 44)}
-          {isStale(d) && (
-            <span className="ml-1.5 text-[11px] font-normal text-sand-500">
-              {t("panes.reparseStale")}
-            </span>
-          )}
+          <DocumentKindIcon kind={d.kind} size={14} className="shrink-0 text-sand-500" />
+          {/* No min-width: a cut title overflows the button, which tipWhenCut reads. */}
+          <span className="shrink-0">
+            {clipWords(d.title, 44)}
+            {isStale(d) && (
+              <span className="ml-1.5 text-[11px] font-normal text-sand-500">
+                {t("panes.reparseStale")}
+              </span>
+            )}
+          </span>
         </button>
         <button
           onClick={(e) => {
