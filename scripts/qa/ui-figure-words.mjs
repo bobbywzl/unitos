@@ -1,6 +1,6 @@
 // Drives the running app against the mock model (scripts/qa/mock-kimi.mjs):
 // words from a figure (SPEC.md §7). A blank document with a pasted image:
-// the image toolbar's Assistant opens the assistant's bar on the image; a
+// one click on the image opens the image toolbar and the Assistant's box; a
 // chip that reads the image answers in the chat card; a chip that says
 // "under the image" lands the words under it as the assistant's suggestion,
 // and its ✓ keeps them. Prints PASS/FAIL.
@@ -62,21 +62,21 @@ async function run() {
   await page.waitForFunction((sel) => /\/api\/images\//.test(document.querySelector(sel)?.getAttribute("src") ?? ""), `${editor} img`, { timeout: 15000 });
   await img.click();
 
-  // The figure tools a click on the image opens: the Assistant alone.
-  const button = page.locator('[data-selection-popover] [data-track="assistant"]');
-  await button.waitFor({ timeout: 5000 });
-  check("the image's figure tools show the Assistant", await button.isVisible());
+  // One click on the image: the image toolbar (Crop) and the figure tools
+  // with the Assistant's box open, the keys still the image's.
+  const box = page.locator('[data-selection-popover][data-track-surface="ai-toolbar"]');
+  const field = box.locator("textarea");
+  await field.waitFor({ timeout: 5000 });
+  check("one click opens the Assistant's box", await field.isVisible());
+  check("one click keeps the image toolbar, with Crop", await page.locator('.docs-img-toolbar [aria-label="Crop image"]').isVisible());
+  const chips = await box.locator('button[data-track^="assistant-figure:"]').allTextContents();
+  check("the box on the image offers the two image chips", chips.length === 2 && chips.includes("The text") && chips.includes("The key points"), chips.join(", "));
+  check("the keys stay the image's", await page.evaluate(() => !document.activeElement?.closest("[data-selection-popover]")));
   await page.screenshot({ path: `${SHOT}/figure-words-toolbar.png` });
-  await button.click();
-  const bar = page.locator("[data-assistant-bar]");
-  await bar.waitFor({ timeout: 5000 });
-  const chips = await bar.locator('button[data-track^="assistant-figure:"]').allTextContents();
-  check("the bar on the image offers the two image chips", chips.length === 2 && chips.includes("The text") && chips.includes("The key points"), chips.join(", "));
-  await page.screenshot({ path: `${SHOT}/figure-words-bar.png` });
 
   // A typed question about the image: an answer, nothing in the text.
-  await bar.locator("input").fill("Extract the text");
-  await bar.locator("input").press("Enter");
+  await field.fill("Extract the text");
+  await field.press("Enter");
   const answer = page.getByText("A study led by Jane Gillette (1999) tested college undergraduates on 24 video clips.", { exact: true }).first();
   await answer.waitFor({ timeout: 20000 });
   check("Extract the text answers in the chat card", await answer.isVisible());
@@ -85,9 +85,7 @@ async function run() {
 
   // A chip that says under the image: the assistant's suggestion under it.
   await img.click();
-  await button.click();
-  await bar.waitFor({ timeout: 5000 });
-  await bar.locator('button[data-track="assistant-figure:Text"]').click();
+  await box.locator('button[data-track="assistant-figure:Text"]').click();
   const inserted = page.locator(`${editor} .docs-suggest-insert, ${editor} ins, ${editor} [data-suggestion]`, { hasText: "Jane Gillette" }).first();
   await inserted.waitFor({ timeout: 20000 }).catch(() => {});
   await page.screenshot({ path: `${SHOT}/figure-words-suggestion.png` });
@@ -98,8 +96,8 @@ async function run() {
   });
   check("the words land under the image", order === true, String(order));
   check("Put the text under the image gives the text alone, no list", (await page.locator(`${editor} li`).count()) === 0);
-  const accept = bar.locator('button[data-track="assistant-suggestions:accept-all"]');
-  check("the bar offers Accept for the suggestion", (await accept.count()) === 1);
+  const accept = page.locator('button[data-track="assistant-suggestions:accept-all"]');
+  check("the chat card offers Accept for the suggestion", (await accept.count()) === 1);
   await accept.click();
   await page.waitForTimeout(800);
   const pending = await page.locator(editor).evaluate((el) => el.querySelectorAll("[data-suggestion-id], .suggestion-insertion, ins").length);
@@ -108,9 +106,7 @@ async function run() {
 
   // The key points chip: the list alone, never the text again.
   await img.click();
-  await button.click();
-  await bar.waitFor({ timeout: 5000 });
-  await bar.locator('button[data-track="assistant-figure:KeyPoints"]').click();
+  await box.locator('button[data-track="assistant-figure:KeyPoints"]').click();
   await page.locator(`${editor} li`, { hasText: "Verbs were harder than nouns" }).first().waitFor({ timeout: 20000 });
   check(
     "Put the key points under the image gives the list alone, not the text again",
