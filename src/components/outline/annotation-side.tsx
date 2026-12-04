@@ -59,7 +59,8 @@ export function NotesPageFrame({ children }: { children: React.ReactNode }) {
   };
   return (
     <AnnotationSideContext.Provider value={value}>
-      <main className="mx-auto w-full max-w-[760px] px-6 pt-[26px] pb-24">
+      {/* The sticky notes take a wider page (outline.tsx data-notes-tiles). */}
+      <main className="mx-auto w-full max-w-[760px] px-6 pt-[26px] pb-24 has-[[data-notes-tiles]]:max-w-[1180px]">
         <div className="relative">
           {children}
           {side && host === "page" && (
@@ -96,7 +97,8 @@ function useWide(): boolean {
     the bottom right, above the Undo pill. Either way nothing on the page
     moves. */
 function SidePlace({ children, anchor }: { children: React.ReactNode; anchor?: Element | null }) {
-  const wide = useWide();
+  // Beside the sticky notes' wide page there is no gutter: over the page.
+  const wide = useWide() && (typeof document === "undefined" || !document.querySelector("[data-notes-tiles]") || Boolean(document.querySelector("[data-note-open]")));
   const gutterRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [level, setLevel] = useState(0);

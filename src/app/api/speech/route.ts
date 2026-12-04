@@ -13,7 +13,7 @@ export const maxDuration = 120;
 // Voice (SPEC.md §6): the text read aloud, by the first voice that reads it.
 // 1. The voice model, Gemini 4 Live (lib/voice/live.ts), when GEMINI_API_KEY
 //    is set: its voice streams as raw PCM ("audio/pcm;rate=24000"), which the
-//    page gives a WAV header (lib/voice/pcm.ts). The answer starts once the
+//    page plays while it streams (PcmVoice, lib/voice/pcm.ts). The answer starts once the
 //    voice has started, so a failure still reaches the next voice.
 // 2. The Edge voice: free neural voices, no key, Chinese and English alike.
 // 3. OpenAI TTS (model gpt-4o-mini-tts, voice alloy), when OPENAI_API_KEY is

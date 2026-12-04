@@ -6,6 +6,7 @@
 // A recording in (activityStart … activityEnd): its transcript, in two
 // messages, then turnComplete: "heard <seconds> seconds", or MOCK_LIVE_WORDS.
 // A recording of silence (every sample near zero) has no words.
+//   MOCK_LIVE_PACE=1       the voice comes as fast as it plays, not all at once
 //   MOCK_LIVE_REFUSE=top   refuses a setup with generationConfig (the other
 //                          place for responseModalities is then tried)
 //   MOCK_LIVE_REFUSE=all   refuses every setup (no credit)
@@ -52,11 +53,29 @@ wss.on("connection", (ws, req) => {
       entry.text = input.text;
       const said = input.text.replace(/^Read this text aloud, word for word:\n\n/, "");
       const pcm = tone(said.length * 0.05);
-      for (let at = 0; at < pcm.length; at += 9600) {
-        send({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: pcm.subarray(at, at + 9600).toString("base64") } }] } } });
+      // MOCK_LIVE_PACE=1 sends the voice as fast as it plays, as the real
+      // model does; unset, all at once.
+      const pace = Number(process.env.MOCK_LIVE_PACE ?? 0);
+      const chunk = (at) => send({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: pcm.subarray(at, at + 9600).toString("base64") } }] } } });
+      const end = () => {
+        send({ serverContent: { generationComplete: true } });
+        send({ serverContent: { turnComplete: true } });
+      };
+      if (pace > 0) {
+        let at = 0;
+        const timer = setInterval(() => {
+          if (ws.readyState !== 1) return clearInterval(timer);
+          if (at >= pcm.length) {
+            clearInterval(timer);
+            return end();
+          }
+          chunk(at);
+          at += 9600;
+        }, 200 / pace);
+      } else {
+        for (let at = 0; at < pcm.length; at += 9600) chunk(at);
+        end();
       }
-      send({ serverContent: { generationComplete: true } });
-      send({ serverContent: { turnComplete: true } });
     }
     if (input.audio) {
       const pcm = Buffer.from(input.audio.data, "base64");

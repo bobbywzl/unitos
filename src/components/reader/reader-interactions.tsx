@@ -59,8 +59,8 @@ import type { TextStyle, ToggleStyle } from "@/lib/text-style";
 import { findWeblinks } from "@/lib/weblinks";
 import { isImeKey, useImeGuard } from "@/lib/ime";
 import { isHeicFile } from "@/lib/image-jpeg";
-import { SPEECH_WAIT_MS, speakText } from "@/lib/voice/browser-voice";
-import { speechClip } from "@/lib/voice/pcm";
+import { speakText } from "@/lib/voice/browser-voice";
+import { fetchSpeech, pcmRate, PcmVoice, voiceContext } from "@/lib/voice/pcm";
 import { imageFigureHtml, isImageFile } from "@/lib/images";
 import { markdownStyleKey } from "@/lib/markdown-style";
 import { reportError } from "@/lib/error-log";
@@ -134,6 +134,9 @@ import { ArticleErrors } from "@/components/reader/article-errors";
 import { Bibliography, referenceCard, setReferenceCards } from "@/components/reader/bibliography";
 import type { ConversionInfo } from "@/components/reader/conversion-strip";
 import { HIGHLIGHT_HUES, HUE_DOT, HUE_KEY } from "@/components/reader/hues";
+import { SectionPlus } from "@/components/panels/section-plus";
+import { HueLabelBox, hueLabelWanted, type HueLabelAsk } from "@/components/panels/hue-label";
+import { useAnnotationSections } from "@/lib/annotations/sections-store";
 import type { PageMark } from "@/components/reader/page-block";
 import type { PageSize } from "@/lib/handwritten/pages";
 import { useCollab } from "@/components/collab/collab-context";
@@ -1935,6 +1938,9 @@ export function ReaderInteractions({
   // control shows while it plays without a selection.
   const [voice, setVoice] = useState<"idle" | "loading" | "playing">("idle");
   const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  // The voice model's stream, while it reads the selection, and what ends it.
+  const voiceAbortRef = useRef<AbortController | null>(null);
+  const voicePcmRef = useRef<PcmVoice | null>(null);
   const voiceRunRef = useRef(0);
   // Optimistic highlight marks: painted the instant a color dot is clicked,
   // cleared when the server's anchors arrive with the refresh. sourceId: the
@@ -2086,6 +2092,13 @@ export function ReaderInteractions({
     });
   }
   const [toast, setToast] = useState<string | null>(null);
+  // A highlight color's label, asked after the first highlight in the color
+  // and opened from a highlight's card (hue-label.tsx).
+  const [hueLabelAsk, setHueLabelAsk] = useState<HueLabelAsk | null>(null);
+  const closeHueLabel = useCallback(() => setHueLabelAsk(null), []);
+  const annotationSections = useAnnotationSections();
+  const hueLabelOf = (color: string | null) =>
+    annotationSections.sections.find((s) => s.color === (color ?? "clay")) ?? null;
   // In the page editor the toasts sit under its header and Unitos row.
   const underDocsHeader = useUnderDocsHeader(containerRef, Boolean(richText));
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2824,6 +2837,9 @@ export function ReaderInteractions({
     voiceRunRef.current += 1;
     voiceAudioRef.current?.pause();
     voiceAudioRef.current = null;
+    voicePcmRef.current?.stop();
+    voicePcmRef.current = null;
+    voiceAbortRef.current?.abort();
     window.speechSynthesis?.cancel();
     setVoice("idle");
   }
@@ -6294,17 +6310,23 @@ export function ReaderInteractions({
   function openFigureTools(blockId: string, clientX: number, clientY: number) {
     const container = containerRef.current;
     const block = blocksRef.current.find((b) => b.id === blockId);
-    if (!container || !block) return;
+    if (!container) return;
+    // An image added a moment ago is in the page and not yet in the
+    // paragraph index: its tools open as they do once it is saved.
+    const newImage = !block && container.querySelector(`.docs-img[data-block-id="${CSS.escape(blockId)}"]`) !== null;
+    if (!block && !newImage) return;
     // A figure whose content is a player is video or audio content: refused,
     // with the way out — open it as a video document.
-    if (block.type === "FIGURE" && /<(?:video|audio|iframe)[\s>]/i.test(block.html ?? "")) {
+    if (block?.type === "FIGURE" && /<(?:video|audio|iframe)[\s>]/i.test(block.html ?? "")) {
       refuseMediaFigure(block);
       return;
     }
-    const text = block.text;
-    // In the page editor a figure with no words (an image) opens its tools
-    // with the Assistant alone (has); the block reader has nothing to offer.
-    if (!text.trim() && !richTextRef.current) {
+    const text = block?.text ?? "";
+    // A figure with no words (an image, a figure with no caption) opens its
+    // tools with the Assistant alone (has), its box open: the assistant
+    // reads the picture.
+    const wordless = !text.trim();
+    if (wordless && !richTextRef.current && block?.type !== "FIGURE") {
       showToast(t("reader.figureNoCaption"));
       return;
     }
@@ -6343,8 +6365,12 @@ export function ReaderInteractions({
     // The page editor keeps its own selection, the figure it selected: an
     // emptied one would put the caret at the text's start on the next key.
     if (!richTextRef.current) window.getSelection()?.removeAllRanges();
-    setSubmenu(null);
-    const anchor = { blockId, startOffset: 0, endOffset: text.length, quotedText: text, prefix: "", suffix: "" };
+    // The box of a figure with no words opens with the tools. On an image
+    // selected in Editing the keys stay the image's (Delete, the arrows):
+    // the box takes the focus at a press.
+    figureBoxQuietRef.current = wordless && pageEditorIn(container)?.isEditable === true;
+    setSubmenu(wordless ? "ai" : null);
+    const anchor = { blockId, startOffset: 0, endOffset: text.length, quotedText: wordless ? "" : text, prefix: "", suffix: "" };
     if (blockRect && readerSide) {
       const { articleRight, cw } = measureSideCards(container);
       const articleRect = container.querySelector("article")?.getBoundingClientRect();
@@ -6379,6 +6405,7 @@ export function ReaderInteractions({
       ...(page ? { page: { geo: page } } : {}),
     });
   }
+  const figureBoxQuietRef = useRef(false);
   const openFigureToolsRef = useRef(openFigureTools);
   openFigureToolsRef.current = openFigureTools;
 
@@ -7504,6 +7531,9 @@ export function ReaderInteractions({
       URL.revokeObjectURL(audio.src);
       voiceAudioRef.current = null;
     }
+    voicePcmRef.current?.stop();
+    voicePcmRef.current = null;
+    voiceAbortRef.current?.abort();
     window.speechSynthesis?.cancel();
     setVoice("idle");
   }
@@ -7542,15 +7572,14 @@ export function ReaderInteractions({
     setVoice("loading");
     // Warm the voice list: if the route fails, browserSpeak needs it loaded.
     window.speechSynthesis?.getVoices();
+    // The press lets the voice model's stream sound.
+    void voiceContext()?.resume();
+    const stopped = new AbortController();
+    voiceAbortRef.current = stopped;
     try {
       let res: Response;
       try {
-        res = await fetch("/api/speech", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text }),
-          signal: AbortSignal.timeout(SPEECH_WAIT_MS),
-        });
+        res = await fetchSpeech(text, stopped.signal);
       } catch (err) {
         // No answer in time, or no network: the browser voice reads.
         console.warn("[voice] /api/speech did not answer; the browser voice reads:", err);
@@ -7566,7 +7595,34 @@ export function ReaderInteractions({
         const detail = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(detail?.error ?? t("reader.voiceFailedStatus", { status: res.status }));
       }
-      const blob = await speechClip(res);
+      // The voice model's stream starts to play before it has all come.
+      const rate = pcmRate(res);
+      if (rate !== null) {
+        const stream = new PcmVoice(res, rate);
+        voicePcmRef.current = stream;
+        stream.onended = () => {
+          if (voiceRunRef.current !== run) return;
+          voicePcmRef.current = null;
+          setVoice("idle");
+        };
+        // No sound came: the browser voice reads instead.
+        const instead = () => {
+          if (voiceRunRef.current !== run) return;
+          stream.stop();
+          voicePcmRef.current = null;
+          void browserSpeak(text, run);
+        };
+        stream.onerror = instead;
+        try {
+          await stream.play();
+        } catch {
+          instead();
+          return;
+        }
+        if (voiceRunRef.current === run) setVoice("playing");
+        return;
+      }
+      const blob = await res.blob();
       if (voiceRunRef.current !== run) return;
       const audio = new Audio(URL.createObjectURL(blob));
       voiceAudioRef.current = audio;
@@ -7655,6 +7711,18 @@ export function ReaderInteractions({
     const { anchor } = popover;
     setCommentError(null);
     setToolError(null);
+    // The first highlight in a color asks what the color means, under the
+    // highlighted words (hue-label.tsx).
+    if (input.color) {
+      const sel = window.getSelection();
+      const rect = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null;
+      const color = input.color;
+      if (rect && rect.width > 0) {
+        void hueLabelWanted(color).then((wanted) => {
+          if (wanted) setHueLabelAsk({ color, left: rect.left, top: rect.bottom + 8 });
+        });
+      }
+    }
     await flushLiveBlock(anchor.blockId);
     markFreshAnchor(anchor);
     // Every segment of the passage paints at once, a comment as a comment.
@@ -7900,6 +7968,15 @@ export function ReaderInteractions({
     setAiSent({ text: command, from: anchor, toolbar: sent });
     setAiError(null);
     if (!commandText) setAiCommand("");
+    // A selected image gives the caret to the text after it, so the image's
+    // own toolbar does not cover the words the assistant puts under it.
+    const editor = sent.figure && !anchor.quotedText ? pageEditorIn(containerRef.current) : null;
+    if (editor && !editor.isDestroyed && editor.isEditable) {
+      const { from, to } = editor.state.selection;
+      if (to === from + 1 && editor.state.doc.nodeAt(from)?.attrs.blockId === anchor.blockId) {
+        editor.commands.setTextSelection(to);
+      }
+    }
     const controller = new AbortController();
     chatAbortRef.current = controller;
     try {
@@ -8093,27 +8170,6 @@ export function ReaderInteractions({
   }
   const openBarRef = useRef(openBar);
   openBarRef.current = openBar;
-
-  // A figure with no words (an image in the page editor): the figure tools'
-  // Assistant opens the bar under the image (SPEC.md §7, words from a
-  // figure). Its anchor quotes none, so the request names the figure by its
-  // block id (assistantTurn). The caret goes after a selected image, so the
-  // image's own toolbar does not cover the words the assistant puts under it.
-  function openFigureBar(anchor: Popover["anchor"]) {
-    const container = containerRef.current;
-    if (!container) return;
-    const figure = container.querySelector(`[data-block-id="${CSS.escape(anchor.blockId)}"]`);
-    const rect = container.getBoundingClientRect();
-    const bottom = (figure?.querySelector(".docs-img-box") ?? figure)?.getBoundingClientRect().bottom ?? rect.top;
-    const editor = pageEditorIn(container);
-    if (editor && !editor.isDestroyed && editor.isEditable) {
-      const { from, to } = editor.state.selection;
-      if (to === from + 1 && editor.state.doc.nodeAt(from)?.attrs.blockId === anchor.blockId) {
-        editor.commands.setTextSelection(to);
-      }
-    }
-    openBar({ anchor, yTop: Math.max(8, bottom - rect.top + container.scrollTop) }, true);
-  }
 
   // The bar's edit: its last command's suggestions.
   const barRunKey = (b: AssistantBar) => b.messages.findLast((m) => m.suggestKey)?.suggestKey ?? null;
@@ -11601,6 +11657,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           })}
         </div>
       )}
+      {hueLabelAsk && <HueLabelBox key={`${hueLabelAsk.color}:${hueLabelAsk.left}:${hueLabelAsk.top}`} ask={hueLabelAsk} onClose={closeHueLabel} />}
       <Presence show={annotationCard !== null} exit="pop">
       {annotationCard && (
         <div
@@ -11638,6 +11695,28 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             >
               {annotationCard.kind === "highlight" ? t("reader.highlight") : t("reader.comment")}
             </span>
+            {/* The color's label: a press names it, or renames it. */}
+            {annotationCard.kind === "highlight" && (
+              <button
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  const box = e.currentTarget.getBoundingClientRect();
+                  const label = hueLabelOf(annotationCard.color);
+                  setHueLabelAsk({
+                    color: annotationCard.color ?? "clay",
+                    left: box.left,
+                    top: box.bottom + 6,
+                    title: label?.title ?? "",
+                  });
+                }}
+                data-track="highlight-color-label"
+                data-no-drag
+                data-tip={t("panels.colorLabelTitle")}
+                className="ml-1.5 max-w-28 truncate rounded-full bg-sand-100 px-2 py-0.5 text-[11px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+              >
+                {hueLabelOf(annotationCard.color)?.title ?? t("panels.colorLabel")}
+              </button>
+            )}
             {/* One head for every card a mark opens (SPEC.md §6): the kind
                 and Delete, away from ✕; then Link across texts (a
                 highlight) and ✕. */}
@@ -11652,6 +11731,14 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
               <TrashIcon size={coarse ? 15 : 13} />
             </button>
             <span className="ml-auto flex items-center gap-0.5">
+              {annotationCard.noteId && (
+                <SectionPlus
+                  noteId={annotationCard.noteId}
+                  kind={annotationCard.kind}
+                  color={annotationCard.color}
+                  className={`flex ${cardIcon} items-center justify-center rounded-full text-sand-600 hover:bg-clay-100 hover:text-clay-800`}
+                />
+              )}
               {/* A link across texts starts from the highlight: the next
                   words the reader selects, here or in another text, close it. */}
               {annotationCard.kind === "highlight" && (
@@ -11920,10 +12007,12 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                 onClick={() => void annotate({ color, comment: (submenu === "comment" && commentNow().trim()) || undefined })}
                 data-track={`highlight:${color}`}
                 aria-label={t("reader.highlightIn", { color: t(HUE_KEY[color]) })}
-                data-tip={t(
-                  submenu === "comment" && commentDraft.trim() ? "reader.highlightInWithNote" : "reader.highlightIn",
-                  { color: t(HUE_KEY[color]) },
-                )}
+                data-tip={
+                  t(
+                    submenu === "comment" && commentDraft.trim() ? "reader.highlightInWithNote" : "reader.highlightIn",
+                    { color: t(HUE_KEY[color]) },
+                  ) + (hueLabelOf(color) ? ` · ${hueLabelOf(color)!.title}` : "")
+                }
                 className={`${coarse ? "size-7" : "size-5"} rounded-full transition-transform hover:scale-110 disabled:opacity-40`}
                 style={{ background: HUE_DOT[color] }}
               />
@@ -12187,9 +12276,10 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             onClick={() =>
               barOffered
                 ? openBar(popover)
-                : popover.figure && !popover.anchor.quotedText
-                  ? openFigureBar(popover.anchor)
-                  : setSubmenu(submenu === "ai" ? null : "ai")
+                : (() => {
+                    figureBoxQuietRef.current = false;
+                    setSubmenu(submenu === "ai" ? null : "ai");
+                  })()
             }
             data-track="assistant"
             aria-disabled={aiOff || undefined}
@@ -12216,7 +12306,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
               )}
               <KeptTextarea
                 handle={aiFieldRef}
-                autoFocus
+                autoFocus={!(popover.figure && figureBoxQuietRef.current)}
                 value={aiCommand}
                 onCommit={(text) => {
                   aiCommandRef.current = text;
@@ -12605,6 +12695,9 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                   shows Expand once it holds a conversation. */}
               {(bubble.kind === "visualize" ? bubble.conversation.length > 0 : bubble.text || bubble.conversation.length > 0) &&
                 expandButton("explain")}
+              {bubble.noteId && !bubble.streaming && (
+                <SectionPlus noteId={bubble.noteId} kind={bubble.kind} className={CARD_ACTION} />
+              )}
               <button
                 onClick={closeExplain}
                 data-track={`${bubble.kind}-close`}
@@ -12759,6 +12852,9 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                 </button>
               )}
               {simplifyCard.conversation.length > 0 && expandButton("simplify")}
+              {simplifyCard.noteId && !simplifyCard.streaming && (
+                <SectionPlus noteId={simplifyCard.noteId} kind="simplify" className={CARD_ACTION} />
+              )}
               <button
                 onClick={closeSimplify}
                 data-track="simplify-close"
@@ -12981,6 +13077,13 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
               </button>
             )}
             <span className="ml-auto flex items-center gap-0.5">
+              {commentCard.noteId && (
+                <SectionPlus
+                  noteId={commentCard.noteId}
+                  kind="comment"
+                  className={`flex ${cardIcon} items-center justify-center rounded-full text-sand-600 hover:bg-clay-100 hover:text-clay-800`}
+                />
+              )}
               {commentCard.noteId && canEdit && (
                 <button
                   onClick={() => void resolveCommentCard()}
@@ -13179,6 +13282,9 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             </span>
             <span className="flex shrink-0 items-center gap-0.5">
               {assistantChat.messages.length > 0 && expandButton("assistant")}
+              {assistantChat.noteId && (
+                <SectionPlus noteId={assistantChat.noteId} kind="assistant" className={CARD_ACTION} />
+              )}
               <button
                 onClick={closeAssistantChat}
                 data-track="assistant-card-close"

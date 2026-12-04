@@ -183,7 +183,7 @@ export function PieceRow({ piece, groupFirst, groupLast }: { piece: StructurePie
               <button
                 onClick={() => setEditingLabel(true)}
                 data-track="piece-label"
-                className="self-start rounded-full border border-dashed border-line px-2 py-0.5 text-[11px] text-sand-600 hover:bg-clay-100 hover:text-clay-800"
+                className="self-start rounded-full bg-sand-100 px-2 py-0.5 text-[11px] text-sand-600 hover:bg-clay-100 hover:text-clay-800"
               >
                 {piece.label ? t("structure.pieceRelabel") : t("structure.pieceAddLabel")}
               </button>

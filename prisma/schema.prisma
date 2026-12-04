@@ -1189,3 +1189,37 @@ model Jotting {
 
   @@index([notebookId, documentId])
 }
+
+// An annotation section (SPEC.md §6): a named group of annotations that
+// belongs to one account and spans the account's projects. kind = the kind
+// of annotation it was made for ("explain", "comment", …); null = any kind.
+// color = a highlight color: the section is that color's label, and every
+// highlight of the color belongs to it. Delete sets deletedAt; no code path
+// deletes a row.
+model AnnotationSection {
+  id        String    @id @default(cuid())
+  userId    String
+  title     String
+  kind      String?
+  color     String?
+  order     Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([userId])
+}
+
+// One annotation placed in an annotation section by one account: at most one
+// section per annotation per account. noteId is a soft reference, like
+// Jotting's: no foreign key, no cascade.
+model AnnotationSectionItem {
+  id        String   @id @default(cuid())
+  userId    String
+  sectionId String
+  noteId    String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, noteId])
+  @@index([sectionId])
+}
