@@ -6300,17 +6300,23 @@ export function ReaderInteractions({
   function openFigureTools(blockId: string, clientX: number, clientY: number) {
     const container = containerRef.current;
     const block = blocksRef.current.find((b) => b.id === blockId);
-    if (!container || !block) return;
+    if (!container) return;
+    // An image added a moment ago is in the page and not yet in the
+    // paragraph index: its tools open as they do once it is saved.
+    const newImage = !block && container.querySelector(`.docs-img[data-block-id="${CSS.escape(blockId)}"]`) !== null;
+    if (!block && !newImage) return;
     // A figure whose content is a player is video or audio content: refused,
     // with the way out — open it as a video document.
-    if (block.type === "FIGURE" && /<(?:video|audio|iframe)[\s>]/i.test(block.html ?? "")) {
+    if (block?.type === "FIGURE" && /<(?:video|audio|iframe)[\s>]/i.test(block.html ?? "")) {
       refuseMediaFigure(block);
       return;
     }
-    const text = block.text;
-    // In the page editor a figure with no words (an image) opens its tools
-    // with the Assistant alone (has); the block reader has nothing to offer.
-    if (!text.trim() && !richTextRef.current) {
+    const text = block?.text ?? "";
+    // A figure with no words (an image, a figure with no caption) opens its
+    // tools with the Assistant alone (has), its box open: the assistant
+    // reads the picture.
+    const wordless = !text.trim();
+    if (wordless && !richTextRef.current && block?.type !== "FIGURE") {
       showToast(t("reader.figureNoCaption"));
       return;
     }
@@ -6349,8 +6355,12 @@ export function ReaderInteractions({
     // The page editor keeps its own selection, the figure it selected: an
     // emptied one would put the caret at the text's start on the next key.
     if (!richTextRef.current) window.getSelection()?.removeAllRanges();
-    setSubmenu(null);
-    const anchor = { blockId, startOffset: 0, endOffset: text.length, quotedText: text, prefix: "", suffix: "" };
+    // The box of a figure with no words opens with the tools. On an image
+    // selected in Editing the keys stay the image's (Delete, the arrows):
+    // the box takes the focus at a press.
+    figureBoxQuietRef.current = wordless && pageEditorIn(container)?.isEditable === true;
+    setSubmenu(wordless ? "ai" : null);
+    const anchor = { blockId, startOffset: 0, endOffset: text.length, quotedText: wordless ? "" : text, prefix: "", suffix: "" };
     if (blockRect && readerSide) {
       const { articleRight, cw } = measureSideCards(container);
       const articleRect = container.querySelector("article")?.getBoundingClientRect();
@@ -6385,6 +6395,7 @@ export function ReaderInteractions({
       ...(page ? { page: { geo: page } } : {}),
     });
   }
+  const figureBoxQuietRef = useRef(false);
   const openFigureToolsRef = useRef(openFigureTools);
   openFigureToolsRef.current = openFigureTools;
 
@@ -7935,6 +7946,15 @@ export function ReaderInteractions({
     setAiSent({ text: command, from: anchor, toolbar: sent });
     setAiError(null);
     if (!commandText) setAiCommand("");
+    // A selected image gives the caret to the text after it, so the image's
+    // own toolbar does not cover the words the assistant puts under it.
+    const editor = sent.figure && !anchor.quotedText ? pageEditorIn(containerRef.current) : null;
+    if (editor && !editor.isDestroyed && editor.isEditable) {
+      const { from, to } = editor.state.selection;
+      if (to === from + 1 && editor.state.doc.nodeAt(from)?.attrs.blockId === anchor.blockId) {
+        editor.commands.setTextSelection(to);
+      }
+    }
     const controller = new AbortController();
     chatAbortRef.current = controller;
     try {
@@ -8128,27 +8148,6 @@ export function ReaderInteractions({
   }
   const openBarRef = useRef(openBar);
   openBarRef.current = openBar;
-
-  // A figure with no words (an image in the page editor): the figure tools'
-  // Assistant opens the bar under the image (SPEC.md §7, words from a
-  // figure). Its anchor quotes none, so the request names the figure by its
-  // block id (assistantTurn). The caret goes after a selected image, so the
-  // image's own toolbar does not cover the words the assistant puts under it.
-  function openFigureBar(anchor: Popover["anchor"]) {
-    const container = containerRef.current;
-    if (!container) return;
-    const figure = container.querySelector(`[data-block-id="${CSS.escape(anchor.blockId)}"]`);
-    const rect = container.getBoundingClientRect();
-    const bottom = (figure?.querySelector(".docs-img-box") ?? figure)?.getBoundingClientRect().bottom ?? rect.top;
-    const editor = pageEditorIn(container);
-    if (editor && !editor.isDestroyed && editor.isEditable) {
-      const { from, to } = editor.state.selection;
-      if (to === from + 1 && editor.state.doc.nodeAt(from)?.attrs.blockId === anchor.blockId) {
-        editor.commands.setTextSelection(to);
-      }
-    }
-    openBar({ anchor, yTop: Math.max(8, bottom - rect.top + container.scrollTop) }, true);
-  }
 
   // The bar's edit: its last command's suggestions.
   const barRunKey = (b: AssistantBar) => b.messages.findLast((m) => m.suggestKey)?.suggestKey ?? null;
@@ -12222,9 +12221,10 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             onClick={() =>
               barOffered
                 ? openBar(popover)
-                : popover.figure && !popover.anchor.quotedText
-                  ? openFigureBar(popover.anchor)
-                  : setSubmenu(submenu === "ai" ? null : "ai")
+                : (() => {
+                    figureBoxQuietRef.current = false;
+                    setSubmenu(submenu === "ai" ? null : "ai");
+                  })()
             }
             data-track="assistant"
             aria-disabled={aiOff || undefined}
@@ -12251,7 +12251,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
               )}
               <KeptTextarea
                 handle={aiFieldRef}
-                autoFocus
+                autoFocus={!(popover.figure && figureBoxQuietRef.current)}
                 value={aiCommand}
                 onCommit={(text) => {
                   aiCommandRef.current = text;
