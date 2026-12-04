@@ -129,7 +129,7 @@ export function FeedbackButton() {
   const onFullPage = /^\/n\/[^/]+\/(notes|annotations)\/?$/.test(pathname ?? "");
   // Settings on a phone: the pill lay on the plan's words; Feedback is a
   // button in its header.
-  const onSettings = pathname === "/settings";
+  const onSettings = pathname === "/settings" || pathname === "/settings/more";
   // The offline page: Feedback cannot send without a network, and the pill
   // lay on a card's row.
   const onOffline = pathname === "/offline";

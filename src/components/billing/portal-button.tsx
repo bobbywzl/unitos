@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 // Manage subscription (SPEC.md §24): asks /api/billing/portal for the Stripe
 // billing portal URL and sends the browser there. The account changes its
 // card, switches tier, or cancels there; Stripe returns to the plan page,
-// or to Settings when back is "settings". A flow opens the portal at that
+// or to the More page of Settings when back is "settings". A flow opens the portal at that
 // job — Change plan, Update card, Cancel subscription — with the label the
 // job needs; without one the button is Manage subscription.
 export function PortalButton({
