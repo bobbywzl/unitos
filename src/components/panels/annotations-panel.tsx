@@ -35,6 +35,13 @@ import {
 import { useCollapsedView } from "@/components/use-collapsed-view";
 import { inLayer, LayerSwitch, useAnnotationLayer } from "@/components/panels/layer-switch";
 import { stripSimplifyMarkers } from "@/lib/sentences";
+import { sectionOf } from "@/lib/annotations/sections";
+import { useAnnotationSections } from "@/lib/annotations/sections-store";
+import { SectionTitle } from "@/components/panels/section-title";
+import { SectionPlus } from "@/components/panels/section-plus";
+import { createAnnotationSection } from "@/lib/annotations/sections-store";
+import { isImeKey } from "@/lib/ime";
+import { PlusIcon } from "@/components/icons";
 
 // A link's card carries the link kind color (lib/annotations/kind.ts).
 // A link's card: the kind box's frame in the link's color (globals.css .kind-box).
@@ -181,7 +188,36 @@ export function AnnotationsPanel({
     whole: every.filter((a) => inLayer(a, "whole")).length,
     core: every.filter((a) => inLayer(a, "core")).length,
   };
-  const annotations = every.filter((a) => inLayer(a, layer));
+  const inThisLayer = every.filter((a) => inLayer(a, layer));
+  // The account's sections that hold an annotation of this document, a
+  // section that spans projects too (SPEC.md §6): each lists first, under
+  // its title. An annotation in a section lists there, not under its kind.
+  const sectionState = useAnnotationSections();
+  const [madeHere, setMadeHere] = useState<string[]>([]);
+  const [naming, setNaming] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  async function newSection() {
+    const title = newTitle.trim();
+    if (!title) return;
+    setErrorText(null);
+    try {
+      const section = await createAnnotationSection({ title });
+      setMadeHere((ids) => [...ids, section.id]);
+      setNaming(false);
+      setNewTitle("");
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : t("common.requestFailed"));
+    }
+  }
+  const sectionGroups = sectionState.sections
+    .map((section) => ({
+      section,
+      items: inThisLayer.filter((a) => !a.resolved && sectionOf(sectionState, a)?.id === section.id),
+    }))
+    // A section made here shows while it is still empty.
+    .filter((g) => g.items.length > 0 || madeHere.includes(g.section.id));
+  const inSection = new Set(sectionGroups.flatMap((g) => g.items.map((a) => a.id)));
+  const annotations = inThisLayer.filter((a) => !inSection.has(a.id));
   const highlights = annotations.filter((a) => a.kind === "highlight");
   // Recommended links list in the graph (SPEC.md §13); only accepted ones
   // here, with the whole text's annotations: a link joins the texts.
@@ -228,18 +264,28 @@ export function AnnotationsPanel({
     await mutate(id, () => api(`/api/links/${id}`, "PATCH", { reason }));
   }
 
-  const empty = annotations.length === 0 && acceptedOut.length === 0 && acceptedIn.length === 0;
+  const empty = inThisLayer.length === 0 && acceptedOut.length === 0 && acceptedIn.length === 0;
 
   // The three-dots menu at the right of every card's header: New note, Add
   // to a note, Jump, Delete — in reach while the card is collapsed too.
   const menuFor = (a: AnnotationItem) => (
-    <AnnotationMenu
-      annotation={a}
-      notebookId={notebookId}
-      documentId={documentId}
-      sections={sections}
-      onDelete={deleteAnnotation}
-    />
+    <>
+      {!a.resolved && (
+        <SectionPlus
+          noteId={a.id}
+          kind={a.kind}
+          color={a.color}
+          className="flex size-6 items-center justify-center rounded-full text-sand-500 hover:bg-card hover:text-clay-800"
+        />
+      )}
+      <AnnotationMenu
+        annotation={a}
+        notebookId={notebookId}
+        documentId={documentId}
+        sections={sections}
+        onDelete={deleteAnnotation}
+      />
+    </>
   );
 
   // The same actions under every annotation body.
@@ -252,7 +298,7 @@ export function AnnotationsPanel({
 
   // Expand: the annotation's conversation read whole, over the page. A tool's
   // output is its first message; the assistant's own conversation is its turns.
-  const expanded = annotations.find((a) => a.id === expandedId && hasConversation(a)) ?? null;
+  const expanded = inThisLayer.find((a) => a.id === expandedId && hasConversation(a)) ?? null;
   const expandedTool =
     expanded && (TOOL_KINDS as readonly string[]).includes(expanded.kind)
       ? (expanded.kind as ToolKind)
@@ -298,7 +344,7 @@ export function AnnotationsPanel({
   // of the project, grouped by document.
   const fullPageLink = (
     <Link
-      href={`/n/${notebookId}/annotations`}
+      href={`/n/${notebookId}/annotations${documentId ? `?doc=${encodeURIComponent(documentId)}` : ""}`}
       onClick={fullPageNew.seen}
       data-track="annotations-full-page"
       aria-label={t("panels.annotationsFullPage")}
@@ -323,13 +369,66 @@ export function AnnotationsPanel({
             <LayerSwitch layer={layer} onChange={setLayer} counts={counts} />
           </div>
         )}
-        {annotations.length > 0 && (
+        {inThisLayer.length > 0 && (
           <CollapsedViewToggle view={view.view} onChange={view.setView} track="annotations-view" />
         )}
+        <button
+          type="button"
+          onClick={() => setNaming(true)}
+          data-track="annotation-section-new"
+          data-new-section
+          aria-label={t("panels.newSection")}
+          data-tip={t("panels.newSection")}
+          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-card text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800"
+        >
+          <PlusIcon size={15} />
+        </button>
         {fullPageNew.isNew && <NewPill />}
         {fullPageLink}
       </div>
       {empty && <p className="text-[13px] text-sand-600">{t("panels.annotationsEmpty")}</p>}
+      {naming && (
+        <input
+          autoFocus
+          value={newTitle}
+          onChange={(e) => setNewTitle(e.target.value)}
+          onBlur={() => !newTitle.trim() && setNaming(false)}
+          onKeyDown={(e) => {
+            if (isImeKey(e)) return;
+            if (e.key === "Escape") {
+              setNaming(false);
+              setNewTitle("");
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void newSection();
+            }
+          }}
+          maxLength={80}
+          placeholder={t("panels.sectionName")}
+          aria-label={t("panels.newSection")}
+          className="rounded-[20px] bg-sand-100 px-3.5 py-2.5 text-[12.5px] font-semibold outline-none placeholder:font-normal placeholder:text-sand-500"
+        />
+      )}
+      {sectionGroups.map(({ section, items }) => (
+        <div key={section.id} data-annotation-section={section.id} className="flex flex-col gap-2 rounded-[20px] bg-sand-100 p-2.5">
+          <SectionTitle section={section} className="px-1 text-[12.5px] font-semibold text-sand-800" />
+          {items.map((a) => (
+            <AnnotationCard
+              key={a.id}
+              documentId={documentId}
+              annotation={a}
+              view={view}
+              menu={menuFor(a)}
+              summary={annotationSummary(a)}
+              jumpNotebookId={notebookId}
+            >
+              <AnnotationBody annotation={a} />
+              {actionsFor(a)}
+            </AnnotationCard>
+          ))}
+        </div>
+      ))}
       {kindGroups.map(
         (group) =>
           group.items.length > 0 && (

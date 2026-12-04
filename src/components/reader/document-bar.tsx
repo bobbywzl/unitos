@@ -1627,7 +1627,7 @@ export function DocumentBar({
           data-tip={t("panes.addDocumentTitle")}
           aria-haspopup="dialog"
           aria-expanded={dialog}
-          className="flex size-8 items-center justify-center rounded-full border border-dashed border-sand-400 text-sand-600 hover:bg-clay-100 hover:text-clay-800"
+          className="flex size-8 items-center justify-center rounded-full bg-card text-sand-700 shadow-soft transition-colors hover:bg-clay-100 hover:text-clay-800"
         >
           <svg
             width="15"

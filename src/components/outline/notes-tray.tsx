@@ -1,5 +1,6 @@
 "use client";
 
+import { useOpenDocument } from "@/components/reader/open-document-context";
 import { TOUCH_HIT } from "@/components/outline/touch-hit";
 import Link from "next/link";
 import { useEditingNotes } from "@/components/outline/editing-notes";
@@ -70,6 +71,9 @@ export function NotesTray({
       then, so no grip shows and no card head lifts (SPEC.md §6). */
   visible?: boolean;
 }) {
+  // The notes full page, with the open document: its Back opens it again.
+  const openDocumentId = useOpenDocument();
+  const notesPageHref = `/n/${actions.notebookId}/notes${openDocumentId ? `?doc=${encodeURIComponent(openDocumentId)}` : ""}`;
   const t = useT();
   const { canEdit } = useCollab();
   // Whether the tray is on screen, for its cards' drop count: a store the
@@ -271,7 +275,7 @@ export function NotesTray({
 
         {pendingElsewhere > 0 && !needle && (
           <Link
-            href={`/n/${actions.notebookId}/notes`}
+            href={notesPageHref}
             data-track="notes-pending-elsewhere"
             data-tip={t("outline.pendingElsewhereTitle")}
             className="text-[12px] text-sand-600 hover:text-clay-800"
@@ -309,7 +313,7 @@ export function NotesTray({
           {/* The notes full page, one press away (SPEC.md §6): the four arrows
               say the notes open out to fill the screen. */}
           <Link
-            href={`/n/${actions.notebookId}/notes`}
+            href={notesPageHref}
             data-track="notes-full-page"
             data-nudge="fullPage"
             aria-label={t("panes.notesFullPage")}
@@ -383,7 +387,7 @@ export function NotesTray({
       {tree.length === 0 && (
         <p className="text-[13px] text-sand-600">
           {t("outline.emptyTrayPrefix")}
-          <Link href={`/n/${actions.notebookId}/notes`} data-track="notes-full-page" className="text-clay hover:text-clay-600">
+          <Link href={notesPageHref} data-track="notes-full-page" className="text-clay hover:text-clay-600">
             {t("outline.notesFullPage")}
           </Link>
           {t("outline.emptyTraySuffix")}

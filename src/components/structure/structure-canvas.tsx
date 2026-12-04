@@ -140,7 +140,7 @@ function ConnectionEdge({
                 ? "border-clay bg-clay font-semibold text-clay-fg"
                 : connection.label
                   ? "border-line bg-card font-semibold text-sand-700 hover:border-clay hover:bg-clay-100 hover:text-clay-800"
-                  : "border-dashed border-sand-400 bg-card text-sand-500 hover:border-clay hover:bg-clay-100 hover:text-clay-800"
+                  : "border-line bg-card text-sand-500 hover:border-clay hover:bg-clay-100 hover:text-clay-800"
             }`}
           >
             {connection.byAssistant && <SparkleIcon size={10} />}
