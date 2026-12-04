@@ -42,7 +42,9 @@ export const KIMI_ROUTING = false;
 // tidying a transcript) run on Claude Haiku 5.5, and the passes that watch
 // or hear the media itself (a transcription rung, a clip's description, the
 // speakers by voice) step aside for the rungs that need no Gemini. True
-// routes all of it back.
+// routes all of it back. The voice model (Gemini 4 Live, lib/voice/live.ts)
+// is not under this switch: it is called whenever GEMINI_API_KEY is set,
+// and a refused call falls to the voices and rungs from before it.
 export const GEMINI_ROUTING = false;
 // Claude Haiku 5.5: Anthropic's fast, low-cost model ($0.10 in, $0.50 out
 // per million tokens), with pictures and a 1M context. It has no

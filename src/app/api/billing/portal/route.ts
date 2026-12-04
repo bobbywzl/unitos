@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   try {
     const url = await portalUrl(user, appOrigin(req), await currentLang(), {
       flow: data.flow,
-      returnPath: data.back === "settings" ? "/settings" : "/billing",
+      returnPath: data.back === "settings" ? "/settings/more" : "/billing",
     });
     return NextResponse.json({ url });
   } catch (err) {

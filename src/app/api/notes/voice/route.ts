@@ -13,15 +13,14 @@ import { ndjsonHeartbeat, ndjsonWriter } from "@/lib/ndjson";
 import { notesPlanSchema, writePlannedNotes } from "@/lib/notes/write-planned";
 import { voicePrompt } from "@/lib/prompts/voice";
 import { failureLine } from "@/app/api/assistant/failure-line";
-import { segmentsText } from "@/lib/video/grok";
-import { transcribe, transcriptionConfigured } from "@/lib/video/transcribe";
+import { spokenConfigured, spokenText } from "@/lib/voice/spoken";
 import { documentLayer } from "@/lib/assistant/context";
 
 export const maxDuration = 180;
 
 // The voice command (SPEC.md §6): the reader speaks in a section of the
-// notes tray; the recording takes the upload transcription ladder (Groq
-// Whisper → OpenAI Whisper → Gemini); the transcript is a command over the
+// notes tray; the voice model writes the recording out (Gemini 4 Live, then
+// the transcription ladder: lib/voice/spoken.ts); the transcript is a command over the
 // open document and the section's notes; the model (VOICE_MODEL, Claude
 // Sonnet 5.5) answers with the notes the command asks for, each quote a
 // verbatim span of one block; every quote resolves against the real block
@@ -57,7 +56,7 @@ export async function POST(req: Request) {
   if (!section) return NextResponse.json({ error: t("api.sectionNotFound") }, { status: 404 });
   const access = await sectionAccess(sectionId, "editor");
   if (access instanceof NextResponse) return access;
-  if (!transcriptionConfigured()) {
+  if (!spokenConfigured()) {
     return NextResponse.json({ error: t("api.voiceNoteNeedsKey") }, { status: 503 });
   }
   if (!(await featureConfigured("voice"))) {
@@ -187,10 +186,6 @@ async function transcribeCommand(
   mimeType: string,
   userId: string,
 ): Promise<string> {
-  const { segments } = await transcribe(
-    { kind: "upload", bytes, mimeType },
-    // One person speaking a command: no voices to tell apart.
-    { deadline: Date.now() + 100_000, userId, speakers: false },
-  );
-  return segmentsText(segments);
+  // One person speaking a command: no voices to tell apart.
+  return spokenText(bytes, mimeType, { deadline: Date.now() + 100_000, userId });
 }
