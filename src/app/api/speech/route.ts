@@ -6,12 +6,17 @@ import { serverT } from "@/lib/i18n/server";
 import { recordUsage } from "@/lib/usage";
 import { parseBody } from "@/lib/validate";
 import { EDGE_TTS_MODEL, edgeSpeech } from "@/lib/voice/edge";
+import { LIVE_VOICE_RATE, liveReady, liveSpeech } from "@/lib/voice/live";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 // Voice (SPEC.md §6): the text read aloud, by the first voice that reads it.
-// 1. The Edge voice: free neural voices, no key, Chinese and English alike.
-// 2. OpenAI TTS (model gpt-4o-mini-tts, voice alloy), when OPENAI_API_KEY is
+// 1. The voice model, Gemini 4 Live (lib/voice/live.ts), when GEMINI_API_KEY
+//    is set: its voice streams as raw PCM ("audio/pcm;rate=24000"), which the
+//    page plays while it streams (PcmVoice, lib/voice/pcm.ts). The answer starts once the
+//    voice has started, so a failure still reaches the next voice.
+// 2. The Edge voice: free neural voices, no key, Chinese and English alike.
+// 3. OpenAI TTS (model gpt-4o-mini-tts, voice alloy), when OPENAI_API_KEY is
 //    set (under the gateway, its speech route with the app key).
 // When none reads it — out of service, out of quota (429), no key — the
 // route answers 503 with the reason, and the client reads with the browser
@@ -30,10 +35,25 @@ export async function POST(req: Request) {
   // Estimate: ~4 chars per text token in, roughly the same in audio tokens out.
   const tokens = Math.ceil(data.text.length / 4);
 
+  if (liveReady()) {
+    try {
+      // 5 s for the voice to start: the page waits 15 s for an answer
+      // (SPEECH_WAIT_MS), and the Edge voice needs the rest.
+      const { audio } = await liveSpeech(data.text, {
+        userId,
+        startBy: Date.now() + 5_000,
+        deadline: Date.now() + 110_000,
+      });
+      return new Response(audio, { headers: { "Content-Type": `audio/pcm;rate=${LIVE_VOICE_RATE}` } });
+    } catch (err) {
+      console.error("[speech] Gemini Live failed:", err);
+    }
+  }
+
   try {
-    // 12 s: a voice that takes longer holds the reader in silence; the
+    // 9 s: a voice that takes longer holds the reader in silence; the
     // browser voice reads instead.
-    const audio = await edgeSpeech(data.text, 12_000);
+    const audio = await edgeSpeech(data.text, 9_000);
     recordUsage({ userId, feature: "voice", model: EDGE_TTS_MODEL }, { inputTokens: tokens, outputTokens: tokens });
     return new Response(new Uint8Array(audio), { headers: { "Content-Type": "audio/mpeg" } });
   } catch (err) {

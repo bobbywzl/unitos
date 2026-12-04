@@ -12,6 +12,7 @@ import type { VoiceEvent, VoiceStage } from "@/app/api/notes/voice/route";
 import { flushDocument } from "@/components/docs/layer/flush";
 import { isOffline } from "@/lib/offline/queue";
 import { failureLine, modelFetch, noReason } from "@/components/assistant/failure";
+import { recordingForModel } from "@/lib/voice/pcm";
 
 // The voice command (SPEC.md §6): press to record, press again to stop. The
 // recording goes to /api/notes/voice with the section and the open document;
@@ -165,6 +166,8 @@ export function VoiceNoteButton({
         setFailed(blob);
         throw new Error(t("common.offlineAi"));
       }
+      // The voice model hears PCM (lib/voice/pcm.ts).
+      const body = await recordingForModel(blob);
       const params = new URLSearchParams({ sectionId, thinking: readThinking() });
       if (documentId) {
         params.set("documentId", documentId);
@@ -175,7 +178,7 @@ export function VoiceNoteButton({
       // plain line, the technical text to the console (failure.ts).
       const res = await modelFetch(
         `/api/notes/voice?${params}`,
-        { method: "POST", headers: { "Content-Type": blob.type || "audio/webm" }, body: blob },
+        { method: "POST", headers: { "Content-Type": body.type || "audio/webm" }, body },
         t,
       );
       if (!res.ok) {

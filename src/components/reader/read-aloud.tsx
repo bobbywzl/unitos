@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { READING_LINE_PX } from "@/lib/reading-position";
-import { SPEECH_WAIT_MS, speakText } from "@/lib/voice/browser-voice";
+import { speakText } from "@/lib/voice/browser-voice";
+import { fetchSpeech, pcmRate, PcmVoice, voiceContext } from "@/lib/voice/pcm";
 
 // Read aloud for the whole document (SPEC.md §6, Voice): the button beside
 // Collapse reads the document from the block at the reading position to the
 // end, block by block, in the voice the selection's Read aloud uses
-// (POST /api/speech: the free Edge voice, then OpenAI TTS when its key is
-// set; the browser voice when the route answers 503, and for the rest of the
+// (POST /api/speech: the voice model, Gemini 4 Live, then the free Edge
+// voice, then OpenAI TTS when its key is set; the browser voice when the route answers 503, and for the rest of the
 // reading after that, so no block waits on a server that cannot read). The next two blocks' audio is fetched while
 // one plays, so the reading runs on without gaps. The block being read
 // carries the read-aloud mark, drawn over the pane, never in the text, and
@@ -71,7 +72,9 @@ function cut(text: string): string[] {
   return parts;
 }
 
-type Clip = { url: string } | { browser: true };
+// A piece's audio: a file to play (the MP3 of the Edge voice), the voice
+// model's PCM, which plays while it streams, or the browser voice.
+type Clip = { url: string } | { pcm: PcmVoice } | { browser: true };
 
 /** A short silent sound: played on the button's press, it lets the audio
     element play the pieces that arrive later (Safari plays sound only from a
@@ -119,8 +122,10 @@ export function useReadAloud({
   const audio = useRef<HTMLAudioElement | null>(null);
   const abort = useRef<AbortController | null>(null);
   const paused = useRef(false);
-  // What plays now: the audio element, the browser voice, or nothing yet.
-  const playing = useRef<"audio" | "browser" | null>(null);
+  // What plays now: the audio element, the voice model's stream, the browser
+  // voice, or nothing yet.
+  const playing = useRef<"audio" | "pcm" | "browser" | null>(null);
+  const pcm = useRef<PcmVoice | null>(null);
   // playFrom calls itself for the next piece, through this ref.
   const playRef = useRef<(i: number, r: number) => Promise<void>>(async () => {});
   const onErrorRef = useRef(onError);
@@ -136,7 +141,12 @@ export function useReadAloud({
 
   const release = useCallback(() => {
     for (const clip of clips.current.values()) {
-      void clip.then((c) => "url" in c && URL.revokeObjectURL(c.url)).catch(() => {});
+      void clip
+        .then((c) => {
+          if ("url" in c) URL.revokeObjectURL(c.url);
+          if ("pcm" in c) c.pcm.stop();
+        })
+        .catch(() => {});
     }
     clips.current.clear();
     ready.current.clear();
@@ -154,6 +164,8 @@ export function useReadAloud({
       if (el.src.startsWith("blob:")) URL.revokeObjectURL(el.src);
     }
     if (playing.current === "browser") window.speechSynthesis?.cancel();
+    pcm.current?.stop();
+    pcm.current = null;
     playing.current = null;
     paused.current = false;
     release();
@@ -170,12 +182,7 @@ export function useReadAloud({
       if (browserOnly.current) return { browser: true };
       let res: Response;
       try {
-        res = await fetch("/api/speech", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: piece.text }),
-          signal: AbortSignal.any([signal, AbortSignal.timeout(SPEECH_WAIT_MS)]),
-        });
+        res = await fetchSpeech(piece.text, signal);
       } catch (err) {
         if (signal.aborted) throw err;
         // No answer in time, or no network: the browser voice reads the rest.
@@ -191,6 +198,9 @@ export function useReadAloud({
         const detail = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(detail?.error ?? failedLineRef.current(res.status));
       }
+      // The voice model's stream starts to play before it has all come.
+      const rate = pcmRate(res);
+      if (rate !== null) return { pcm: new PcmVoice(res, rate) };
       return { url: URL.createObjectURL(await res.blob()) };
     })();
     // A prefetched clip that fails says so when its turn comes.
@@ -255,6 +265,27 @@ export function useReadAloud({
         await speakPiece();
         return;
       }
+      if ("pcm" in clip) {
+        const voice = clip.pcm;
+        pcm.current = voice;
+        playing.current = "pcm";
+        voice.onended = next;
+        // No sound came: the browser voice reads the piece.
+        voice.onerror = () => {
+          if (r === run.current) void speakPiece();
+        };
+        if (paused.current) return;
+        try {
+          await voice.play();
+          if (r === run.current) setState("playing");
+        } catch {
+          if (r !== run.current) return;
+          // The browser refused sound without a press: wait for Resume.
+          paused.current = true;
+          setState("paused");
+        }
+        return;
+      }
       const el = audio.current;
       if (!el) return;
       el.onended = () => {
@@ -304,6 +335,8 @@ export function useReadAloud({
       pieces.current = list;
       browserOnly.current = false;
       abort.current = new AbortController();
+      // The press lets the voice model's stream sound too.
+      void voiceContext()?.resume();
       audio.current ??= new Audio();
       const el = audio.current;
       const quiet = silence();
@@ -319,6 +352,7 @@ export function useReadAloud({
   const pause = useCallback(() => {
     paused.current = true;
     if (playing.current === "audio") audio.current?.pause();
+    if (playing.current === "pcm") pcm.current?.pause();
     if (playing.current === "browser") window.speechSynthesis?.pause();
     setState("paused");
   }, []);
@@ -328,6 +362,13 @@ export function useReadAloud({
     const r = run.current;
     if (playing.current === "audio") {
       void audio.current
+        ?.play()
+        .then(() => r === run.current && setState("playing"))
+        .catch(() => {});
+      return;
+    }
+    if (playing.current === "pcm") {
+      void pcm.current
         ?.play()
         .then(() => r === run.current && setState("playing"))
         .catch(() => {});
