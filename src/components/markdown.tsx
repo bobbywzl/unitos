@@ -3,7 +3,7 @@
 import type { Element as HastElement, ElementContent, Root as HastRoot, Text as HastText } from "hast";
 import type { List, Root } from "mdast";
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CommentIcon, LinkIcon } from "@/components/icons";
@@ -12,6 +12,7 @@ import { useT } from "@/components/lang-provider";
 import { isVisualizationImage, openVisualization } from "@/components/reader/visualization-viewer";
 import { stripCiteTags } from "@/lib/cite-tags";
 import { remarkNoHtml } from "@/lib/markdown-html";
+import { watchTableHeads } from "@/lib/table-head";
 import { BLOCK_HREF, BLOCKS_HREF, linkifyBlockTags, NOTE_HREF } from "@/lib/block-tags";
 import { imageWidth } from "@/lib/note-markup";
 import {
@@ -840,8 +841,15 @@ export function Markdown({
     () => ({ text, sources, notebookId, onToggleTask, onAnnotationReference }),
     [text, sources, notebookId, onToggleTask, onAnnotationReference],
   );
+  // A table's header row stays in view while the table scrolls (lib/table-head.ts).
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !el.querySelector("table")) return;
+    return watchTableHeads(el);
+  }, [text]);
   return (
-    <div className="prose prose-sm max-w-none prose-p:my-1.5 prose-headings:my-2 prose-ul:my-1.5 prose-ol:my-1.5">
+    <div ref={ref} className="prose prose-sm max-w-none prose-p:my-1.5 prose-headings:my-2 prose-ul:my-1.5 prose-ol:my-1.5">
       <MarkdownData.Provider value={data}>
         <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehypePlugins} components={components}>
           {/* An answer kept before cite tags came off on the server still

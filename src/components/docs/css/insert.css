@@ -1325,6 +1325,49 @@ body.docs-img-moving .docs-img-toolbar {
   z-index: 1;
   background-color: var(--docs-ground);
 }
+/* A table's first row, or its pinned header rows, stays in view while the
+   table scrolls under it, and leaves with the table's last row
+   (lib/table-head.ts marks the table; the rows are the editor's, so the css
+   names them). --head-top is the foot of the page editor's header. A
+   collapsed border scrolls away with the table, so the cells draw their own
+   lines. Where the canvas or the table scrolls sideways (a zoom wider than
+   the pane, data-narrow), sticky cannot hold: the row moves down as the
+   pane scrolls. */
+:is(.docs-canvas, .docs-shell .docs-prose .tableWrapper)[data-head-fits] {
+  overflow: clip;
+}
+.docs-shell .docs-prose table[data-head] > tbody > tr:is(:first-child, [data-pinned="true"]) > * {
+  z-index: 1;
+  background-color: var(--docs-ground);
+  box-shadow:
+    inset 0 1px 0 var(--docs-grid),
+    0 1px 0 var(--docs-grid);
+}
+.docs-shell .docs-prose table[data-head="sticky"] > tbody > tr:is(:first-child, [data-pinned="true"]) > * {
+  position: sticky;
+  top: var(--head-top, 0px);
+}
+.docs-shell .docs-prose table[data-head="sticky"] > tbody > tr:nth-child(2):is(:first-child, [data-pinned="true"]) > * {
+  top: calc(var(--head-top, 0px) + var(--head-row-top-2, 0px));
+}
+.docs-shell .docs-prose table[data-head="sticky"] > tbody > tr:nth-child(3):is(:first-child, [data-pinned="true"]) > * {
+  top: calc(var(--head-top, 0px) + var(--head-row-top-3, 0px));
+}
+.docs-shell .docs-prose table[data-head="sticky"] > tbody > tr:nth-child(4):is(:first-child, [data-pinned="true"]) > * {
+  top: calc(var(--head-top, 0px) + var(--head-row-top-4, 0px));
+}
+.docs-shell .docs-prose table[data-head="shift"] > tbody > tr:is(:first-child, [data-pinned="true"]) > * {
+  position: relative;
+  top: auto;
+  transform: translateY(var(--head-shift, 0px));
+}
+@media print {
+  .docs-shell .docs-prose table[data-head] > tbody > tr:is(:first-child, [data-pinned="true"]) > * {
+    position: static;
+    transform: none;
+    box-shadow: none;
+  }
+}
 .docs-prose.docs-row-resize,
 .docs-prose.docs-row-resize * {
   cursor: row-resize !important;
