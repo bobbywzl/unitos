@@ -4,6 +4,7 @@ import { Plugin, TextSelection, type EditorState, type Transaction } from "@tipt
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { TableMap, isInTable, selectedRect, type TableRect } from "@tiptap/pm/tables";
 import type { Dash } from "@/components/docs/insert/image";
+import { themedStyle } from "@/lib/theme-color";
 
 // Tables (SPEC.md §29) with Google Docs' model on Tiptap's table: a cell's
 // background, sides ("1 solid #000000": points, dash, color; 0 hides the
@@ -228,7 +229,7 @@ export const DocsTable = Extension.create({
         parseHTML: (el: HTMLElement) => el.getAttribute("data-bg"),
         renderHTML: (a: Record<string, unknown>) =>
           typeof a.backgroundColor === "string" && HEX.test(a.backgroundColor)
-            ? { "data-bg": a.backgroundColor, style: `background-color: ${a.backgroundColor}` }
+            ? { "data-bg": a.backgroundColor, style: themedStyle(`background-color: ${a.backgroundColor}`) }
             : {},
       },
       valign: {

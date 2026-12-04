@@ -13,8 +13,13 @@
    Dark mode re-points the same tokens instead of adding dark: variants at each
    call site: a ramp step keeps its *role* (100 = raised surface, 600 = muted
    text, 900 = strongest) and flips its lightness. Chip pairs like clay-100 bg
-   with clay-800 text stay legible in both themes without a second class. */
-:root {
+   with clay-800 text stay legible in both themes without a second class.
+
+   A light background a document painted (--on-light, lib/theme-color.ts)
+   keeps the light theme inside it in dark mode: the same tokens, set again
+   on the element. */
+:root,
+.dark [style*="--on-light"] {
   --paper: #f5ead8;
   --shell: #ebddc5;
   --ink: #201e1d;
@@ -142,6 +147,28 @@
   --star: #e6b85c;
 
   color-scheme: dark;
+}
+
+/* A document's own colors in dark mode (lib/theme-color.ts). A color the
+   document gave its words draws as its --tc-dark: the ink for black, a
+   lighter shade for a dark color. On a light background the document
+   painted, on a page with a color, and in a slide's or a sheet's replica
+   (lib/office-css.ts), the words keep the colors they have in the light
+   theme. Print keeps the document's colors. */
+.dark [style*="--on-light"] {
+  color: var(--ink);
+}
+@media screen {
+  .dark [style*="--tc-dark"]:not(
+      [style*="--on-light"],
+      [style*="--on-light"] *,
+      [data-shading-light],
+      [data-shading-light] *,
+      :is(.docs-page, .docs-versions-page):not([data-white]) *,
+      :is(.sheet, .slide) *
+    ) {
+    color: var(--tc-dark) !important;
+  }
 }
 
 @theme inline {
@@ -3285,6 +3312,12 @@ li[data-checked] > .note-box::before {
   aspect-ratio: 1 / 1;
   border-radius: 6px 6px 20px 6px;
   background: color-mix(in srgb, #f3d47a 30%, var(--card));
+}
+/* The dark sticky note is lighter than the card: its faint labels take a
+   lighter sand, so they read at 4.5:1. */
+.dark .note-sticky .note-tile {
+  --sand-500: #d3c9b9;
+  --sand-600: #ddd3c3;
 }
 .note-tile:hover {
   box-shadow: var(--shadow-float);

@@ -2,7 +2,8 @@ import { Extension, Mark, Node, mergeAttributes, type Editor } from "@tiptap/cor
 import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
-import { BackgroundColor, Color, FontSize, TextStyle } from "@tiptap/extension-text-style";
+import { FontSize, TextStyle } from "@tiptap/extension-text-style";
+import { DocsBackgroundColor, DocsColor } from "@/components/docs/typing/color-marks";
 import TextAlign from "@tiptap/extension-text-align";
 import Subscript from "@tiptap/extension-subscript";
 import Superscript from "@tiptap/extension-superscript";
@@ -523,8 +524,8 @@ export function docsExtensions(imported?: ImportedEditor) {
       trailingNode: { notAfter: ["paragraph", "heading", "bulletList", "orderedList", "taskList"] },
     }),
     TextStyle,
-    Color,
-    BackgroundColor,
+    DocsColor,
+    DocsBackgroundColor,
     DocsFontFamily,
     FontSize,
     TextAlign.configure({ types: ["heading", "paragraph"], alignments: ["left", "center", "right", "justify"] }),

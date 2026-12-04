@@ -10,6 +10,7 @@ import { MediaHtml } from "@/components/reader/figure-media";
 import katex from "katex";
 import { captionMathOf, captionParts, captionStylesOf, type CaptionMath, type CaptionStyle } from "@/lib/docs/schema";
 import { KATEX_MACROS } from "@/lib/katex";
+import { themedHtml } from "@/lib/theme-color";
 
 // A figure object (SPEC.md §29): an import's figure, one block atom in the
 // page. It draws the figure as the block reader does (.reader-figure): a
@@ -353,7 +354,7 @@ export const Figure = Node.create<FigureOptions>({
       for (const [name, value] of Object.entries(attrs)) dom.setAttribute(name, String(value));
       const body = document.createElement("div");
       body.className = "reader-figure";
-      body.innerHTML = figure.html;
+      body.innerHTML = themedHtml(figure.html);
       dom.append(body);
       return dom;
     }

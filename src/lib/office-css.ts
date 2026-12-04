@@ -225,6 +225,8 @@ export const OFFICE_CSS = String.raw`
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink, #262320) 12%, transparent);
   background: #ffffff;
   color: #000000;
+  /* A sheet is white in dark mode too: a link keeps the light theme's blue. */
+  --weblink: #1d4ed8;
   font-family: Arial, Helvetica, sans-serif;
   font-size: 13px;
   line-height: 1.3;
