@@ -277,7 +277,6 @@ export const en = {
   featGlossary: "Glossary",
   featContents: "Contents",
   featCollapse: "Collapse",
-  featStructure: "Breakwork",
   featSkeleton: "Skeleton",
   featConnect: "Recommended links",
   featParse: "Parse passes: URL core, structure, layout",

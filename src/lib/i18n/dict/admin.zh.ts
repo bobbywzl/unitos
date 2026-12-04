@@ -248,7 +248,6 @@ export const zh: Record<keyof typeof en, string> = {
   featGlossary: "术语表",
   featContents: "目录",
   featCollapse: "折叠",
-  featStructure: "Breakwork",
   featSkeleton: "骨架",
   featConnect: "推荐链接",
   featParse: "解析步骤：URL 核心、结构、版式",

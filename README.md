@@ -133,7 +133,7 @@ says how to measure a round):
   bundle; the Chinese strings are their own chunk, loaded by the provider a
   page in Chinese renders. The middleware carries its own three strings.
 - **Heavy renderers are dynamic imports.** KaTeX, the video pane, the page
-  editor, the graph, the structure canvas, and the markdown renderer come
+  editor, the graph, and the markdown renderer come
   with the documents or panels that use them.
 - **The reader shows its frame at once** (`app/n/[notebookId]/loading.tsx`),
   the dashboard fetches the reader's scripts while idle (`ReaderWarmup`) and

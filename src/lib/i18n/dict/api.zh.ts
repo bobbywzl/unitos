@@ -102,6 +102,7 @@ export const zh: Record<keyof typeof en, string> = {
   paragraphAlreadyBack: "段落已经恢复了",
 
   linkSelfTarget: "文档级链接不能指向自身",
+  linkNoText: "此文档没有可建立链接的文字。",
 
   commentEmpty: "评论为空",
   onlyCommentsResolved: "只有评论可以解决",
@@ -289,10 +290,6 @@ export const zh: Record<keyof typeof en, string> = {
   grammarNeedsKey: "未配置语法检查所用的模型。",
   grammarNeedsPremium: "语法建议需要 Unitos Premium。",
   grammarFailed: "语法检查失败",
-  structureNeedsKey: "未配置结构助手所用的模型。",
-  structureFailed: "结构助手失败。{reason}",
-  structureTimedOut: "结构助手在回答结束前超时。请一次少要一些，或重试。",
-  structureStale: "结构已在别处更改。已重新加载；请再做一次更改。",
   videoNoReparse: "视频文档不能重新解析",
   reparseRunning: "此文档正在重新解析",
   shapeSwitchNeedsPdf: "此文档没有存储的 PDF，无法切换",

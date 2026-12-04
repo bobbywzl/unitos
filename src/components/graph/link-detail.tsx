@@ -2,10 +2,10 @@
 
 import { useT } from "@/components/lang-provider";
 
-// An expanded link (SPEC.md §13): why the link was made, then each end — the
-// document's title, the passage the quote sits in with the quote lit, and a
-// button that opens the reader there. The curve's list and the Recommended
-// links list both expand a link this way.
+// An expanded link (SPEC.md §13): each end — the document's title, the
+// passage the quote sits in with the quote lit, and a button that opens the
+// reader there. The links panel and the Recommended links list both expand
+// a link this way, under its reason.
 
 export type LinkDetailLink = {
   id: string;
@@ -73,14 +73,14 @@ function LinkEnd({
 }) {
   const t = useT();
   return (
-    <div className="rounded-xl border border-line bg-sand-50/60 p-2.5">
+    <div className="rounded-xl bg-sand-100 p-2.5">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-ink">{title}</span>
         <button
           onClick={onOpen}
           data-track="graph-link-open"
           data-tip={t("panes.openLinkEnd", { title })}
-          className="shrink-0 rounded-full border border-line px-2.5 py-0.5 text-[11px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+          className="shrink-0 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-semibold text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800"
         >
           {t("panes.linkOpenEnd")}
         </button>
@@ -104,13 +104,8 @@ export function LinkDetail({
   /** Open the reader on this link, in the document of one end. */
   onOpen: (documentId: string) => void;
 }) {
-  const t = useT();
   return (
     <div className="flex flex-col gap-2" data-track-surface="link-detail">
-      <div>
-        <p className="text-[10.5px] font-bold tracking-[0.06em] text-sand-500 uppercase">{t("panes.linkWhy")}</p>
-        <p className="mt-0.5 text-[12.5px] leading-snug text-ink">{link.reason ?? t("panes.linkNoReason")}</p>
-      </div>
       <LinkEnd
         title={link.fromTitle}
         quote={link.quotedText}

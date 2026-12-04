@@ -8,12 +8,13 @@ import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
 import { AuthorChip } from "@/components/collab/person-badge";
 import { ReplyThread } from "@/components/collab/reply-thread";
-import { PageIcon, SparkleIcon, UnlinkIcon } from "@/components/icons";
+import { ArrowLeftIcon, PageIcon, SparkleIcon, UnlinkIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { Presence } from "@/components/presence";
 import { StopPill } from "@/components/thinking";
 import { GeneratedList } from "@/components/graph/generated-list";
 import { LinkDetail } from "@/components/graph/link-detail";
+import { createLink, LinkPanel, PANEL_BUTTON, PANEL_SHELL, PanelHead, type LinkSelection } from "@/components/graph/link-panel";
 import { readStitchPick, StitchBox, writeStitchPick } from "@/components/graph/stitch-box";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 import { isImeKey } from "@/lib/ime";
@@ -29,13 +30,18 @@ const GraphView = dynamic(() => import("@/components/graph/graph-view"), {
 const countDocs = (t: TFunc, n: number) => (n === 1 ? t("panes.graphDocsOne") : t("panes.graphDocs", { n }));
 const countLinks = (t: TFunc, n: number) => (n === 1 ? t("panes.graphLinksOne") : t("panes.graphLinks", { n }));
 
-// Full-screen overlay over the workspace: the corpus as a connected whole.
-// Recommended links live here too (SPEC.md §13): a folded list beside the
-// canvas holds every recommended link of the project — the reason, both
-// quotes, Accept and Dismiss — since the dashed curves are theirs. So does
-// Stitch (SPEC.md §22): the box at the foot of the canvas runs a command
-// across the project's documents — the nodes picked, or every one — and
-// Generated content, a second folded list, holds every page it wrote.
+// The graph (SPEC.md §13): a full page over the workspace, in the look of
+// the notes full page and the annotations full page — Back at the top left,
+// the title, the solid pills at the right, the documents as nodes. One box
+// stands at the right of the canvas at a time: the links panel (a click on a
+// node or a curve, link-panel.tsx), the recommended links, or the generated
+// content. Stitch (SPEC.md §22) is the small box at the bottom left.
+const HEAD_PILL =
+  "flex items-center gap-1.5 rounded-full px-3.5 py-[7px] text-[13px] shadow-soft disabled:opacity-40";
+const PILL_OFF = `${HEAD_PILL} bg-sand-100 text-sand-700 hover:bg-clay-100 hover:text-clay-800`;
+const PILL_ON = `${HEAD_PILL} bg-clay text-clay-fg`;
+const COUNT = "rounded-full bg-card px-1.5 text-[11px] font-semibold tabular-nums text-sand-700";
+
 export function GraphOverlay({
   notebookId,
   activeDocumentId,
@@ -59,10 +65,39 @@ export function GraphOverlay({
   const t = useT();
   const router = useRouter();
   const { canEdit } = useCollab();
-  // One folded list at a time beside the canvas: the recommended links, or
-  // the generated content.
-  const [list, setList] = useState<"recommended" | "generated" | null>(null);
+  // The one box at the right of the canvas: a document's or a pair's links,
+  // the recommended links, or the generated content.
+  const [side, setSide] = useState<LinkSelection | "recommended" | "generated" | null>(null);
+  const list = typeof side === "string" ? side : null;
   const listOpen = list === "recommended";
+  const stored = side !== null && typeof side !== "string" ? side : null;
+  // A selection whose document left the graph closes with it.
+  const selection = useMemo(() => {
+    if (!stored) return null;
+    const ids = new Set(nodes.map((n) => n.id));
+    const held = "nodeId" in stored ? ids.has(stored.nodeId) : ids.has(stored.a) && ids.has(stored.b);
+    return held ? stored : null;
+  }, [stored, nodes]);
+  // The links panel is asking which document to link to: a click on a node
+  // answers, as a row of the panel's list does.
+  const [adding, setAdding] = useState(false);
+  const linkFromId = adding && selection && "nodeId" in selection ? selection.nodeId : null;
+  const [linkError, setLinkError] = useState<string | null>(null);
+  async function linkTo(documentId: string) {
+    if (!linkFromId) return;
+    setLinkError(null);
+    try {
+      await createLink(linkFromId, documentId, "");
+      setAdding(false);
+      router.refresh();
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : t("common.requestFailed"));
+    }
+  }
+  const select = useCallback((next: LinkSelection | null) => {
+    setAdding(false);
+    setSide(next);
+  }, []);
   // The documents picked for Stitch (SPEC.md §22): a ⇧-click on a node, or
   // any click while picking. Empty = every document. A node that leaves
   // the graph leaves the pick: the pick the canvas and the box read is the
@@ -136,7 +171,7 @@ export function GraphOverlay({
             : t("panes.recommendScanDone", { links: countLinks(t, result.linkCount) }),
       );
       if (result.linkCount > 0) {
-        setList("recommended");
+        setSide("recommended");
         router.refresh();
       }
     } catch (err) {
@@ -173,144 +208,152 @@ export function GraphOverlay({
         active.blur();
         return;
       }
-      if (list !== null) {
-        setList(null);
+      if (adding) {
+        setAdding(false);
+        return;
+      }
+      if (side !== null) {
+        setSide(null);
         return;
       }
       leaveGraphHistory(onClose);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, list]);
+  }, [onClose, side, adding]);
 
   return (
     <div data-track-surface="sidebar" className="graph-overlay-in fixed inset-0 z-50 flex flex-col bg-paper">
-      {/* Below md the row wraps, so the close button stays in view on a
-          narrow screen. */}
-      <div className="flex items-center gap-3 border-b border-line px-5 py-3 max-md:flex-wrap">
-        <span className="font-display text-[18px]">{t("panes.graph")}</span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 pt-4 pb-1">
+        <button
+          onClick={() => leaveGraphHistory(onClose)}
+          data-track="graph-close"
+          aria-label={t("common.back")}
+          className="flex items-center gap-2 rounded-full bg-sand-100 py-[7px] pr-4 pl-3 text-[13px] text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800"
+        >
+          <ArrowLeftIcon size={15} />
+          {t("common.back")}
+        </button>
+        <h1 className="ml-2 text-[30px] leading-none">{t("panes.graph")}</h1>
         <span className="mr-auto text-[13px] text-sand-600">
           {t("panes.graphCounts", {
             docs: countDocs(t, nodes.length),
             links: countLinks(t, edges.reduce((sum, e) => sum + e.accepted + e.recommended, 0)),
           })}
         </span>
-        {/* On md+ the pills stand in the row itself (contents); below md
-            they take a line of their own under the title and the counts,
-            so the close button stays at the top right. */}
-        <div className="contents max-md:order-1 max-md:flex max-md:basis-full max-md:flex-wrap max-md:items-center max-md:gap-3">
-          {canEdit && nodes.length >= 2 && (
-            <button
-              onClick={() => void scan()}
-              data-track={scanning ? "graph-recommend-links-stop" : "graph-recommend-links"}
-              disabled={!scanning && scanLeft <= 0}
-              data-tip={
-                scanning
-                  ? t("panes.recommendScanStopTitle")
-                  : scanLeft > 0
-                    ? t("panes.recommendScanTitle", { left: scanLeft })
-                    : t("panes.recommendScanSpentTitle")
-              }
-              className="ml-auto flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-[13px] text-sand-700 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40 max-md:ml-0"
-            >
-              <SparkleIcon size={13} />
-              {scanning ? t("panes.recommendScanRunning") : t("panes.recommendScan")}
-              {scanning ? (
-                <StopPill />
-              ) : (
-                <span className="rounded-full bg-sand-200 px-1.5 text-[11px] font-semibold tabular-nums text-sand-700">
-                  {scanLeft}
-                </span>
-              )}
-            </button>
-          )}
+        {canEdit && nodes.length >= 2 && (
           <button
-            onClick={() => setList((v) => (v === "recommended" ? null : "recommended"))}
-            data-track="graph-recommended-links"
-            aria-expanded={listOpen}
-            data-tip={t("panes.recommendedLinksToggleTitle")}
-            className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] hover:bg-clay-100 hover:text-clay-800 ${
-              listOpen
-                ? "border-line bg-clay-100 text-clay-800"
-                : recommended.length > 0
-                  ? "border-clay-400 bg-card text-clay-800"
-                  : "border-line text-sand-600"
-            }`}
+            onClick={() => void scan()}
+            data-track={scanning ? "graph-recommend-links-stop" : "graph-recommend-links"}
+            disabled={!scanning && scanLeft <= 0}
+            data-tip={
+              scanning
+                ? t("panes.recommendScanStopTitle")
+                : scanLeft > 0
+                  ? t("panes.recommendScanTitle", { left: scanLeft })
+                  : t("panes.recommendScanSpentTitle")
+            }
+            className={PILL_OFF}
           >
-            <UnlinkIcon size={13} />
-            {t("panes.recommendedLinks")}
-            <span className="rounded-full bg-sand-200 px-1.5 text-[11px] font-semibold tabular-nums text-sand-700">
-              {recommended.length}
-            </span>
+            <SparkleIcon size={13} />
+            {scanning ? t("panes.recommendScanRunning") : t("panes.recommendScan")}
+            {scanning ? <StopPill /> : <span className={COUNT}>{scanLeft}</span>}
           </button>
-          <button
-            onClick={() => setList((v) => (v === "generated" ? null : "generated"))}
-            data-track="graph-generated"
-            aria-expanded={list === "generated"}
-            data-tip={t("stitch.generatedToggleTitle")}
-            className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] hover:bg-clay-100 hover:text-clay-800 ${
-              list === "generated" ? "border-line bg-clay-100 text-clay-800" : "border-line text-sand-600"
-            }`}
-          >
-            <PageIcon size={13} />
-            {t("stitch.generated")}
-            <span className="rounded-full bg-sand-200 px-1.5 text-[11px] font-semibold tabular-nums text-sand-700">
-              {generated.length}
-            </span>
-          </button>
-        </div>
+        )}
         <button
-          onClick={() => leaveGraphHistory(onClose)}
-          data-track="graph-close"
-          aria-label={t("common.close")}
-          data-tip={t("common.close")}
-          className="flex size-8 items-center justify-center rounded-full text-sand-500 hover:bg-clay-100 hover:text-clay-700"
+          onClick={() => setSide((v) => (v === "recommended" ? null : "recommended"))}
+          data-track="graph-recommended-links"
+          aria-expanded={listOpen}
+          data-tip={t("panes.recommendedLinksToggleTitle")}
+          className={listOpen ? PILL_ON : PILL_OFF}
         >
-          ✕
+          <UnlinkIcon size={13} />
+          {t("panes.recommendedLinks")}
+          <span className={COUNT}>{recommended.length}</span>
+        </button>
+        <button
+          onClick={() => setSide((v) => (v === "generated" ? null : "generated"))}
+          data-track="graph-generated"
+          aria-expanded={list === "generated"}
+          data-tip={t("stitch.generatedToggleTitle")}
+          className={list === "generated" ? PILL_ON : PILL_OFF}
+        >
+          <PageIcon size={13} />
+          {t("stitch.generated")}
+          <span className={COUNT}>{generated.length}</span>
         </button>
       </div>
-      {scanNotice && (
-        <p className="border-b border-line px-5 py-2 text-xs text-sand-600">{scanNotice}</p>
+      {(scanNotice || linkError) && (
+        <p className={`px-5 pt-1 text-xs ${linkError ? "text-red-600" : "text-sand-600"}`}>{linkError ?? scanNotice}</p>
       )}
-      <div className="relative min-h-0 flex-1">
-        {nodes.length < 2 ? (
-          <p className="flex h-full items-center justify-center px-8 text-center text-sm text-sand-600">
-            {t("panes.graphEmpty")}
-          </p>
-        ) : (
-          <GraphView
+      <div className="relative flex min-h-0 flex-1">
+        <div className="relative min-w-0 flex-1">
+          {nodes.length < 2 ? (
+            <p className="flex h-full items-center justify-center px-8 text-center text-sm text-sand-600">
+              {t("panes.graphEmpty")}
+            </p>
+          ) : (
+            <GraphView
+              notebookId={notebookId}
+              activeDocumentId={activeDocumentId}
+              nodes={nodes}
+              edges={edges}
+              selection={selection}
+              onSelect={select}
+              linkFromId={linkFromId}
+              onLinkTo={(id) => void linkTo(id)}
+              selectedIds={selectedIds}
+              picking={picking}
+              onToggleSelect={canEdit ? toggleSelect : undefined}
+            />
+          )}
+          {nodes.length >= 2 && (
+            <StitchBox
+              notebookId={notebookId}
+              nodes={nodes}
+              selectedIds={selectedIds}
+              picking={picking}
+              onPickingChange={setPicking}
+              onUnpick={toggleSelect}
+              onClearPick={() => setPickedIds(new Set())}
+              onOpenDocument={onClose}
+            />
+          )}
+        </div>
+        {selection && (
+          <LinkPanel
+            key={"nodeId" in selection ? selection.nodeId : `${selection.a}|${selection.b}`}
             notebookId={notebookId}
-            activeDocumentId={activeDocumentId}
+            selection={selection}
             nodes={nodes}
             edges={edges}
+            adding={adding}
+            onAddingChange={setAdding}
+            onSelect={select}
+            onClose={() => select(null)}
             onOpenDocument={onClose}
-            selectedIds={selectedIds}
-            picking={picking}
-            onToggleSelect={canEdit ? toggleSelect : undefined}
           />
         )}
         <Presence show={listOpen} exit="menu">
         {listOpen && (
-          <RecommendedLinkList notebookId={notebookId} links={recommended} onOpenDocument={onClose} />
+          <RecommendedLinkList
+            notebookId={notebookId}
+            links={recommended}
+            onOpenDocument={onClose}
+            onClose={() => setSide(null)}
+          />
         )}
         </Presence>
         <Presence show={list === "generated"} exit="menu">
         {list === "generated" && (
-          <GeneratedList notebookId={notebookId} generated={generated} onOpenDocument={onClose} />
-        )}
-        </Presence>
-        {nodes.length >= 2 && (
-          <StitchBox
+          <GeneratedList
             notebookId={notebookId}
-            nodes={nodes}
-            selectedIds={selectedIds}
-            picking={picking}
-            onPickingChange={setPicking}
-            onUnpick={toggleSelect}
-            onClearPick={() => setPickedIds(new Set())}
+            generated={generated}
             onOpenDocument={onClose}
+            onClose={() => setSide(null)}
           />
         )}
+        </Presence>
       </div>
     </div>
   );
@@ -325,10 +368,12 @@ export function RecommendedLinkList({
   notebookId,
   links,
   onOpenDocument,
+  onClose,
 }: {
   notebookId: string;
   links: RecommendedLinkView[];
   onOpenDocument: () => void;
+  onClose: () => void;
 }) {
   const t = useT();
   const router = useRouter();
@@ -360,23 +405,19 @@ export function RecommendedLinkList({
     "max-w-full truncate rounded-full bg-sand-200 px-2.5 py-0.5 text-left text-[11px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800";
 
   return (
-    <aside
-      data-track-surface="sidebar"
-      className="menu-in absolute top-3 right-3 bottom-3 z-10 flex w-[400px] max-w-[calc(100vw-24px)] flex-col gap-2.5 overflow-y-auto rounded-[20px] border border-line bg-card/95 p-4 shadow-float backdrop-blur-md"
-    >
-      <p className="text-[11px] text-sand-500">{t("panes.recommendedLinksDesc")}</p>
-      {errorText && <p className="text-[13px] text-red-600">{errorText}</p>}
+    <aside data-track-surface="sidebar" className={PANEL_SHELL}>
+      <PanelHead title={t("panes.recommendedLinks")} count={links.length} onClose={onClose} />
+      {errorText && <p className="px-1 text-[13px] text-red-600">{errorText}</p>}
       {links.length === 0 && (
-        <p className="text-[13px] text-sand-600">{t("panes.recommendedLinksEmpty")}</p>
+        <p className="px-1 text-[13px] text-sand-600">{t("panes.recommendedLinksEmpty")}</p>
       )}
       {links.map((l) => {
         const open = openId === l.id;
         return (
-        <div key={l.id} className="rounded-2xl border border-dashed border-clay-300 bg-card p-3.5 shadow-soft">
+        <div key={l.id} className="rounded-[18px] bg-card p-3.5 shadow-soft">
           <button
             onClick={() => setOpenId(open ? null : l.id)}
             data-track="graph-link-expand"
-            data-tip={t(open ? "panes.linkCollapse" : "panes.linkExpand")}
             aria-expanded={open}
             className="block w-full rounded-lg text-left hover:bg-clay-100/60"
           >
@@ -429,7 +470,7 @@ export function RecommendedLinkList({
                   data-track="link-accept"
                   disabled={busyId !== null}
                   data-tip={t("panes.acceptLinkTitle")}
-                  className="rounded-full bg-sage-600 px-3 py-1 text-[11px] font-semibold text-sage-fg hover:bg-sage-700 disabled:opacity-40"
+                  className="rounded-full bg-sage-600 px-3 py-1 text-[12px] font-semibold text-sage-fg hover:bg-sage-700 disabled:opacity-40"
                 >
                   {t("panes.acceptLink")}
                 </button>
@@ -438,7 +479,7 @@ export function RecommendedLinkList({
                   data-track="link-dismiss"
                   disabled={busyId !== null}
                   data-tip={t("panes.dismissLinkTitle")}
-                  className="rounded-full border border-line px-2.5 py-1 text-[11px] text-sand-700 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40"
+                  className={`${PANEL_BUTTON} bg-sand-100`}
                 >
                   {t("panes.dismissLink")}
                 </button>

@@ -1,9 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import ReactFlow, {
-  Background,
   Controls,
   EdgeLabelRenderer,
   Handle,
@@ -17,115 +15,82 @@ import ReactFlow, {
   type NodeProps,
 } from "reactflow";
 import "reactflow/dist/style.css";
-import type { GraphEdge, GraphEdgeLink, GraphNode } from "@/lib/types";
-import { api } from "@/lib/api";
-import { useCollab } from "@/components/collab/collab-context";
+import type { GraphEdge, GraphNode } from "@/lib/types";
 import { FilmIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
-import { clipWords } from "@/lib/markdown-preview";
-import { LinkDetail } from "@/components/graph/link-detail";
-import { graphNavigate } from "@/components/graph/graph-history";
+import type { LinkSelection } from "@/components/graph/link-panel";
 
-// The corpus graph (SPEC.md §13; the release-edu canvas patterns): documents
-// as nodes on a pan/zoom canvas, links between them as swept curves. The more
-// links between two documents, the thicker and bolder the curve; a pair held
-// together only by recommended links draws dashed (marching) until one is
-// accepted, and both its documents breathe. Hovering a node spotlights it,
-// its links, and its linked documents; hovering a curve spotlights the pair
-// and lists its links at the curve; a click pins the list.
-// Nodes float in scattered on first open and settle into place. Clicking a
-// node opens that document; ⇧-click, or a click while the Stitch box is
-// picking, selects it for Stitch instead (SPEC.md §22) — a selected node
-// draws a clay ring.
+// The graph (SPEC.md §13): every document of the project as a node on a
+// pan/zoom canvas, the links between two documents as one curve. The nodes
+// fill the screen in rows, linked documents side by side, and each drags by
+// any point of it. The more links between two documents, the thicker and
+// deeper the curve; a pair held together only by recommended links draws in
+// sand. A click on a node or on a curve opens its links in the links panel
+// (link-panel.tsx), never the document. ⇧-click, or a click while the Stitch
+// box is picking, picks the document for Stitch instead (SPEC.md §22): a
+// picked node draws a clay ring. While the panel asks which document to link
+// to, a click on a node answers.
 
-// Deterministic pseudo-random in [-1, 1] from a string (release-edu's jitter):
-// the same corpus always scatters, bows, and breathes the same way.
+// Deterministic pseudo-random in [-1, 1] from a string: the same project
+// always lays out and bows the same way.
 function seeded(id: string, salt: number): number {
   let h = salt;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
   return ((h % 1000) / 999) * 2 - 1;
 }
 
-// "lit" = part of the hovered neighborhood; "dim" = outside it; "base" = no
-// hover anywhere. The spotlight rides a context, never node or edge data:
-// rebuilding the arrays on every hover replaces reactflow's elements, which
-// can eat a click landing in the same frame.
-type Spotlight = "base" | "lit" | "dim";
+const TILE_WIDTH = 220;
+const TILE_HEIGHT = 104;
+// One node's room in the layout: the node, and the space the curves need.
+const CELL_WIDTH = 340;
+const CELL_HEIGHT = 230;
+const FIT = { padding: 0.08, maxZoom: 1.25, minZoom: 0.2 };
 
-type HoverState = { nodeId?: string; edgeId?: string } | null;
-
-// The canvas state the nodes and curves read: the spotlight, the pinned
-// curve, and the handlers a curve's link list needs (it renders in the label
-// layer, off the curve, so its own hover has to keep the spotlight alive).
-const SpotlightContext = createContext<{
-  hover: HoverState;
+// What the nodes and curves read: the hovered neighborhood and the panel's
+// selection. It rides a context, never node or edge data: rebuilding the
+// arrays on every hover replaces reactflow's elements, which can eat a click
+// landing in the same frame.
+const CanvasContext = createContext<{
+  hoverId: string | null;
   litIds: Set<string> | null;
-  pinnedEdgeId: string | null;
-  hoverEdge: (edgeId: string) => void;
-  pinEdge: (edgeId: string) => void;
-  scheduleClear: () => void;
-  openLink: (link: GraphEdgeLink, documentId: string) => void;
-}>({
-  hover: null,
-  litIds: null,
-  pinnedEdgeId: null,
-  hoverEdge: () => {},
-  pinEdge: () => {},
-  scheduleClear: () => {},
-  openLink: () => {},
-});
+  selection: LinkSelection | null;
+  linkFromId: string | null;
+}>({ hoverId: null, litIds: null, selection: null, linkFromId: null });
 
 type DocumentNodeData = {
   title: string;
   hasVideo: boolean;
-  degree: number;
+  linkCount: number;
   active: boolean;
-  breathing: boolean;
-  selected: boolean; // picked for Stitch (SPEC.md §22)
+  picked: boolean; // picked for Stitch (SPEC.md §22)
 };
 
-type LinkEdgeData = {
-  count: number;
-  recommendedOnly: boolean;
-  links: GraphEdgeLink[];
-};
+type LinkEdgeData = { count: number; recommendedOnly: boolean };
 
 function DocumentNode({ id, data }: NodeProps<DocumentNodeData>) {
-  const { litIds } = useContext(SpotlightContext);
-  const spotlight: Spotlight = litIds === null ? "base" : litIds.has(id) ? "lit" : "dim";
-  const size = Math.min(32, 16 + data.degree * 2.5) + (data.active ? 2 : 0);
-  const breatheDelay = `${(Math.abs(seeded(id, 5)) * 3).toFixed(2)}s`;
-  const breatheDur = `${(3.2 + Math.abs(seeded(id, 9)) * 2).toFixed(2)}s`;
+  const t = useT();
+  const { litIds, selection, linkFromId } = useContext(CanvasContext);
+  const dim = litIds !== null && !litIds.has(id) && !data.picked;
+  const selected = selection !== null && ("nodeId" in selection ? selection.nodeId === id : selection.a === id || selection.b === id);
+  const handle = "!pointer-events-none !top-1/2 !h-1 !w-1 !border-0 !opacity-0";
   return (
     <div
-      className="flex w-36 flex-col items-center gap-1 transition-opacity duration-300"
-      // A picked node stays lit while another is spotlighted: the pick is
-      // what the next Stitch command reads.
-      style={{ opacity: spotlight === "dim" && !data.selected ? 0.15 : 1 }}
+      data-graph-node={id}
+      className={`flex cursor-grab flex-col gap-1.5 rounded-[18px] border-2 bg-card p-3.5 shadow-soft transition-[opacity,box-shadow,border-color,transform] duration-200 select-none hover:-translate-y-0.5 hover:shadow-float active:cursor-grabbing ${
+        selected || linkFromId === id ? "border-clay" : data.active ? "border-clay-300" : "border-transparent"
+      } ${data.picked ? "ring-[3px] ring-clay ring-offset-2 ring-offset-paper" : ""}`}
+      style={{ width: TILE_WIDTH, minHeight: TILE_HEIGHT, opacity: dim ? 0.3 : 1 }}
     >
-      <Handle type="source" position={Position.Top} className="!pointer-events-none !h-1 !w-1 !opacity-0" style={{ top: 16 }} />
-      <Handle type="target" position={Position.Top} className="!pointer-events-none !h-1 !w-1 !opacity-0" style={{ top: 16 }} />
-      <span
-        className={data.breathing ? "graph-breathe flex h-8 items-center justify-center" : "flex h-8 items-center justify-center"}
-        style={data.breathing ? { animationDelay: breatheDelay, animationDuration: breatheDur } : undefined}
-      >
-        <span
-          className={`flex items-center justify-center rounded-full border-2 border-card transition-[transform,box-shadow] duration-200 ${
-            data.active
-              ? "bg-clay shadow-[0_0_20px_color-mix(in_srgb,var(--clay)_55%,transparent)]"
-              : "bg-sage-500 shadow-[0_0_12px_color-mix(in_srgb,var(--sage)_40%,transparent)]"
-          } ${spotlight === "lit" ? "scale-110" : ""} ${data.selected ? "ring-[3px] ring-clay ring-offset-2 ring-offset-paper" : ""}`}
-          style={{ width: size, height: size }}
-        >
-          {data.hasVideo && <FilmIcon size={Math.max(10, size - 16)} className={data.active ? "text-clay-fg" : "text-sage-fg"} />}
-        </span>
-      </span>
-      <span
-        className={`line-clamp-2 text-center text-[11px] leading-snug font-semibold ${
-          data.active ? "text-clay-700" : "text-ink"
-        }`}
-      >
-        {data.title}
+      <Handle type="source" position={Position.Top} className={handle} />
+      <Handle type="target" position={Position.Top} className={handle} />
+      <span className="line-clamp-3 text-[14.5px] leading-snug font-semibold break-words text-ink">{data.title}</span>
+      <span className="mt-auto flex items-center gap-1.5 pt-1 text-[11.5px] text-sand-500">
+        {data.hasVideo && <FilmIcon size={12} />}
+        {data.linkCount === 0
+          ? null
+          : data.linkCount === 1
+            ? t("panes.graphLinksOne")
+            : t("panes.graphLinks", { n: data.linkCount })}
       </span>
     </div>
   );
@@ -137,189 +102,55 @@ function edgeTone(depth: number): string {
   return `color-mix(in srgb, var(--clay-400) ${Math.round((1 - depth) * 100)}%, var(--clay-900))`;
 }
 
-// A swept curve between two documents (release-edu's branch edge), weight and
-// depth from the pair's link count: every link makes the curve wider and its
-// clay deeper, deepest at the middle (SPEC.md §13). Accepted links draw clay;
-// a recommended-only pair draws sand, dashed, dashes marching until a link is
-// accepted. Hovering the curve, or clicking it to pin, lists the pair's links
-// at the curve; a click on a link expands it — why it was made, and the
-// passage at each end, with a button that opens the reader there — and pins
-// the curve so the list stays. A loop (source === target, SPEC.md §13) is
-// the links inside one document: the curve leaves the node's top, rises,
-// and returns to the same point, like a loop in graph theory; its pill and
-// list sit at the loop's top.
-const LOOP_HEIGHT = 64; // the control points' rise above the node's center
-const LOOP_HALF_WIDTH = 34;
+// One curve between two documents, from node center to node center (the
+// nodes cover its ends). Its count stands on a pill at its middle. A loop
+// (source === target, SPEC.md §13) is the links inside one document: the
+// curve rises over the node's top and returns.
+const LOOP_HEIGHT = 150;
+const LOOP_HALF_WIDTH = 70;
 function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data }: EdgeProps<LinkEdgeData>) {
-  const { hover, pinnedEdgeId, hoverEdge, pinEdge, scheduleClear, openLink } = useContext(SpotlightContext);
-  const t = useT();
-  const [openId, setOpenId] = useState<string | null>(null);
-  // A recommended link accepted or dismissed from the list (SPEC.md §13):
-  // the row answers at once, and the refresh brings the graph's own data.
-  const { canEdit } = useCollab();
-  const router = useRouter();
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [accepted, setAccepted] = useState<Set<string>>(() => new Set());
-  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
-  const [decideError, setDecideError] = useState<string | null>(null);
-  async function decide(linkId: string, accept: boolean) {
-    if (busyId) return;
-    setBusyId(linkId);
-    setDecideError(null);
-    try {
-      if (accept) await api(`/api/links/${linkId}`, "PATCH", { accept: true });
-      else await api(`/api/links/${linkId}`, "DELETE");
-      (accept ? setAccepted : setDismissed)((prev) => new Set(prev).add(linkId));
-      router.refresh();
-    } catch (err) {
-      setDecideError(err instanceof Error ? err.message : t("common.requestFailed"));
-    } finally {
-      setBusyId(null);
-    }
-  }
-  const lit = hover?.nodeId ? source === hover.nodeId || target === hover.nodeId : hover?.edgeId === id;
-  const spotlight: Spotlight = hover === null ? "base" : lit ? "lit" : "dim";
+  const { hoverId, litIds, selection } = useContext(CanvasContext);
   const count = data?.count ?? 1;
   const recommendedOnly = data?.recommendedOnly ?? false;
-  const links = data?.links ?? [];
-  const listOpen = links.length > 0 && (hover?.edgeId === id || pinnedEdgeId === id);
+  const selected =
+    selection !== null &&
+    ("nodeId" in selection
+      ? source === selection.nodeId || target === selection.nodeId
+      : source === selection.a && target === selection.b);
+  const lit = selected || hoverId === id || (hoverId !== null && (source === hoverId || target === hoverId));
+  const dim = !lit && (litIds !== null || hoverId !== null);
   const loop = source === target;
-  const bow = loop ? 0 : seeded(id, 3) * 46 + (targetX - sourceX) * 0.14;
-  // The pill's and the list's anchor: the curve's middle, or the loop's top.
-  const midX = loop ? sourceX : (sourceX + targetX) / 2;
+  const bow = loop ? 0 : seeded(id, 3) * 40;
+  const midX = loop ? sourceX : (sourceX + targetX) / 2 + bow / 2;
   const midY = loop ? sourceY - LOOP_HEIGHT * 0.75 : (sourceY + targetY) / 2;
   const path = loop
     ? `M ${sourceX} ${sourceY} C ${sourceX - LOOP_HALF_WIDTH} ${sourceY - LOOP_HEIGHT}, ${sourceX + LOOP_HALF_WIDTH} ${sourceY - LOOP_HEIGHT}, ${sourceX} ${sourceY}`
-    : `M ${sourceX} ${sourceY} Q ${midX + bow} ${midY} ${targetX} ${targetY}`;
+    : `M ${sourceX} ${sourceY} Q ${(sourceX + targetX) / 2 + bow} ${midY} ${targetX} ${targetY}`;
   const depth = Math.min(1, Math.max(0, count - 1) / 7);
-  const width = 1.6 + depth * 6.4 + (spotlight === "lit" ? 0.8 : 0);
-  const opacity = spotlight === "dim" ? 0.07 : spotlight === "lit" ? 0.95 : recommendedOnly ? 0.45 : 0.7;
-  const gradientId = `edge-${id.replace(/[^a-zA-Z0-9]/g, "-")}`;
-  const label = String(count);
-  const pillWidth = 14 + label.length * 7;
+  const width = 2.5 + depth * 6 + (lit ? 1.2 : 0);
   return (
-    <g style={{ opacity, transition: "opacity 0.25s ease" }}>
-      {!recommendedOnly && (
-        <defs>
-          <linearGradient
-            id={gradientId}
-            gradientUnits="userSpaceOnUse"
-            x1={sourceX}
-            y1={sourceY}
-            x2={loop ? sourceX : targetX}
-            y2={loop ? sourceY - LOOP_HEIGHT : targetY}
-          >
-            <stop offset="0" stopColor={edgeTone(depth * 0.55)} />
-            <stop offset="0.5" stopColor={edgeTone(depth)} />
-            <stop offset="1" stopColor={edgeTone(depth * 0.55)} />
-          </linearGradient>
-        </defs>
-      )}
+    <g data-graph-edge={id} style={{ opacity: dim ? 0.12 : 1, transition: "opacity 0.2s ease", cursor: "pointer" }}>
       <path
         d={path}
         fill="none"
-        stroke={recommendedOnly ? "var(--sand-500)" : `url(#${gradientId})`}
+        stroke={recommendedOnly ? "var(--sand-400)" : edgeTone(lit ? Math.max(depth, 0.5) : depth)}
         strokeLinecap="round"
-        strokeDasharray={recommendedOnly ? "5 7" : undefined}
-        className={recommendedOnly ? "graph-dash-march" : undefined}
-        style={{ strokeWidth: width, transition: "stroke-width 0.25s ease" }}
+        style={{ strokeWidth: width, transition: "stroke-width 0.2s ease" }}
       />
-      {/* Wide invisible twin so the thin curve is hoverable. */}
-      <path d={path} fill="none" stroke="transparent" strokeWidth={16} className="react-flow__edge-interaction" />
+      {/* A wide invisible twin, so the curve is easy to press. */}
+      <path d={path} fill="none" stroke="transparent" strokeWidth={28} className="react-flow__edge-interaction" />
       {count > 1 && (
-        // The exact link count on a small pill at the curve's midpoint.
-        <g transform={`translate(${midX + bow / 2}, ${midY})`}>
-          <rect x={-pillWidth / 2} y={-9} width={pillWidth} height={18} rx={9} fill="var(--card)" stroke="var(--line)" />
-          <text textAnchor="middle" dominantBaseline="central" fontSize={10} fontWeight={600} fill="var(--sand-700)">
-            {label}
-          </text>
-        </g>
-      )}
-      {listOpen && (
+        // The pair's link count on a pill at the curve's middle, in the
+        // label layer: over every curve.
         <EdgeLabelRenderer>
-          <div
-            onMouseEnter={() => hoverEdge(id)}
-            onMouseLeave={scheduleClear}
-            onClick={(e) => e.stopPropagation()}
-            data-track-surface="graph-links"
-            className={`nodrag nopan menu-in absolute z-20 flex ${openId ? "w-[400px]" : "w-72"} max-w-[calc(100vw-32px)] flex-col gap-0.5 rounded-2xl border border-line bg-card/95 p-2 shadow-float backdrop-blur-md`}
-            style={{
-              // The list hangs under a curve's middle; above a loop's top, so
-              // it never covers the node and its title.
-              transform: loop
-                ? `translate(-50%, -100%) translate(${midX}px, ${midY - 10}px)`
-                : `translate(-50%, 0) translate(${midX + bow / 2}px, ${midY + 12}px)`,
-              pointerEvents: "all",
-            }}
+          <span
+            className={`pointer-events-none absolute flex h-6 min-w-7 items-center justify-center rounded-full px-2 text-[12px] font-bold shadow-soft transition-opacity duration-200 ${
+              lit ? "bg-clay text-clay-fg" : "bg-card text-sand-700"
+            }`}
+            style={{ transform: `translate(-50%, -50%) translate(${midX}px, ${midY}px)`, opacity: dim ? 0.12 : 1 }}
           >
-            <p className="px-2 pt-0.5 pb-1 text-[11px] font-bold tracking-[0.06em] text-sand-600 uppercase">
-              {count === 1 ? t("panes.graphPairLinkOne") : t("panes.graphPairLinks", { count })}
-            </p>
-            {decideError && <p className="px-2 text-[11px] text-red-500">{decideError}</p>}
-            {links.map((l) => {
-              if (dismissed.has(l.id)) return null;
-              const open = openId === l.id;
-              const recommended = l.recommended && !accepted.has(l.id);
-              return (
-                <div key={l.id} className={open ? "rounded-xl bg-sand-100/70" : undefined}>
-                  <button
-                    onClick={() => {
-                      setOpenId(open ? null : l.id);
-                      if (!open) pinEdge(id);
-                    }}
-                    data-track="graph-link-expand"
-                    data-tip={t(open ? "panes.linkCollapse" : "panes.linkExpand")}
-                    aria-expanded={open}
-                    className="flex w-full flex-col items-start gap-0.5 rounded-xl px-2 py-1.5 text-left hover:bg-clay-100"
-                  >
-                    <span className="text-[12.5px] leading-snug font-semibold text-ink">
-                      {l.reason ?? clipWords(l.quotedText, 60)}
-                    </span>
-                    {!open && l.reason && (
-                      <span className="text-[11px] leading-snug text-sand-600">{clipWords(l.quotedText, 60)}</span>
-                    )}
-                    {!open && l.toQuotedText && (
-                      <span className="text-[11px] leading-snug text-sand-500">{clipWords(l.toQuotedText, 60)}</span>
-                    )}
-                  </button>
-                  {recommended && (
-                    <div className="flex flex-wrap items-center gap-1.5 px-2 pb-1.5">
-                      <span className="rounded-full border border-dashed border-clay-300 px-2 text-[10.5px] font-semibold text-clay-700">
-                        {t("panes.graphLinkRecommended")}
-                      </span>
-                      {canEdit && (
-                        <span className="ml-auto flex items-center gap-1.5">
-                          <button
-                            onClick={() => void decide(l.id, true)}
-                            data-track="link-accept"
-                            disabled={busyId !== null}
-                            data-tip={t("panes.acceptLinkTitle")}
-                            className="rounded-full bg-sage-600 px-2.5 py-0.5 text-[11px] font-semibold text-sage-fg hover:bg-sage-700 disabled:opacity-40"
-                          >
-                            {t("panes.acceptLink")}
-                          </button>
-                          <button
-                            onClick={() => void decide(l.id, false)}
-                            data-track="link-dismiss"
-                            disabled={busyId !== null}
-                            data-tip={t("panes.dismissLinkTitle")}
-                            className="rounded-full border border-line px-2 py-0.5 text-[11px] text-sand-700 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40"
-                          >
-                            {t("panes.dismissLink")}
-                          </button>
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  {open && (
-                    <div className="px-2 pt-1 pb-2">
-                      <LinkDetail link={l} onOpen={(documentId) => openLink(l, documentId)} />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+            {count}
+          </span>
         </EdgeLabelRenderer>
       )}
     </g>
@@ -329,12 +160,17 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
 const nodeTypes = { document: DocumentNode };
 const edgeTypes = { link: LinkEdge };
 
-// Ring layout, linked documents adjacent: order nodes by a BFS walk over the
-// link graph (highest-degree first), so a pair's curve hugs the ring instead
-// of crossing the canvas. Isolated documents have no neighbors to sit beside
-// and group at the end of the walk. A touch of per-document radial drift
-// keeps the ring from reading mechanical.
-function ringLayout(nodes: GraphNode[], adjacency: Map<string, Set<string>>, degree: Map<string, number>): Map<string, { x: number; y: number }> {
+// The nodes in rows that fill the canvas: as many columns as its shape
+// takes, the documents in the order of a walk over the links (the most
+// linked first), so linked documents stand side by side. Every second row
+// is set half a node to the side and every node a little off its place, so
+// curves do not run through a row of nodes in one line.
+function fillLayout(
+  nodes: GraphNode[],
+  adjacency: Map<string, Set<string>>,
+  degree: Map<string, number>,
+  aspect: number,
+): Map<string, { x: number; y: number }> {
   const deg = (id: string) => degree.get(id) ?? 0;
   const order: string[] = [];
   const seen = new Set<string>();
@@ -355,23 +191,35 @@ function ringLayout(nodes: GraphNode[], adjacency: Map<string, Set<string>>, deg
       }
     }
   }
-  const radius = Math.max(190, nodes.length * 44);
+  const columns = Math.max(1, Math.min(order.length, Math.round(Math.sqrt((order.length * aspect * CELL_HEIGHT) / CELL_WIDTH))));
   const pos = new Map<string, { x: number; y: number }>();
   order.forEach((id, i) => {
-    const angle = (2 * Math.PI * i) / order.length - Math.PI / 2;
-    const r = radius + seeded(id, 11) * Math.min(30, radius * 0.1);
-    pos.set(id, { x: Math.cos(angle) * r, y: Math.sin(angle) * r });
+    const row = Math.floor(i / columns);
+    // Rows run left to right, then right to left: the walk's next document
+    // stays beside the last one at a row's end.
+    const column = row % 2 === 0 ? i % columns : columns - 1 - (i % columns);
+    pos.set(id, {
+      x: column * CELL_WIDTH + (row % 2 === 1 ? CELL_WIDTH * 0.3 : 0) + seeded(id, 11) * 22,
+      y: row * CELL_HEIGHT + seeded(id, 17) * 26,
+    });
   });
   return pos;
 }
+
+// Where each node stands, per project, while the page is open: the layout's
+// place when the node first showed, then where the reader dragged it. A new
+// link or a closed graph never moves a node.
+const placed = new Map<string, Map<string, { x: number; y: number }>>();
 
 function GraphCanvas({
   notebookId,
   activeDocumentId,
   nodes,
   edges,
-  onOpenDocument,
-  docHref,
+  selection,
+  onSelect,
+  linkFromId = null,
+  onLinkTo,
   selectedIds,
   picking = false,
   onToggleSelect,
@@ -380,168 +228,126 @@ function GraphCanvas({
   activeDocumentId: string | null;
   nodes: GraphNode[];
   edges: GraphEdge[];
-  onOpenDocument: () => void;
-  // Where a node click goes. Default: the reader on that document.
-  docHref?: (documentId: string) => string;
-  // The nodes picked for Stitch (SPEC.md §22), and the toggle a click runs
-  // instead of opening the document: while picking, every click; otherwise
-  // a ⇧-click or a ⌘/Ctrl-click.
+  /** What the links panel shows; null = the panel is closed. */
+  selection: LinkSelection | null;
+  onSelect: (selection: LinkSelection | null) => void;
+  /** The document the panel is adding a link from: a click on another node
+      makes the link. */
+  linkFromId?: string | null;
+  onLinkTo?: (documentId: string) => void;
+  // The documents picked for Stitch (SPEC.md §22), and the toggle a click
+  // runs in place of opening the panel: while picking, every click;
+  // otherwise a ⇧-click or a ⌘/Ctrl-click.
   selectedIds?: Set<string>;
   picking?: boolean;
   onToggleSelect?: (documentId: string) => void;
 }) {
-  const router = useRouter();
-  const t = useT();
   const flow = useReactFlow();
   const [flowNodes, setFlowNodes, onNodesChange] = useNodesState<DocumentNodeData>([]);
-  // First open: nodes mount scattered, then glide into place (CSS transition
-  // while `settling`); edges stay hidden until they land. The phase lives in
-  // a ref so a strict-mode double effect run re-renders the scatter instead
-  // of skipping straight to the targets.
-  const [settling, setSettling] = useState(true);
-  const phaseRef = useRef<"scatter" | "settle" | "done">("scatter");
-  // Hand-dragged positions survive data refreshes and hover rebuilds.
-  const draggedPos = useRef<Map<string, { x: number; y: number }>>(new Map());
-  const [hover, setHover] = useState<HoverState>(null);
-  // A curve's link list lives in the label layer, off the curve: the leave
-  // that fires on the way there waits a beat, and the list's own hover cancels
-  // it. A click on a curve pins its list until the pane is clicked.
-  const [pinnedEdgeId, setPinnedEdgeId] = useState<string | null>(null);
-  const clearTimer = useRef<number | null>(null);
-  const cancelClear = useCallback(() => {
-    if (clearTimer.current !== null) {
-      window.clearTimeout(clearTimer.current);
-      clearTimer.current = null;
-    }
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  // The canvas's shape when the graph opened: the layout fills it.
+  const [aspect, setAspect] = useState<number | null>(null);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (el && el.clientHeight > 0) setAspect(el.clientWidth / el.clientHeight);
+    else setAspect(1.6);
   }, []);
-  const scheduleClear = useCallback(() => {
-    cancelClear();
-    clearTimer.current = window.setTimeout(() => {
-      clearTimer.current = null;
-      setHover(null);
-    }, 160);
-  }, [cancelClear]);
-  const hoverEdge = useCallback(
-    (edgeId: string) => {
-      cancelClear();
-      setHover({ edgeId });
-    },
-    [cancelClear],
-  );
-  const hoverNode = useCallback(
-    (nodeId: string) => {
-      cancelClear();
-      setHover({ nodeId });
-    },
-    [cancelClear],
-  );
-  useEffect(() => cancelClear, [cancelClear]);
-  const openLink = useCallback(
-    (link: GraphEdgeLink, documentId: string) => {
-      graphNavigate(router, `/n/${notebookId}?doc=${documentId}&link=${link.id}`);
-      onOpenDocument();
-    },
-    [router, notebookId, onOpenDocument],
-  );
-  const pinEdge = useCallback((edgeId: string) => setPinnedEdgeId(edgeId), []);
-  // Nothing hovered: a pinned curve keeps its pair in the spotlight.
-  const shown = useMemo<HoverState>(
-    () => hover ?? (pinnedEdgeId ? { edgeId: pinnedEdgeId } : null),
-    [hover, pinnedEdgeId],
-  );
 
-  const { adjacency, degree, breathing } = useMemo(() => {
+  const { adjacency, degree } = useMemo(() => {
     const adjacency = new Map<string, Set<string>>();
     const degree = new Map<string, number>();
-    const breathing = new Set<string>();
     for (const e of edges) {
       if (!adjacency.has(e.a)) adjacency.set(e.a, new Set());
       if (!adjacency.has(e.b)) adjacency.set(e.b, new Set());
-      degree.set(e.a, (degree.get(e.a) ?? 0) + e.accepted + e.recommended);
-      if (e.accepted === 0) breathing.add(e.a);
-      // A loop (a === b) is no neighbor of its own node: it counts once
-      // toward the node's degree and never moves it in the ring.
+      degree.set(e.a, (degree.get(e.a) ?? 0) + e.links.length);
+      // A loop (a === b) is no neighbor of its own node and counts once.
       if (e.a === e.b) continue;
       adjacency.get(e.a)!.add(e.b);
       adjacency.get(e.b)!.add(e.a);
-      degree.set(e.b, (degree.get(e.b) ?? 0) + e.accepted + e.recommended);
-      if (e.accepted === 0) breathing.add(e.b);
+      degree.set(e.b, (degree.get(e.b) ?? 0) + e.links.length);
     }
-    return { adjacency, degree, breathing };
+    return { adjacency, degree };
   }, [edges]);
 
-  const layout = useMemo(() => ringLayout(nodes, adjacency, degree), [nodes, adjacency, degree]);
+  const layout = useMemo(
+    () => (aspect === null ? null : fillLayout(nodes, adjacency, degree, aspect)),
+    [nodes, adjacency, degree, aspect],
+  );
 
-  // The hovered neighborhood: the node and its linked documents, or a curve's
-  // two endpoints. Everything else dims.
+  // The lit neighborhood: the hovered node and its linked documents, or a
+  // hovered curve's two ends; with nothing hovered, the panel's selection.
   const litIds = useMemo(() => {
-    if (!shown) return null;
     const lit = new Set<string>();
-    if (shown.nodeId) {
-      lit.add(shown.nodeId);
-      for (const n of adjacency.get(shown.nodeId) ?? []) lit.add(n);
-    } else if (shown.edgeId) {
-      for (const id of shown.edgeId.split("|")) lit.add(id);
-    }
+    const addNode = (id: string) => {
+      lit.add(id);
+      for (const n of adjacency.get(id) ?? []) lit.add(n);
+    };
+    if (hoverId?.includes("|")) for (const id of hoverId.split("|")) lit.add(id);
+    else if (hoverId) addNode(hoverId);
+    else if (selection && "nodeId" in selection) addNode(selection.nodeId);
+    else if (selection) {
+      lit.add(selection.a);
+      lit.add(selection.b);
+    } else return null;
     return lit;
-  }, [shown, adjacency]);
+  }, [hoverId, selection, adjacency]);
 
+  const fitted = useRef(false);
   useEffect(() => {
-    const mk = (n: GraphNode, position: { x: number; y: number }): FlowNode<DocumentNodeData> => ({
-      id: n.id,
-      type: "document",
-      position,
-      data: {
-        title: n.title,
-        hasVideo: n.hasVideo,
-        degree: degree.get(n.id) ?? 0,
-        active: n.id === activeDocumentId,
-        breathing: breathing.has(n.id),
-        selected: selectedIds?.has(n.id) ?? false,
-      },
-    });
-    const target = (n: GraphNode) => draggedPos.current.get(n.id) ?? layout.get(n.id) ?? { x: 0, y: 0 };
-    if (phaseRef.current === "scatter") {
-      // Scatter → settle (release-edu). The scatter is deterministic, so
-      // reopening feels alive but never chaotic.
-      setFlowNodes(
-        nodes.map((n) =>
-          mk(n, {
-            x: (layout.get(n.id)?.x ?? 0) + seeded(n.id, 21) * 300,
-            y: (layout.get(n.id)?.y ?? 0) + seeded(n.id, 33) * 240,
-          }),
-        ),
-      );
-      // Mount-time fitView misses nodes set after mount — frame the scatter
-      // now, then refit with a glide once everything lands. Two frames so the
-      // scatter paints before the settle transition starts.
+    if (!layout) return;
+    if (!placed.has(notebookId)) placed.set(notebookId, new Map());
+    const kept = placed.get(notebookId)!;
+    for (const n of nodes) if (!kept.has(n.id)) kept.set(n.id, layout.get(n.id) ?? { x: 0, y: 0 });
+    setFlowNodes(
+      nodes.map((n): FlowNode<DocumentNodeData> => ({
+        id: n.id,
+        type: "document",
+        position: kept.get(n.id)!,
+        data: {
+          title: n.title,
+          hasVideo: n.hasVideo,
+          linkCount: degree.get(n.id) ?? 0,
+          active: n.id === activeDocumentId,
+          picked: selectedIds?.has(n.id) ?? false,
+        },
+      })),
+    );
+    if (fitted.current) return;
+    fitted.current = true;
+    // The nodes are set after mount: fit once they are measured.
+    requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         try {
-          flow.fitView({ padding: 0.3, maxZoom: 1.1 });
+          flow.fitView(FIT);
         } catch {
           /* non-critical */
         }
-        requestAnimationFrame(() => {
-          if (phaseRef.current !== "scatter") return;
-          phaseRef.current = "settle";
-          setFlowNodes(nodes.map((n) => mk(n, target(n))));
-          setTimeout(() => {
-            phaseRef.current = "done";
-            setSettling(false);
-            setTimeout(() => {
-              try {
-                flow.fitView({ padding: 0.3, maxZoom: 1.1, duration: 500 });
-              } catch {
-                /* non-critical */
-              }
-            }, 30);
-          }, 950);
-        });
-      });
-      return;
-    }
-    setFlowNodes(nodes.map((n) => mk(n, target(n))));
-  }, [nodes, degree, breathing, layout, activeDocumentId, selectedIds, flow, setFlowNodes]);
+      }),
+    );
+  }, [nodes, degree, layout, activeDocumentId, selectedIds, notebookId, flow, setFlowNodes]);
+
+  // A box opening or closing at the right changes the canvas's width: the
+  // nodes are fitted again, so none stands under the box.
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (Math.abs(el.clientWidth - width) < 40) return;
+      width = el.clientWidth;
+      // After reactflow has measured its own pane.
+      window.setTimeout(() => {
+        try {
+          flow.fitView({ ...FIT, duration: 300 });
+        } catch {
+          /* non-critical */
+        }
+      }, 60);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [flow]);
 
   const flowEdges = useMemo<FlowEdge<LinkEdgeData>[]>(
     () =>
@@ -550,83 +356,74 @@ function GraphCanvas({
         source: e.a,
         target: e.b,
         type: "link",
-        data: { count: e.accepted + e.recommended, recommendedOnly: e.accepted === 0, links: e.links },
+        data: { count: e.links.length, recommendedOnly: e.accepted === 0 },
       })),
     [edges],
   );
 
-  const spotlight = useMemo(
-    () => ({ hover: shown, litIds, pinnedEdgeId, hoverEdge, pinEdge, scheduleClear, openLink }),
-    [shown, litIds, pinnedEdgeId, hoverEdge, pinEdge, scheduleClear, openLink],
+  const canvas = useMemo(
+    () => ({ hoverId, litIds, selection, linkFromId }),
+    [hoverId, litIds, selection, linkFromId],
   );
 
-  const onNodeDragStop = useCallback((_: unknown, node: FlowNode) => {
-    draggedPos.current.set(node.id, node.position);
-  }, []);
+  const onNodeDragStop = useCallback(
+    (_: unknown, node: FlowNode) => {
+      placed.get(notebookId)?.set(node.id, node.position);
+    },
+    [notebookId],
+  );
 
   return (
-    <div className={`corpus-graph relative h-full w-full ${settling ? "graph-settling" : ""}`}>
-      <SpotlightContext.Provider value={spotlight}>
-      <ReactFlow
-        nodes={flowNodes}
-        edges={flowEdges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        onNodesChange={onNodesChange}
-        onNodeDragStop={onNodeDragStop}
-        onNodeClick={(e, node) => {
-          if (onToggleSelect && (picking || e.shiftKey || e.metaKey || e.ctrlKey)) {
-            onToggleSelect(node.id);
-            return;
-          }
-          graphNavigate(router, docHref ? docHref(node.id) : `/n/${notebookId}?doc=${node.id}`);
-          onOpenDocument();
-        }}
-        onNodeMouseEnter={(_, node) => hoverNode(node.id)}
-        onNodeMouseLeave={scheduleClear}
-        onEdgeMouseEnter={(_, edge) => hoverEdge(edge.id)}
-        onEdgeMouseLeave={scheduleClear}
-        onEdgeClick={(_, edge) => setPinnedEdgeId((pinned) => (pinned === edge.id ? null : edge.id))}
-        onPaneClick={(e) => {
-          if (e.target instanceof Element && e.target.classList.contains("react-flow__pane")) {
-            setPinnedEdgeId(null);
-          }
-        }}
-        // An edge's mouse-leave is lost when the hovered edge re-renders. Node
-        // and edge moves bubble here too, so clear the spotlight only when the
-        // pointer is on the pane itself — off every node and edge — after the
-        // same beat, so a move from a curve into its link list keeps the list.
-        onPaneMouseMove={(e) => {
-          if (e.target instanceof Element && e.target.classList.contains("react-flow__pane")) {
-            scheduleClear();
-          }
-        }}
-        fitView
-        fitViewOptions={{ padding: 0.3, maxZoom: 1.1 }}
-        // Fluid navigation (release-edu): drag empty space to pan, trackpad
-        // two-finger scroll pans, pinch or Ctrl/Cmd+wheel zooms. Double-click
-        // zoom off — it fires on accidental double-taps of nodes.
-        panOnDrag
-        panOnScroll
-        zoomOnPinch
-        zoomOnScroll={false}
-        zoomActivationKeyCode={["Meta", "Control"]}
-        zoomOnDoubleClick={false}
-        minZoom={0.1}
-        maxZoom={2.5}
-        proOptions={{ hideAttribution: true }}
-        nodesDraggable
-        nodesConnectable={false}
-        edgesFocusable={false}
-      >
-        <Background gap={26} size={1.5} color="var(--sand-300)" />
-        <Controls showInteractive={false} fitViewOptions={{ padding: 0.3, maxZoom: 1.1, duration: 400 }} />
-      </ReactFlow>
-      </SpotlightContext.Provider>
-      {/* The legend at the top left: the foot of the canvas is the Stitch box's. */}
-      <p className="pointer-events-none absolute top-3 left-3 z-10 max-w-[min(520px,calc(100%-24px))] rounded-2xl border border-line bg-card/95 px-4 py-1.5 text-[11px] leading-snug text-sand-600 shadow-soft">
-        {t(picking ? "panes.graphPickHint" : "panes.graphHint")}
-      </p>
+    <div ref={wrapRef} className="corpus-graph relative h-full w-full">
+      <CanvasContext.Provider value={canvas}>
+        <ReactFlow
+          nodes={flowNodes}
+          edges={flowEdges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          onNodesChange={onNodesChange}
+          onNodeDragStop={onNodeDragStop}
+          onNodeClick={(e, node) => {
+            if (linkFromId) {
+              if (node.id !== linkFromId) onLinkTo?.(node.id);
+              return;
+            }
+            if (onToggleSelect && (picking || e.shiftKey || e.metaKey || e.ctrlKey)) {
+              onToggleSelect(node.id);
+              return;
+            }
+            onSelect({ nodeId: node.id });
+          }}
+          onEdgeClick={(_, edge) => onSelect({ a: edge.source, b: edge.target })}
+          onNodeMouseEnter={(_, node) => setHoverId(node.id)}
+          onNodeMouseLeave={() => setHoverId(null)}
+          onEdgeMouseEnter={(_, edge) => setHoverId(edge.id)}
+          onEdgeMouseLeave={() => setHoverId(null)}
+          // An edge's mouse-leave is lost when the hovered edge re-renders:
+          // the pointer on the pane itself clears the hover.
+          onPaneMouseMove={(e) => {
+            if (e.target instanceof Element && e.target.classList.contains("react-flow__pane")) setHoverId(null);
+          }}
+          // Drag empty space to pan, two fingers on a trackpad pan, pinch or
+          // Ctrl/Cmd+wheel zooms. Double-click zoom is off: it fires on a
+          // double tap of a node.
+          panOnDrag
+          panOnScroll
+          zoomOnPinch
+          zoomOnScroll={false}
+          zoomActivationKeyCode={["Meta", "Control"]}
+          zoomOnDoubleClick={false}
+          minZoom={0.1}
+          maxZoom={2.5}
+          nodeDragThreshold={4}
+          proOptions={{ hideAttribution: true }}
+          nodesDraggable
+          nodesConnectable={false}
+          edgesFocusable={false}
+        >
+          <Controls position="bottom-right" showInteractive={false} fitViewOptions={{ ...FIT, duration: 400 }} />
+        </ReactFlow>
+      </CanvasContext.Provider>
     </div>
   );
 }
@@ -636,8 +433,10 @@ export default function GraphView(props: {
   activeDocumentId: string | null;
   nodes: GraphNode[];
   edges: GraphEdge[];
-  onOpenDocument: () => void;
-  docHref?: (documentId: string) => string;
+  selection: LinkSelection | null;
+  onSelect: (selection: LinkSelection | null) => void;
+  linkFromId?: string | null;
+  onLinkTo?: (documentId: string) => void;
   selectedIds?: Set<string>;
   picking?: boolean;
   onToggleSelect?: (documentId: string) => void;

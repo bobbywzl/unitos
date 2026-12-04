@@ -502,7 +502,7 @@ export function DocsEditor({
   highlightsByBlock: Record<string, Highlight[]>;
   /** The reader saves the editor's typing before it stores an anchor. */
   flushRef: React.MutableRefObject<(() => Promise<void>) | null>;
-  /** The Unitos tools (Breakwork, Collapse, Extract): a row under the
+  /** The Unitos tools (Read aloud, Collapse): a row under the
       toolbar's right end. */
   aiControls?: ReactNode;
   /** An import; null for a blank document. */

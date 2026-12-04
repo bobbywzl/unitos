@@ -43,14 +43,6 @@ export const RELEASES: Release[] = [
     features: [],
   },
   {
-    // Breakwork (SPEC.md §32): the button beside Collapse glows.
-    id: "2026-10-13",
-    date: "2026-10-13",
-    titleKey: "works.release20261013Title",
-    bodyKey: "works.release20261013Body",
-    features: ["structure"],
-  },
-  {
     // Read aloud for the whole document (SPEC.md §6, Voice): the button beside Collapse glows.
     id: "2026-11-03",
     date: "2026-11-03",
@@ -59,7 +51,7 @@ export const RELEASES: Release[] = [
     features: ["readAloud"],
   },
   {
-    // Stars and the connections in Breakwork (SPEC.md §32): the stars sit on every piece row, so nothing glows.
+    // The highlighter on pages (SPEC.md §16): no new control, so nothing glows.
     id: "2026-11-05",
     date: "2026-11-05",
     titleKey: "works.release20261105Title",

@@ -7,6 +7,7 @@ import { useCollab } from "@/components/collab/collab-context";
 import { useT } from "@/components/lang-provider";
 import type { GeneratedDocumentView } from "@/lib/types";
 import { graphNavigate } from "@/components/graph/graph-history";
+import { PANEL_SHELL, PanelHead } from "@/components/graph/link-panel";
 
 // Generated content (SPEC.md §22): every document Stitch wrote for the
 // project, newest first, each with the command that made it. The list
@@ -17,10 +18,12 @@ export function GeneratedList({
   notebookId,
   generated,
   onOpenDocument,
+  onClose,
 }: {
   notebookId: string;
   generated: GeneratedDocumentView[];
   onOpenDocument: () => void;
+  onClose: () => void;
 }) {
   const t = useT();
   const router = useRouter();
@@ -48,17 +51,14 @@ export function GeneratedList({
   }
 
   return (
-    <aside
-      data-track-surface="sidebar"
-      className="menu-in absolute top-3 right-3 bottom-3 z-10 flex w-[400px] max-w-[calc(100vw-24px)] flex-col gap-2.5 overflow-y-auto rounded-[20px] border border-line bg-card/95 p-4 shadow-float backdrop-blur-md"
-    >
-      <p className="text-[11px] text-sand-500">{t("stitch.generatedDesc")}</p>
-      {error && <p className="text-[13px] text-red-600">{error}</p>}
+    <aside data-track-surface="sidebar" className={PANEL_SHELL}>
+      <PanelHead title={t("stitch.generated")} count={generated.length} onClose={onClose} />
+      {error && <p className="px-1 text-[13px] text-red-600">{error}</p>}
       {generated.length === 0 && (
-        <p className="text-[13px] text-sand-600">{t("stitch.generatedEmpty")}</p>
+        <p className="px-1 text-[13px] text-sand-600">{t("stitch.generatedEmpty")}</p>
       )}
       {generated.map((g) => (
-        <div key={g.id} className="flex items-start gap-3 rounded-2xl border border-line bg-card px-4 py-3 shadow-soft">
+        <div key={g.id} className="flex items-start gap-3 rounded-[18px] bg-card px-4 py-3 shadow-soft">
           <button
             onClick={() => open(g.id)}
             data-track="generated-open"
@@ -82,10 +82,11 @@ export function GeneratedList({
               onClick={() => void remove(g.id)}
               data-track="generated-delete"
               disabled={busyId !== null}
+              aria-label={t("stitch.deleteGeneratedTitle")}
               data-tip={t("stitch.deleteGeneratedTitle")}
-              className="shrink-0 rounded-full px-2.5 py-1 text-[11px] text-sand-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:hover:bg-red-950"
+              className="flex size-6 shrink-0 items-center justify-center rounded-full text-red-600 hover:bg-red-600 hover:text-white disabled:opacity-40"
             >
-              {t("stitch.deleteGenerated")}
+              ✕
             </button>
           )}
         </div>
