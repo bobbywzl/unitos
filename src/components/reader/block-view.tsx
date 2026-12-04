@@ -1,7 +1,7 @@
 "use client";
 
 import type { BlockType } from "@prisma/client";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ChartIcon,
   CommentIcon,
@@ -30,6 +30,7 @@ import { endSweep } from "@/lib/mark-sweep";
 import { OFFICE_CSS } from "@/lib/office-css";
 import { googleFontsUrl, parseFontList, webFontFamilies } from "@/lib/office-fonts";
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
+import { themedHtml } from "@/lib/theme-color";
 import { colorClass, customCss, isColorStyle, isHighlightStyle, parsedStyleClass, type TextStyle } from "@/lib/text-style";
 
 // KaTeX (264KB raw) loads with the first EQUATION block, not with every
@@ -912,7 +913,7 @@ function MarkedHtml({
   blockId,
   documentId,
   className,
-  html,
+  html: stored,
   text,
   highlights,
   ring,
@@ -931,6 +932,8 @@ function MarkedHtml({
   const t = useT();
   const { canEdit } = useCollab();
   const ref = useRef<HTMLDivElement>(null);
+  // The html's own colors, marked for dark mode (lib/theme-color.ts).
+  const html = useMemo(() => themedHtml(stored), [stored]);
   useReplicaEdit(ref, blockId, text, editable && canEdit, t("reader.formulaCell"));
   const [painted, setPainted] = useState(true);
   const signature = marksSignature(highlights);

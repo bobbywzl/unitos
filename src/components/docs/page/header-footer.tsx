@@ -6,7 +6,8 @@ import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
 import Subscript from "@tiptap/extension-subscript";
 import Superscript from "@tiptap/extension-superscript";
-import { Color, FontSize, TextStyle } from "@tiptap/extension-text-style";
+import { FontSize, TextStyle } from "@tiptap/extension-text-style";
+import { DocsColor } from "@/components/docs/typing/color-marks";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useLang, useT } from "@/components/lang-provider";
 import { DocsFontFamily, fontStack } from "@/components/docs/fonts";
@@ -168,7 +169,7 @@ function HeaderEditor({
           link: false,
         }),
         TextStyle,
-        Color,
+        DocsColor,
         FontSize,
         DocsFontFamily,
         Subscript,

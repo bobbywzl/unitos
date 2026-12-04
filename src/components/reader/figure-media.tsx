@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { themedHtml } from "@/lib/theme-color";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FilmIcon, SpinnerIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
@@ -248,7 +249,7 @@ export function MediaHtml({
   blockId,
   sourceId,
   className,
-  html,
+  html: stored,
 }: {
   blockId: string;
   sourceId?: string;
@@ -256,6 +257,8 @@ export function MediaHtml({
   html: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // The html's own colors, marked for dark mode (lib/theme-color.ts).
+  const html = useMemo(() => themedHtml(stored), [stored]);
   const { places, retry } = useVideoPlaces(ref, html);
   return (
     <>

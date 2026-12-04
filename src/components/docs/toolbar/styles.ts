@@ -4,6 +4,7 @@ import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { z } from "zod";
 import type { DocStyle } from "@/components/docs/extensions";
 import { firstFamily, FONT_NAME, fontStack } from "@/components/docs/fonts";
+import { darkColor } from "@/lib/theme-color";
 
 // The document's named styles (SPEC.md §29): Google Docs' defaults, and what
 // the document changed ("Update 'Heading 1' to match") stored on the doc
@@ -395,6 +396,9 @@ export function savedDefaultStyles(): Partial<Record<DocStyle, StyleChanges>> {
 }
 
 /** Where each named style's paragraphs are in the page. */
+/** A light background the document painted (toolbar/borders.css). */
+const LIGHT_BOX = ':is([data-shading-light], [style*="--on-light"])';
+
 const STYLE_SELECTOR: Record<DocStyle, string> = {
   normal: "p:not([data-doc-style])",
   title: 'p[data-doc-style="title"]',
@@ -418,6 +422,8 @@ export function namedStyleSheet(doc: PMNode, root: string, full = false): string
   // base draws every style in full.
   const changes = full || styleBaseOf(doc) === "reader" ? readStyles(doc) : readChanges(doc);
   const rules: string[] = [];
+  // The editor's root on a white page in dark mode; a download has none.
+  const darkRoot = root.startsWith("html ") ? `html.dark :is(.docs-page, .docs-versions-page)[data-white] ${root.slice(5)}` : null;
   const rule = (selector: string, decls: (string | false | null | undefined)[]) => {
     const list = decls.filter(Boolean);
     if (list.length > 0) rules.push(`${root} ${selector} { ${list.join("; ")} }`);
@@ -436,6 +442,15 @@ export function namedStyleSheet(doc: PMNode, root: string, full = false): string
     ];
     if (style === "normal") rule("", face);
     rule(STYLE_SELECTOR[style], style === "normal" ? paragraph : [...face, ...paragraph]);
+    // Dark mode draws a white page dark: the style's color draws as the
+    // shade that reads there (lib/theme-color.ts), black as the page's ink.
+    // On a light background the document painted, a heading keeps its color.
+    const dark = darkRoot && c.color ? darkColor(c.color) : null;
+    if (dark) {
+      const value = dark === darkColor("#000000") ? "var(--docs-ink)" : dark;
+      const selector = style === "normal" ? "" : ` ${STYLE_SELECTOR[style]}:not(${LIGHT_BOX} *)`;
+      rules.push(`@media screen { ${darkRoot}${selector} { color: ${value} } }`);
+    }
   }
   // The reader's lists run line under line, and its tables' cells hold
   // their words close: Normal text's gap goes after a whole list, not after
