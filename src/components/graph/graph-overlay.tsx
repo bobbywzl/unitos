@@ -35,7 +35,8 @@ const countLinks = (t: TFunc, n: number) => (n === 1 ? t("panes.graphLinksOne") 
 // the title, the solid pills at the right, the documents as nodes. One box
 // stands at the right of the canvas at a time: the links panel (a click on a
 // node or a curve, link-panel.tsx), the recommended links, or the generated
-// content. Stitch (SPEC.md §22) is the small box at the bottom left.
+// content. Stitch (SPEC.md §22) is the button at the bottom left, and,
+// pressed, the chat box along the bottom edge.
 const HEAD_PILL =
   "flex items-center gap-1.5 rounded-full px-3.5 py-[7px] text-[13px] shadow-soft disabled:opacity-40";
 const PILL_OFF = `${HEAD_PILL} bg-sand-100 text-sand-700 hover:bg-clay-100 hover:text-clay-800`;

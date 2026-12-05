@@ -12,8 +12,7 @@ export const zh: Record<keyof typeof en, string> = {
 
   stitch: "缝合",
   stitchTitle: "缝合：助手在项目的文档之间工作——回答和提取，并在你要求时绘制链接或写新页面",
-  stitchPlaceholder: "助手应在这些文档之间做什么？",
-  stitchHint: "向选取的文档提问；未选取时读全部文档。",
+  stitchPlaceholder: "向这些文档提问",
   stitchSend: "发送",
   stitchRunning: "正在阅读文档…",
   stitchStop: "停止",
