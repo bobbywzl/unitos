@@ -27,6 +27,7 @@ import {
   CLAUDE_SONNET_5_5,
   KIMI_ROUTING,
   VISUALIZE_MODEL,
+  VOICE_CLEAN_MODEL,
   VOICE_MODEL,
   ORGANIZE_MODEL,
   NOTE_ASSISTANT_MODEL,
@@ -60,6 +61,7 @@ export type Feature =
   | "compare"
   | "analyze"
   | "voice"
+  | "voice-clean"
   | "organize"
   | "note-assistant"
   | "suggest"
@@ -100,6 +102,7 @@ export const FEATURE_DEFAULTS: Record<Feature, string> = {
   compare: DERIVATION_MODEL.COMPARE,
   analyze: DERIVATION_MODEL.ANALYZE,
   voice: VOICE_MODEL,
+  "voice-clean": VOICE_CLEAN_MODEL,
   organize: ORGANIZE_MODEL,
   "note-assistant": NOTE_ASSISTANT_MODEL,
   suggest: SUGGEST_MODEL,
@@ -151,6 +154,7 @@ export const FEATURE_ORDER: Feature[] = [
   "analyze",
   "visualize",
   "voice",
+  "voice-clean",
   "organize",
   "note-assistant",
   "suggest",

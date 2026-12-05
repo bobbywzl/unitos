@@ -18,8 +18,9 @@ import { recordingForModel } from "@/lib/voice/pcm";
 // recorders.
 
 /** What this deploy can do with speech: `model` when the voice model is set,
-    `any` when some transcription provider is. Asked once per page. */
-export type SpeechService = { model: boolean; any: boolean };
+    `any` when some transcription provider is, `clean` when the clean-up of
+    voice typing has its model (lib/voice/clean.ts). Asked once per page. */
+export type SpeechService = { model: boolean; any: boolean; clean: boolean };
 
 let service: SpeechService | null = null;
 let asking: Promise<SpeechService | null> | null = null;
@@ -32,7 +33,7 @@ export function askSpeechService(): Promise<SpeechService | null> {
     .then(async (res) => {
       if (!res.ok) return null;
       const body = (await res.json()) as Partial<SpeechService>;
-      service = { model: body.model === true, any: body.any === true };
+      service = { model: body.model === true, any: body.any === true, clean: body.clean === true };
       return service;
     })
     .catch(() => null)
@@ -59,6 +60,13 @@ export function dictatesByModel(): boolean {
   if (!service || !canRecord()) return false;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
   return service.model || (service.any && recognitionCtor() === null);
+}
+
+/** The words typed by voice are cleaned up when the microphone turns off:
+    the server has the model for it, and the network is there. */
+export function cleansUp(): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  return service?.clean === true;
 }
 
 /** Voice typing can run at all here: by the model, or by the browser. */

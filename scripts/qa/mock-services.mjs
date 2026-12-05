@@ -104,13 +104,16 @@ const server = http.createServer((req, res) => {
         return;
       }
       const n = ++sttCount;
+      // MOCK_STT_PHRASES: a JSON list of phrases answered in turn, as a
+      // person speaks them, fillers and all (the clean-up's check).
+      const spoken = process.env.MOCK_STT_PHRASES ? JSON.parse(process.env.MOCK_STT_PHRASES) : null;
       const answer = diarize
         ? sttAnswer([[0, `Mock phrase ${n}, the first voice.`], [1, "And the second voice answers."]], true)
-        : sttAnswer([[0, `Mock phrase ${n}.`]], false);
+        : sttAnswer([[0, spoken ? spoken[(n - 1) % spoken.length] : `Mock phrase ${n}.`]], false);
       setTimeout(() => {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(answer));
-      }, n % 2 === 1 ? 3500 : 100);
+      }, n % 2 === 1 && !spoken ? 3500 : 100);
       return;
     }
     // Groq Whisper: any recording transcribes to two timed segments.

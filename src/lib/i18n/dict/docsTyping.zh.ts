@@ -104,6 +104,7 @@ export const zh: Record<keyof typeof en, string> = {
   clickToStop: "点击停止",
   listening: "正在聆听…",
   writing: "正在写下你说的话…",
+  cleaning: "正在整理…",
   voiceUnsupported: "语音输入在这个浏览器中不可用。请试试 Chrome、Edge 或 Safari。",
   voiceTrouble: "我们听不清你的声音。",
   voiceBlocked: "允许使用麦克风后才能语音输入。",

@@ -363,6 +363,14 @@ export const STARTER_MODEL = CLAUDE_HAIKU_5_5;
 export const STARTER_EFFORT: KimiEffort = "low";
 export const STARTER_MAX_OUTPUT_TOKENS = 512;
 
+// The clean-up of voice typing (SPEC.md §6): the words just typed by voice,
+// written again without the fillers, the false starts, and the repeats. It
+// runs when the microphone turns off and the reader waits for it, so the
+// cheapest Claude at the lowest effort.
+export const VOICE_CLEAN_MODEL = CLAUDE_HAIKU_5_5;
+export const VOICE_CLEAN_EFFORT: KimiEffort = "low";
+export const VOICE_CLEAN_MAX_OUTPUT_TOKENS = 4096;
+
 // The grammar check of the page editor and the note editor (SPEC.md §29): a
 // few paragraphs per call, each paragraph's mistakes as the exact wrong
 // words, the replacement, and why. It runs in the background as the reader
