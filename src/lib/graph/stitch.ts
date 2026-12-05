@@ -90,7 +90,9 @@ const STITCH_REPLY_MAX = 30_000;
 const quote = z.string().max(2_000).optional();
 const sourceSchema = z.object({ blockId: z.string().min(1), quote });
 const partSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("heading"), text: z.string().min(1).max(300) }),
+  // level: 2 opens a section, 3 a stage inside a section (the command's
+  // structure, lib/prompts/stitch.ts). Any other value reads as 2.
+  z.object({ kind: z.literal("heading"), text: z.string().min(1).max(300), level: z.number().optional() }),
   z.object({ kind: z.literal("quote"), blockId: z.string().min(1), quote }),
   z.object({
     kind: z.literal("text"),
@@ -931,6 +933,12 @@ export async function stitch(input: {
   lang: Lang;
   command: string;
   history: StitchTurn[];
+  // The generated document the reader has open and talks about (the Stitch
+  // box on a page Stitch wrote): the route leaves it out of documentIds, so
+  // a page is never its own source. A change the message asks for is the
+  // page written again, as a new document: the page that is open stays as it
+  // is, with its annotations and the notes that quote it.
+  page?: { title: string; command: string; text: string };
   signal?: AbortSignal;
   onFailure: (reason: string) => Error;
 }): Promise<StitchResult> {
@@ -961,7 +969,9 @@ export async function stitch(input: {
   if (length > STITCH_WHOLE_THRESHOLD) {
     const picked = await pickBlocks({
       reading,
-      command: input.command,
+      // A message about an open page reads what the page's own command
+      // needs: "add the evidence" names no topic by itself.
+      command: input.page?.command ? `${input.page.command}\n\n${input.command}` : input.command,
       history,
       profile,
       userId: input.userId,
@@ -988,6 +998,7 @@ export async function stitch(input: {
           documents: documentList,
           command: input.command,
           selected,
+          page: input.page,
         }),
       },
     ],
@@ -1059,7 +1070,9 @@ export async function stitch(input: {
     document = await materializeGenerated({
       notebookId: input.notebookId,
       userId: input.userId,
-      command: input.command,
+      // A page written again keeps the command that made the first one, then
+      // the message that asked for the change.
+      command: input.page?.command ? `${input.page.command}\n\n${input.command}` : input.command,
       title: page.title.trim(),
       parts: page.parts.slice(0, MAX_PARTS),
       blockById: blockByRef,
@@ -1100,7 +1113,7 @@ async function materializeGenerated(input: {
   for (const part of input.parts) {
     if (part.kind === "heading") {
       const text = part.text.trim().replace(/^#+\s*/, "");
-      if (text) chunks.push({ markdown: `## ${text}`, sources: [] });
+      if (text) chunks.push({ markdown: `${part.level === 3 ? "###" : "##"} ${text}`, sources: [] });
     } else if (part.kind === "quote") {
       const resolved = resolveQuote(input.blockById, part.blockId, part.quote);
       if (!resolved || !resolved.quotedText.trim()) continue;

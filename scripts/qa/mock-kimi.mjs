@@ -249,7 +249,10 @@ function buildResponse(all) {
       const end = i + 1 < headers.length ? headers[i + 1].index : all.length;
       return parseBlocks(all.slice(h.index, end)).find((b) => b.type === "PARAGRAPH" && b.text.length > 40);
     });
-    const command = /The reader's command:\n([^\n]*)/.exec(all)?.[1] ?? "";
+    const command = /The reader's (?:command|message):\n([^\n]*)/.exec(all)?.[1] ?? "";
+    // The Stitch box on a page Stitch wrote: the message is about the open
+    // page, and the stand-in writes the page again, a stage under a section.
+    const revising = all.includes("The page as it stands:");
     const [one, two] = firstParagraph;
     const links =
       one && two
@@ -260,7 +263,8 @@ function buildResponse(all) {
     const parts = [];
     firstParagraph.forEach((b, i) => {
       if (!b) return;
-      parts.push({ kind: "heading", text: `Document ${i + 1}` });
+      parts.push({ kind: "heading", level: 2, text: `Document ${i + 1}` });
+      if (revising) parts.push({ kind: "heading", level: 3, text: "Mock stage" });
       parts.push({ kind: "quote", blockId: b.id });
     });
     if (one) {
@@ -272,7 +276,7 @@ function buildResponse(all) {
     }
     const asked = {
       links: /\b(link|connect)/i.test(command) || command.includes("MOCK-CLAIMS-L"),
-      page: /\b(page|document)\b/i.test(command) || command.includes("MOCK-CLAIMS-P"),
+      page: revising || /\b(page|document)\b/i.test(command) || command.includes("MOCK-CLAIMS-P"),
     };
     const reply = [
       "**Mock document one**",
@@ -285,7 +289,7 @@ function buildResponse(all) {
       ...(command.includes("MOCK-NO-ASKED") ? {} : { asked }),
       reply,
       links,
-      document: parts.length > 0 ? { title: "Mock stitched page", parts } : null,
+      document: parts.length > 0 ? { title: revising ? "Mock stitched page, written again" : "Mock stitched page", parts } : null,
     });
   }
 
