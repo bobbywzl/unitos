@@ -1,7 +1,7 @@
 "use client";
 
 import Link, { useLinkStatus } from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   CorpusDistillationView,
   GraphEdge,
@@ -36,6 +36,7 @@ import { ShareControl } from "@/components/collab/share-control";
 import { OfflineStatus } from "@/components/offline-status";
 import { useNotebookSync } from "@/components/collab/use-sync";
 import { GraphOverlay } from "@/components/graph/graph-overlay";
+import { StitchBox } from "@/components/graph/stitch-box";
 import { VisualizationViewer } from "@/components/reader/visualization-viewer";
 import { CorpusDistillPage } from "@/components/reader/corpus-distill-page";
 import { GuideDialog } from "@/components/guide-dialog";
@@ -214,6 +215,12 @@ export function Workspace({
 }) {
   const t = useT();
   const canEdit = collab.canEdit;
+  // The open document, when Stitch wrote it and the project has two other
+  // documents to read.
+  const stitchPage = useMemo(
+    () => (graph.nodes.length >= 3 ? (graph.generated.find((g) => g.id === activeDocumentId) ?? null) : null),
+    [graph.generated, graph.nodes.length, activeDocumentId],
+  );
   // The tray's notes: every note of the project, or the open document's
   // alone, as the reader picked (note-groups.tsx, SPEC.md §6).
   const [noteScope, setNoteScope] = useNoteScope();
@@ -1059,6 +1066,22 @@ export function Workspace({
           }`}
         >
           {reader}
+          {/* On a page Stitch wrote, Stitch stands at the top right (SPEC.md
+              §22): the graph's conversation, about this page. */}
+          {stitchPage && !graphOpen && canEdit && (
+            <StitchBox
+              key={stitchPage.id}
+              notebookId={notebook.id}
+              nodes={graph.nodes}
+              selectedIds={NO_PICK}
+              picking={false}
+              onPickingChange={noop}
+              onUnpick={noop}
+              onClearPick={noop}
+              onOpenDocument={noop}
+              page={stitchPage}
+            />
+          )}
           <div
             aria-hidden
             className="reader-fade pointer-events-none absolute inset-x-0 bottom-0 h-[72px] bg-gradient-to-b from-transparent to-paper print:hidden"
@@ -1450,6 +1473,9 @@ export function Workspace({
 }
 
 /** The tray the reader left in this tab for the project, if any. */
+const NO_PICK = new Set<string>();
+const noop = () => {};
+
 function storedTray(key: string, canEdit: boolean): { collapsed: boolean; tab: Tab } | null {
   try {
     const raw = sessionStorage.getItem(key);

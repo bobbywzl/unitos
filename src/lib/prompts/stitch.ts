@@ -45,7 +45,21 @@ export type StitchCtx = {
   command: string;
   // True when the blocks above are the select pass's pick, not every document whole.
   selected: boolean;
+  // The generated document the reader has open and talks about (the Stitch
+  // box on a page Stitch wrote): the message is feedback on it, and a change
+  // it asks for is the page written again.
+  page?: StitchPageCtx;
 };
+
+/** command: the command that made the page; text: the page as it stands,
+    headings as markdown headings. */
+export type StitchPageCtx = { title: string; command: string; text: string };
+
+// A command that checks one thing against another needs both sides read:
+// the reading passes are told so, or the answer pass gets the promise and
+// none of what came of it.
+const BOTH_SIDES =
+  "A command that checks one thing against another (a promise against what was done, a forecast against the result, a claim against the evidence) needs both sides, from every document: the passages that state the first, and the passages in every other document that show the second.";
 
 function documentLines(documents: StitchDocumentCtx[]): string[] {
   const listed = documents.map((m) => `[document ${m.tag}] "${m.title}" (${m.note})`).join("; ");
@@ -74,6 +88,7 @@ export function stitchRoutePrompt(ctx: StitchRouteCtx): string {
     "",
     "A second read will pick the blocks the command needs from the parts named here, reading those parts line by line, and a third will do what the command asks over the picked blocks. Name every part that bears on the command: a part that treats the command's topic, answers its question, makes a claim the command asks to compare with the other documents, or holds passages the command asks to gather.",
     "For a command over the documents as a whole — the contradictions between them, a synthesis with no topic named — name the parts that carry claims, findings, numbers, definitions, and conclusions, in every document.",
+    BOTH_SIDES,
     "Leave out references, acknowledgements, and boilerplate. When in doubt, name the part: a part left out here is never read.",
     `parts: the aliases, most relevant first, up to ${ctx.maxParts}, from every document that bears on the command. Copy each alias exactly as tagged. An empty list means nothing bears on the command.`,
     "Do not think longer than the reading takes: this is a reading, not a problem to solve.",
@@ -97,6 +112,7 @@ export function stitchSelectPrompt(ctx: StitchSelectCtx): string {
     "",
     "A second read will do what the command asks over the full text of the blocks picked here, and nothing else. Pick every block that bears on the command: a block that mentions the command's topic, answers its question, makes a claim the command asks to compare with the other documents, or holds a passage the command asks to gather.",
     "For a command over the documents as a whole — the contradictions between them, a synthesis with no topic named — pick the blocks that carry claims, findings, numbers, definitions, and conclusions, from every document.",
+    BOTH_SIDES,
     "Leave out references, acknowledgements, navigation, and boilerplate. When in doubt, pick the block: a block left out here is never read again. Pick from every document that bears on the command: a passage in the last document counts as much as one in the first.",
     `blockIds: the aliases, most relevant first, up to ${ctx.maxBlocks}. Copy each alias exactly as tagged. Consecutive blocks of one document go as one range, first-last (B10-B15). An empty list means nothing bears on the command.`,
     "Do not think longer than the reading takes: this is a reading, not a problem to solve.",
@@ -121,8 +137,24 @@ export function stitchPrompt(ctx: StitchCtx): string {
           "A first read picked the blocks above for this command out of every document; each document's header says how many of its blocks are shown. Answer from the blocks shown.",
         ]
       : []),
+    ...(ctx.page
+      ? [
+          "",
+          "The reader has a page open that was written from these documents, and the message below is about this page.",
+          `The page's title: ${ctx.page.title}`,
+          "The command that made the page:",
+          ctx.page.command || "(not kept)",
+          "The page as it stands:",
+          "<<<",
+          ctx.page.text,
+          ">>>",
+          "- A message that asks for a change to the page (its structure, what it covers, its wording, more evidence, a part it lacks, a part that is wrong) asks for the page: asked.page is true. Write the whole page again as document, with the change made, in the structure the command that made the page asks for unless the message asks for another, and keep what the message does not ask to change. reply says in one to three sentences what changed.",
+          "- The new page rests on the documents above alone: every quote part and every source is a block tagged above, never the page's own text.",
+          "- A message that only asks a question about the page or the documents is answered in reply, and asked.page is false.",
+        ]
+      : []),
     "",
-    "The reader's command:",
+    ctx.page ? "The reader's message:" : "The reader's command:",
     ctx.command,
     "",
     "Read every document shown before answering: a passage in the last document counts as much as one in the first. Only the documents above are in reach: never name, cite, or link a document that is not above.",
@@ -141,12 +173,22 @@ export function stitchPrompt(ctx: StitchCtx): string {
     "   - A document not read, or read only in part, gets one sentence saying so.",
     `   As long as the command needs and no longer, 1,200 words at most. ${STYLE_RULE}`,
     `2. links: only when asked.links is true; otherwise an empty list. Connections between passages of different documents: passages that answer the same question, make the same claim, contradict each other, or use the same term. One link is one block in one document and one block in another document: fromBlockId and toBlockId, the aliases as tagged, in different documents. fromQuote and toQuote: the passage copied verbatim from the block text, 8 to 300 characters, never paraphrased; leave a quote out to link the whole block. reason: one plain sentence saying how the two passages relate, in ${name}. For a contradiction, say what each side claims. Up to 24 links.`,
-    `3. document: only when asked.page is true; otherwise null. A new page built from the documents: a page of every passage on a topic, the answers to a question gathered, the contradictions laid out, a synthesis. title: short, in ${name}. parts, in reading order:`,
-    '   - {"kind": "heading", "text": "…"}: a section heading. Use a document\'s title as a heading when the page groups passages by document.',
-    '   - {"kind": "quote", "blockId": "<alias>"}: one whole block of a document, copied as it is. Add "quote": "…" with a verbatim part of the block to keep that part alone. Use quote parts for everything the command asks to gather, collect, or list from the documents; a quote part never rewrites.',
+    `3. document: only when asked.page is true; otherwise null. A new page built from the documents: a page of every passage on a topic, the answers to a question gathered, one thing checked against another, the contradictions laid out, a synthesis. title: short, in ${name}.`,
+    "   The page's structure is the command's structure. Before writing, read the command for the structure it asks for, in its own words or by what it implies: a question, then its answer; a promise, then whether it was delivered; a claim, then the evidence for it and against it; a timeline; one section per company, per year, or per topic. Then build the page in that structure, exactly:",
+    "   - One section per item the command asks about (each promise, each question, each claim), under a level-2 heading that names the item.",
+    "   - In every section, the same stages in the same order, each stage under a level-3 heading that names it in the command's own words (for a promise checked against actions: the promise, then delivered or not).",
+    "   - A stage that states something (the promise, the claim, the question) says it in a text part: who said it, when, and in which document; then the quote part that carries it.",
+    "   - A stage that is a judgement (delivered or not, true or not, changed or not) opens with the verdict in one plain sentence in a text part, then one to three sentences of reasons, then its evidence: one text part per piece of evidence saying which document it is from, when, and what it shows, followed by its quote part.",
+    "   - Evidence comes from across the documents: for each item, every document shown that bears on it, in time order, not only the document that raised the item. When no document shown holds evidence for a stage, the stage says so in one sentence. Never leave a stage out.",
+    "   - A quote part never stands alone: the text part before it says who said it, when, in which document, and what it shows.",
+    "   - Cover every item the documents hold that the command asks about. The page is as long as that takes: never a few quotes under topic headings where the command asks for more.",
+    "   - A command that asks only to gather or list passages, with no structure asked or implied, gets its passages grouped by topic or by document, a text part opening each group.",
+    "   parts, in reading order:",
+    '   - {"kind": "heading", "level": 2, "text": "…"}: a heading. level 2 opens a section; level 3 opens a stage inside a section.',
+    '   - {"kind": "quote", "blockId": "<alias>"}: one whole block of a document, copied as it is. Add "quote": "…" with a verbatim part of the block to keep that part alone. A quote part never rewrites.',
     `   - {"kind": "text", "markdown": "…", "sources": [{"blockId": "<alias>", "quote": "…"}]}: your own writing, in ${name}, in markdown (paragraphs, lists, bold). sources: the blocks the writing rests on, each with a verbatim quote of 8 to 300 characters. Every text part needs at least one source. Write nothing the documents do not support.`,
-    "   Up to 200 parts. A command that asks for a page that gathers and summarises gets both: the quote parts, then a text part with the summary.",
+    "   Up to 200 parts.",
     "Rules: every blockId is an alias tagged above, copied exactly; never invent one. In reply, cite a block as [block <alias>]. Every quote is real text of the named block, copied exactly. When the command cannot be done with these documents, say so in reply and return empty links and a null document.",
-    'Return ONLY JSON, asked first: {"asked": {"links": false, "page": false}, "reply": "…", "links": [{"fromBlockId": "A3", "fromQuote": "…", "toBlockId": "B12", "toQuote": "…", "reason": "…"}], "document": {"title": "…", "parts": [{"kind": "heading", "text": "…"}, {"kind": "quote", "blockId": "A4"}, {"kind": "quote", "blockId": "B7", "quote": "…"}, {"kind": "text", "markdown": "…", "sources": [{"blockId": "A4", "quote": "…"}]}]}}',
+    'Return ONLY JSON, asked first: {"asked": {"links": false, "page": false}, "reply": "…", "links": [{"fromBlockId": "A3", "fromQuote": "…", "toBlockId": "B12", "toQuote": "…", "reason": "…"}], "document": {"title": "…", "parts": [{"kind": "heading", "level": 2, "text": "…"}, {"kind": "heading", "level": 3, "text": "…"}, {"kind": "text", "markdown": "…", "sources": [{"blockId": "A4", "quote": "…"}]}, {"kind": "quote", "blockId": "A4"}, {"kind": "quote", "blockId": "B7", "quote": "…"}]}}',
   ].join("\n");
 }
