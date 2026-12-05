@@ -339,7 +339,7 @@ export default async function NotebookPage(props: {
         where: { toDocumentId: documentId },
         orderBy: { createdAt: "desc" },
         include: {
-          fromDocument: { select: { title: true } },
+          fromDocument: { select: { title: true, generatedCommand: true } },
           replies: { orderBy: { createdAt: "asc" } },
         },
       }),
@@ -723,6 +723,10 @@ export default async function NotebookPage(props: {
         href: string;
         title: string;
         reason: string | null; // what the link is about, shown in the mark's tip
+        // This end is the passage a quote of a generated document copied:
+        // arriving through the link opens the annotation or the note the
+        // passage belongs to (lib/link-origin.ts).
+        origin?: true;
       }[]
     > = {};
     const linksOut: LinkOut[] = [];
@@ -888,6 +892,7 @@ export default async function NotebookPage(props: {
         href: `/n/${notebookId}?doc=${link.fromDocumentId}&link=${link.id}`,
         title: link.fromDocument.title,
         reason: link.reason,
+        ...(link.fromDocument.generatedCommand !== null ? { origin: true as const } : {}),
       });
       linksByBlock[resolved.blockId] = list;
     }

@@ -15,8 +15,7 @@ export const en = {
   // The Stitch box (stitch-box.tsx)
   stitch: "Stitch",
   stitchTitle: "Stitch: the assistant works across the project's documents — answers and extracts, and when asked draws links or writes a new page",
-  stitchPlaceholder: "What should the assistant do across these documents?",
-  stitchHint: "Ask across the picked documents, or all of them.",
+  stitchPlaceholder: "Ask across the documents",
   stitchSend: "Send",
   stitchRunning: "Reading the documents…",
   stitchStop: "Stop",
