@@ -391,6 +391,18 @@ export type GraphNode = {
 /** One link of a pair, listed when the pair's curve is hovered or pinned
     (SPEC.md §13): its description — the reader's, or the AI's reason for a
     recommended link — both quotes, and the end the reader lands on. */
+/** An annotation or a note at a link's end, as the links panel shows it
+    (SPEC.md §13): one the link was made with (`linked`), or one anchored on
+    the end's quote. */
+export type LinkNote = {
+  id: string; // note id
+  kind: AnnotationItem["kind"] | "note";
+  color: string | null; // a highlight's hue
+  text: string; // its first words
+  /** The link was made with it: it is the end, or it rides the end's quote. */
+  linked: boolean;
+};
+
 export type GraphEdgeLink = {
   id: string;
   fromDocumentId: string;
@@ -404,6 +416,11 @@ export type GraphEdgeLink = {
   // document-level.
   fromBlockText: string | null;
   toBlockText: string | null;
+  /** The from end is the document as a whole (a link drawn in the graph). */
+  fromWhole: boolean;
+  /** The annotations and notes at each end. */
+  fromNotes: LinkNote[];
+  toNotes: LinkNote[];
   reason: string | null;
   recommended: boolean;
 };
@@ -432,6 +449,9 @@ export type RecommendedLinkView = {
   toQuotedText: string | null; // the to end; null = document-level
   fromBlockText: string | null; // the block around each end's quote, as on GraphEdgeLink
   toBlockText: string | null;
+  fromWhole: boolean;
+  fromNotes: LinkNote[];
+  toNotes: LinkNote[];
   reason: string | null;
   createdById: string | null;
   replies: ReplyView[];

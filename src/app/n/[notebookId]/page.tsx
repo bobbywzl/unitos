@@ -20,6 +20,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { historyPage } from "@/lib/history/list";
 import { documentsGraph, listGenerated } from "@/lib/graph/view";
+import { LINK_NOTE_PARAM, type LinkEndNote } from "@/lib/links/end-note";
 import {
   corpusDistillationList,
   distillationList,
@@ -727,10 +728,50 @@ export default async function NotebookPage(props: {
         // arriving through the link opens the annotation or the note the
         // passage belongs to (lib/link-origin.ts).
         origin?: true;
+        // The annotation or the note at this end (SPEC.md §13): arriving
+        // through the link opens it.
+        note?: LinkEndNote;
       }[]
     > = {};
     const linksOut: LinkOut[] = [];
     const linksIn: LinkIn[] = [];
+    // The annotation or the note at a link's end (SPEC.md §13): arriving
+    // through the link opens it. Only this project's are read.
+    const linkNoteIds = [
+      ...new Set([...outgoing, ...incoming].flatMap((l) => [l.fromNoteId ?? "", l.toNoteId ?? ""]).filter(Boolean)),
+    ];
+    const linkNotes = new Map(
+      (linkNoteIds.length > 0
+        ? await db.note.findMany({
+            where: { id: { in: linkNoteIds }, section: { notebookId }, status: { not: "REJECTED" } },
+            select: {
+              id: true,
+              section: { select: { hidden: true } },
+              sources: { orderBy: { id: "asc" }, select: { id: true, documentId: true, orphaned: true } },
+            },
+          })
+        : []
+      ).map((n) => [n.id, n] as const),
+    );
+    /** The note at an end in `inDocumentId`, as the reader opens it. */
+    const linkNote = (noteId: string | null, inDocumentId: string): LinkEndNote | undefined => {
+      const note = noteId ? linkNotes.get(noteId) : undefined;
+      if (!note) return undefined;
+      return {
+        noteId: note.id,
+        annotation: note.section.hidden,
+        sourceId: note.sources.find((x) => x.documentId === inDocumentId && !x.orphaned)?.id ?? null,
+      };
+    };
+    /** The address of a link's other end: the document at the link's mark
+        there, or, when the end is an annotation or a note with no mark, the
+        document with it open. */
+    const linkHref = (toDocumentId: string, linkId: string, marked: boolean, note: LinkEndNote | undefined) =>
+      marked
+        ? `/n/${notebookId}?doc=${toDocumentId}&link=${linkId}`
+        : note
+          ? `/n/${notebookId}?doc=${toDocumentId}&${LINK_NOTE_PARAM}=${note.annotation ? "a" : "n"}${note.noteId}`
+          : `/n/${notebookId}?doc=${toDocumentId}`;
     for (const link of outgoing) {
       // Same ladder as resolveDocumentSources: stored offsets, re-find in the
       // stored block, re-find across all blocks (re-parse gives new block ids).
@@ -801,11 +842,10 @@ export default async function NotebookPage(props: {
         linkId: link.id,
         start: resolved.start,
         end: resolved.end,
-        href: link.toQuotedText
-          ? `/n/${notebookId}?doc=${link.toDocumentId}&link=${link.id}`
-          : `/n/${notebookId}?doc=${link.toDocumentId}`,
+        href: linkHref(link.toDocumentId, link.id, link.toQuotedText !== null, linkNote(link.toNoteId, link.toDocumentId)),
         title: link.toDocument.title,
         reason: link.reason,
+        note: linkNote(link.fromNoteId, document.id),
       });
       linksByBlock[resolved.blockId] = list;
     }
@@ -893,6 +933,7 @@ export default async function NotebookPage(props: {
         title: link.fromDocument.title,
         reason: link.reason,
         ...(link.fromDocument.generatedCommand !== null ? { origin: true as const } : {}),
+        note: linkNote(link.toNoteId, document.id),
       });
       linksByBlock[resolved.blockId] = list;
     }
@@ -1171,7 +1212,7 @@ export default async function NotebookPage(props: {
       // while only recommended ones connect a pair — and the recommended
       // links, both ends with their passages, the AI's reason, and the
       // replies. Accept and Dismiss live in the graph.
-      documentsGraph(attached.map((d) => ({ id: d.id, title: d.title, hasVideo: d.hasVideo }))),
+      documentsGraph(notebookId, attached.map((d) => ({ id: d.id, title: d.title, hasVideo: d.hasVideo }))),
       // The History panel (SPEC.md §12): its newest page; Show older reads
       // the rest (lib/history/list.ts).
       historyPage(notebookId, attachedIdList),

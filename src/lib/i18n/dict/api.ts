@@ -117,6 +117,7 @@ export const en = {
   // Links
   linkSelfTarget: "A document-level link cannot point at itself",
   linkNoText: "This document has no words to link from.",
+  linkNoteNoDocument: "This note is in no document.",
 
   // Annotations
   commentEmpty: "Comment is empty",

@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { documentBlocks, resolveAnchor, type ResolvedAnchor } from "@/lib/anchors/resolve";
-import { bumpDocument, documentAccess } from "@/lib/collab";
+import { bumpDocument, documentAccess, noteAccess } from "@/lib/collab";
 import { db } from "@/lib/db";
 import { serverT } from "@/lib/i18n/server";
+import { noteEnd } from "@/lib/links/note-end";
 import { parseBody } from "@/lib/validate";
 
 const anchorSchema = z.object({
@@ -17,7 +18,13 @@ const anchorSchema = z.object({
 
 const createSchema = z.object({
   fromDocumentId: z.string().min(1),
-  toDocumentId: z.string().min(1),
+  // Absent with toNoteId: the document the annotation or the note stands in.
+  toDocumentId: z.string().min(1).optional(),
+  // The annotation or the note at an end (SPEC.md §13). fromNoteId: the from
+  // end is the quote plus it. toNoteId: the to end is it, with the words it
+  // quotes when it quotes any — the server reads them from the note.
+  fromNoteId: z.string().min(1).optional(),
+  toNoteId: z.string().min(1).optional(),
   // The from end. Absent = a link drawn in the graph, document to document:
   // it anchors on the from document's first block with words (its title, as
   // a rule), whole, so the link paints there in the reader.
@@ -33,7 +40,38 @@ export async function POST(req: Request) {
   const { data, error } = await parseBody(req, createSchema);
   if (error) return error;
 
-  if (data.fromDocumentId === data.toDocumentId && !data.toAnchor) {
+  // A note end: the reader must be able to read the note, and the note
+  // gives the end its document and its quote.
+  let toDocumentId = data.toDocumentId;
+  let noteAnchor: z.infer<typeof anchorSchema> | null = null;
+  if (data.toNoteId) {
+    const gate = await noteAccess(data.toNoteId, "viewer");
+    if (gate instanceof NextResponse) return gate;
+    const end = await noteEnd(data.toNoteId, data.toDocumentId);
+    if (!end) return NextResponse.json({ error: t("api.linkNoteNoDocument") }, { status: 400 });
+    toDocumentId = end.documentId;
+    noteAnchor = end.anchor;
+  }
+  if (!toDocumentId) return NextResponse.json({ error: t("api.documentNotFound") }, { status: 404 });
+  if (data.fromNoteId) {
+    const gate = await noteAccess(data.fromNoteId, "viewer");
+    if (gate instanceof NextResponse) return gate;
+  }
+  // An annotation or a note joins a link only inside its own project: the
+  // from document is one of that project's documents.
+  for (const noteId of [data.fromNoteId, data.toNoteId]) {
+    if (!noteId) continue;
+    const home = await db.note.findUnique({ where: { id: noteId }, select: { section: { select: { notebookId: true } } } });
+    const attached = home
+      ? await db.notebookDocument.findUnique({
+          where: { notebookId_documentId: { notebookId: home.section.notebookId, documentId: data.fromDocumentId } },
+          select: { documentId: true },
+        })
+      : null;
+    if (!attached) return NextResponse.json({ error: t("api.documentNotAttachedToCorpus") }, { status: 404 });
+  }
+
+  if (data.fromDocumentId === toDocumentId && !data.toAnchor && !data.toNoteId) {
     return NextResponse.json({ error: t("api.linkSelfTarget") }, { status: 400 });
   }
 
@@ -53,6 +91,11 @@ export async function POST(req: Request) {
   // the text at the stored offsets, or the anchor is rejected.
   const fromBlocks = await documentBlocks(data.fromDocumentId);
   let fromAnchor = data.anchor;
+  // A link started on an annotation or a note: its quote is the from end.
+  if (!fromAnchor && data.fromNoteId) {
+    fromAnchor = (await noteEnd(data.fromNoteId, data.fromDocumentId))?.anchor ?? undefined;
+  }
+  const fromWhole = !fromAnchor;
   if (!fromAnchor) {
     const first = fromBlocks.find((b) => b.text.trim() !== "");
     if (!first) return NextResponse.json({ error: t("api.linkNoText") }, { status: 400 });
@@ -75,13 +118,16 @@ export async function POST(req: Request) {
     if (data.toAnchor.endOffset <= data.toAnchor.startOffset) {
       return NextResponse.json({ error: t("api.anchorOffsetsInvalid") }, { status: 400 });
     }
-    toAnchor = resolveAnchor(await documentBlocks(data.toDocumentId), data.toAnchor);
+    toAnchor = resolveAnchor(await documentBlocks(toDocumentId), data.toAnchor);
     if (!toAnchor) {
       return NextResponse.json({ error: t("api.anchorNotResolvedInDocument") }, { status: 400 });
     }
+  } else if (noteAnchor) {
+    // The note's quote that no longer resolves leaves the end the note alone.
+    toAnchor = resolveAnchor(await documentBlocks(toDocumentId), noteAnchor);
   }
 
-  const toDocument = await db.document.findUnique({ where: { id: data.toDocumentId } });
+  const toDocument = await db.document.findUnique({ where: { id: toDocumentId } });
   if (!toDocument) return NextResponse.json({ error: t("api.documentNotFound") }, { status: 404 });
 
   const link = await db.$transaction(async (tx) => {
@@ -96,7 +142,10 @@ export async function POST(req: Request) {
         quotedText: anchor.quotedText,
         prefix: anchor.prefix,
         suffix: anchor.suffix,
-        toDocumentId: data.toDocumentId,
+        toDocumentId,
+        fromWhole,
+        ...(data.fromNoteId ? { fromNoteId: data.fromNoteId } : {}),
+        ...(data.toNoteId ? { toNoteId: data.toNoteId } : {}),
         ...(toAnchor
           ? {
               toBlockId: toAnchor.blockId,
@@ -116,7 +165,7 @@ export async function POST(req: Request) {
         kind: "LINK_ADD",
         meta: {
           linkId: created.id,
-          toDocumentId: data.toDocumentId,
+          toDocumentId,
           toTitle: toDocument.title,
           quotedText: anchor.quotedText,
         },
