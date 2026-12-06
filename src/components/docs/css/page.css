@@ -999,6 +999,40 @@
    rule comes from the canvas), with no gaps, borders, or chrome. Each spacer
    loses the 10 px gap between two pages, so every page's text lands where it
    did on screen. */
+/* Download > PDF with notes (page/download.ts): the document's annotations
+   and notes, on the page for the print only, after the document's last page. */
+.docs-print-notes {
+  display: none;
+}
+@media print {
+  .docs-print-notes {
+    display: block;
+    break-before: page;
+    padding: 72pt;
+    color: #000;
+    font: 11pt/1.5 Arial, sans-serif;
+  }
+  .docs-print-notes h2 {
+    margin: 0 0 12pt;
+    font-size: 16pt;
+  }
+  .docs-print-notes h3 {
+    margin: 14pt 0 8pt;
+    font-size: 12pt;
+  }
+  .docs-print-notes p {
+    margin: 0 0 4pt;
+  }
+  .docs-print-notes blockquote {
+    margin: 0 0 4pt;
+    padding-left: 10pt;
+    border-left: 2pt solid #999;
+    color: #444;
+  }
+  .docs-print-notes hr {
+    display: none;
+  }
+}
 @media print {
   .docs-header,
   .docs-side,
