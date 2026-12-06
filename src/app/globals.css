@@ -1073,6 +1073,44 @@ ellipse.anchor-flash {
 .reader-table tbody tr:nth-child(even) td {
   background: color-mix(in srgb, var(--ink) 2.5%, transparent);
 }
+/* A table's header row stays in view while the table scrolls under it, and
+   leaves with the table's last row (lib/table-head.ts marks the table and
+   its header rows): a table of the article, and a table of an answer or a
+   note. The cells stand on the ground under the table (--head-ground), so
+   no row shows through; a collapsed border scrolls away with the table, so
+   the cells draw their own lines. The page editor names its own rows
+   (components/docs/css/insert.css). */
+.reader-table[data-head-fits] {
+  overflow: visible;
+}
+table[data-head] > * > tr[data-head-row] > * {
+  z-index: 1;
+  background-color: var(--head-ground, var(--paper));
+  box-shadow: 0 1px 0 var(--sand-300);
+}
+.reader-table table[data-head] > * > tr[data-head-row] > * {
+  box-shadow:
+    inset 0 1px 0 var(--sand-300),
+    0 1px 0 var(--sand-300);
+}
+.reader-table table[data-head] > * > tr[data-head-row] > th {
+  background-image: linear-gradient(color-mix(in srgb, var(--ink) 5%, transparent) 0 0);
+}
+table[data-head="sticky"] > * > tr[data-head-row] > * {
+  position: sticky;
+  top: calc(var(--head-top, 0px) + var(--head-row-top, 0px));
+}
+table[data-head="shift"] > * > tr[data-head-row] > * {
+  position: relative;
+  transform: translateY(var(--head-shift, 0px));
+}
+@media print {
+  table[data-head] > * > tr[data-head-row] > * {
+    position: static;
+    transform: none;
+    box-shadow: none;
+  }
+}
 /* A figure's html is one <figure> (SPEC.md §6): media, captions, and for a
    figure row one nested <figure> per captioned column. The children lay out
    as a wrapping row centered in the column: a lone image is one row, two
