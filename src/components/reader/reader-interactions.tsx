@@ -166,6 +166,7 @@ import {
   type AnnotationReference,
 } from "@/lib/annotation-reference";
 import { ANNOTATION_KIND_KEY, annotationKindColor, LINK_KIND_VAR } from "@/lib/annotations/kind";
+import { linkOrigin, type LinkOrigin } from "@/lib/link-origin";
 import { NEW_GLOW_CLASS, NewPill, useNewFeature } from "@/components/new-feature";
 
 import type { PageSetup, RichNode } from "@/lib/docs/schema";
@@ -1471,6 +1472,7 @@ export function ReaderInteractions({
       href: string;
       title: string;
       reason: string | null; // what the link is about, typed after Link here
+      origin?: true; // the passage a quote of a generated document copied (lib/link-origin.ts)
     }[]
   >;
   editedByBlock: Record<string, { start: number; end: number }[]>;
@@ -4772,6 +4774,36 @@ export function ReaderInteractions({
     const container = containerRef.current;
     if (!container) return;
     let attempts = 0;
+    // A quote of a generated document lands on the passage it copied. When
+    // the passage is an annotation's or a note's, that is the quote's origin
+    // (lib/link-origin.ts): the annotation opens once its mark is painted,
+    // as ?annotation= opens one; the note opens in the tray.
+    let originTimer: ReturnType<typeof setTimeout> | null = null;
+    const openOrigin = () => {
+      let origin: LinkOrigin | null = null;
+      for (const [blockId, list] of Object.entries(linksRef.current)) {
+        const end = list.find((l) => l.linkId === linkParam && l.origin);
+        if (end) origin = linkOrigin(end, anchorHighlightsRef.current[blockId] ?? []);
+        if (origin) break;
+      }
+      if (!origin) return;
+      if (origin.kind === "note") {
+        window.dispatchEvent(new CustomEvent("dissect:show-note", { detail: { noteId: origin.noteId } }));
+        return;
+      }
+      const sourceId = origin.sourceId;
+      let tries = 0;
+      const tryOpen = () => {
+        const mark = markOfSource(container, sourceId);
+        if (mark && mark.getClientRects().length > 0) {
+          window.dispatchEvent(new CustomEvent("dissect:open-annotation", { detail: { sourceId } }));
+        } else if (tries++ < PAGE_WAIT_MS / 200) {
+          originTimer = setTimeout(tryOpen, 200);
+        }
+      };
+      // After the scroll to the passage: a card opens beside a mark that holds still.
+      originTimer = setTimeout(tryOpen, 500);
+    };
     const tryScroll = () => {
       const blocks = Object.entries(linksRef.current).flatMap(([blockId, list]) =>
         list.some((l) => l.linkId === linkParam) ? [blockId] : [],
@@ -4781,11 +4813,15 @@ export function ReaderInteractions({
       if (el) {
         el.scrollIntoView({ behavior: "smooth", block: "center" });
         flashElement(el);
+        openOrigin();
       } else if (attempts++ < PAGE_WAIT_MS / 200) {
         setTimeout(tryScroll, 200);
       }
     };
     tryScroll();
+    return () => {
+      if (originTimer) clearTimeout(originTimer);
+    };
   }, [linkParam]);
 
   // Search result navigation: ?block=<blockId> scrolls to the block and flashes it.
