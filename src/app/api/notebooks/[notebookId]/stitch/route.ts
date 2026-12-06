@@ -23,6 +23,10 @@ export const maxDuration = 300;
 const requestSchema = z.object({
   command: z.string().trim().min(1).max(4_000),
   documentIds: z.array(z.string().min(1)).max(200).optional(),
+  // The generated document the reader has open (the Stitch box on a page
+  // Stitch wrote): the message is about this page. The page is read as the
+  // page under discussion, never as one of the documents.
+  pageId: z.string().min(1).optional(),
   history: z
     .array(
       z.object({
@@ -38,6 +42,18 @@ const requestSchema = z.object({
 
 class StitchFailure extends Error {}
 
+const PAGE_TEXT_MAX = 40_000;
+
+/** A generated document as the model reads it: its blocks in order, a
+    heading under its markdown level, cut at PAGE_TEXT_MAX characters. */
+function pageText(blocks: { type: string; text: string; html: string | null }[]): string {
+  const lines = blocks
+    .filter((b) => b.text.trim())
+    .map((b) => (b.type === "HEADING" ? `${/^<h3/i.test(b.html ?? "") ? "###" : "##"} ${b.text.trim()}` : b.text.trim()));
+  const text = lines.join("\n\n");
+  return text.length > PAGE_TEXT_MAX ? `${text.slice(0, PAGE_TEXT_MAX)}\n[the page goes on]` : text;
+}
+
 export async function POST(req: Request, ctx: { params: Promise<{ notebookId: string }> }) {
   const t = await serverT();
   const { notebookId } = await ctx.params;
@@ -50,7 +66,43 @@ export async function POST(req: Request, ctx: { params: Promise<{ notebookId: st
   if (access instanceof NextResponse) return access;
   // The documents to read: the selected ones, distinct and attached to this
   // project; or every attached document. Fewer than two cannot be stitched.
-  const selected = data.documentIds ? [...new Set(data.documentIds)] : null;
+  let selected = data.documentIds ? [...new Set(data.documentIds)] : null;
+  let page: { title: string; command: string; text: string } | undefined;
+  if (data.pageId) {
+    const row = await db.notebookDocument.findUnique({
+      where: { notebookId_documentId: { notebookId, documentId: data.pageId } },
+      select: {
+        document: {
+          select: {
+            title: true,
+            generatedCommand: true,
+            blocks: { orderBy: { order: "asc" }, select: { type: true, text: true, html: true } },
+          },
+        },
+      },
+    });
+    if (!row || row.document.generatedCommand === null) {
+      return NextResponse.json({ error: t("api.documentNotAttachedToCorpus") }, { status: 404 });
+    }
+    page = {
+      title: row.document.title,
+      command: row.document.generatedCommand,
+      text: pageText(row.document.blocks),
+    };
+    // The documents the page is written from: every document of the project
+    // that is not itself a generated document (the page, an earlier writing
+    // of it, another page), or the picked ones among them. A page written
+    // again never quotes a page.
+    const others = await db.notebookDocument.findMany({
+      where: {
+        notebookId,
+        document: { generatedCommand: null },
+        ...(selected ? { documentId: { in: selected } } : {}),
+      },
+      select: { documentId: true },
+    });
+    selected = others.map((o) => o.documentId);
+  }
   const attached = await db.notebookDocument.count({
     where: { notebookId, ...(selected ? { documentId: { in: selected } } : {}) },
   });
@@ -77,6 +129,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ notebookId: st
           lang,
           command: data.command,
           history: data.history,
+          page,
           signal: AbortSignal.any([req.signal, deadline]),
           onFailure: (reason) => new StitchFailure(reason),
         });

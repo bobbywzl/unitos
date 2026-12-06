@@ -34,6 +34,14 @@ import { useChatDraft, useKeptChat, writeChatDraft, type KeptTurn } from "@/lib/
 // with the stored reason). The conversation is kept for the account per
 // project (lib/kept-chat.ts), so closing the graph, leaving the page, or a
 // reload keeps it; Clear conversation removes it.
+//
+// On a page Stitch wrote (`page`), the same conversation stands at the top
+// right of the page: it opens with the page the first time the page is
+// read, asks how it did, and takes what the reader wants changed. A message
+// there is about the open page; a change it asks for is the page written
+// again as a new document, which opens in the page's place, and the page
+// that was open stays as it is. It reads every other document of the
+// project, and answers, links, and writes as it does in the graph.
 
 type Turn = KeptTurn & { data?: { result?: StitchResult } };
 
@@ -85,6 +93,7 @@ export function StitchBox({
   onUnpick,
   onClearPick,
   onOpenDocument,
+  page,
 }: {
   notebookId: string;
   nodes: GraphNode[];
@@ -95,6 +104,8 @@ export function StitchBox({
   onUnpick: (documentId: string) => void;
   onClearPick: () => void;
   onOpenDocument: () => void;
+  // The generated document the box stands on; unset in the graph.
+  page?: { id: string };
 }) {
   const t = useT();
   const router = useRouter();
@@ -112,18 +123,41 @@ export function StitchBox({
   }
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  // A page Stitch wrote opens with its box open, once per page for the tab:
+  // closed, it stays closed while the reader reads.
+  const pageId = page?.id;
+  useEffect(() => {
+    if (!pageId) return;
+    const key = `unitos-stitch-page-${pageId}`;
+    // After the page's first paint: the box opens over a page that is drawn.
+    const frame = requestAnimationFrame(() => {
+      try {
+        if (sessionStorage.getItem(key)) return;
+        sessionStorage.setItem(key, "1");
+      } catch {
+        // Blocked store: the box opens with the page every time.
+      }
+      setOpen(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pageId]);
+  // On a page, the box opens small: the question and the box to answer in.
+  // The conversation so far shows once the reader sends a message or presses
+  // its count.
+  const [threadShown, setThreadShown] = useState(!page);
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   // The newest turn stays in view.
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight });
-  }, [turns.length, running, open]);
+  }, [turns.length, running, open, threadShown]);
 
   // Pressed open, the chat box takes the keys: the command is typed at once.
+  // On a page the reader came to read, the keys stay with the page.
   useEffect(() => {
-    if (open) inputRef.current?.focus();
-  }, [open]);
+    if (open && !pageId) inputRef.current?.focus();
+  }, [open, pageId]);
 
   const stop = kept.stop;
 
@@ -131,6 +165,7 @@ export function StitchBox({
     const text = command.trim();
     if (!text || running) return;
     setError(null);
+    setThreadShown(true);
     setCommand("");
     onPickingChange(false);
     // A turn with no text (an answer that was only links or a page) has
@@ -148,12 +183,15 @@ export function StitchBox({
           command: text,
           history,
           ...(selectedIds.size > 0 ? { documentIds: [...selectedIds] } : {}),
+          ...(pageId ? { pageId } : {}),
         },
         controller.signal,
       );
       setTurns((prev) => [...prev, { role: "assistant", content: result.reply, data: { result } }]);
       // The graph's new curves and the generated list arrive with a refresh.
       if (result.linkCount > 0 || result.document) router.refresh();
+      // The page written again opens in the place of the page it answers.
+      if (pageId && result.document) graphNavigate(router, `/n/${notebookId}?doc=${result.document.id}`);
     } catch (err) {
       // Stopped: the command stays in the thread and nothing more is stored.
       if (!controller.signal.aborted) {
@@ -213,11 +251,15 @@ export function StitchBox({
         data-track="stitch-expand"
         aria-label={t("stitch.stitchExpand")}
         data-tip={t("stitch.stitchTitle")}
-        className="absolute bottom-4 left-4 z-20 flex items-center gap-2.5 rounded-[22px] bg-card px-6 py-4 text-[17px] font-semibold text-sand-800 shadow-float hover:bg-clay-100 hover:text-clay-800 print:hidden"
+        className={
+          page
+            ? "absolute top-[64px] right-4 z-20 flex items-center gap-2 rounded-full bg-card px-4 py-2.5 text-[14px] font-semibold text-sand-800 shadow-float hover:bg-clay-100 hover:text-clay-800 max-md:hidden print:hidden"
+            : "absolute bottom-4 left-4 z-20 flex items-center gap-2.5 rounded-[22px] bg-card px-6 py-4 text-[17px] font-semibold text-sand-800 shadow-float hover:bg-clay-100 hover:text-clay-800 print:hidden"
+        }
       >
-        <SparkleIcon size={19} className="text-clay" />
+        <SparkleIcon size={page ? 15 : 19} className="text-clay" />
         {t("stitch.stitch")}
-        {turns.length > 0 && (
+        {!page && turns.length > 0 && (
           <span className="rounded-full bg-sand-100 px-2 text-[12px] tabular-nums text-sand-700">{turns.length}</span>
         )}
       </button>
@@ -227,14 +269,31 @@ export function StitchBox({
   return (
     <div
       data-track-surface="sidebar"
-      className="menu-in absolute inset-x-4 bottom-4 z-20 mx-auto flex max-h-[min(calc(100%-32px),560px)] max-w-[760px] flex-col rounded-[26px] bg-card shadow-float md:inset-x-16 print:hidden"
+      className={
+        page
+          ? "menu-in absolute top-[64px] right-4 z-20 flex max-h-[min(calc(100%-80px),560px)] w-[400px] max-w-[calc(100%-32px)] flex-col rounded-[26px] bg-card shadow-float max-md:hidden print:hidden"
+          : "menu-in absolute inset-x-4 bottom-4 z-20 mx-auto flex max-h-[min(calc(100%-32px),560px)] max-w-[760px] flex-col rounded-[26px] bg-card shadow-float md:inset-x-16 print:hidden"
+      }
       role="region"
       aria-label={t("stitch.stitch")}
     >
       <div className="flex items-center gap-2 px-5 pt-3.5">
         <SparkleIcon size={15} className="shrink-0 text-clay" />
-        <span className="mr-auto font-display text-[16px]">{t("stitch.stitch")}</span>
-        {turns.length > 0 && !running && <ClearConversation onClear={kept.clear} track="stitch-clear" />}
+        <span className="font-display text-[16px]">{t("stitch.stitch")}</span>
+        {page && turns.length > 0 && (
+          <button
+            onClick={() => setThreadShown((shown) => !shown)}
+            data-track="stitch-thread"
+            aria-pressed={threadShown}
+            aria-label={t("stitch.stitchThread")}
+            data-tip={t("stitch.stitchThread")}
+            className={`rounded-full px-2 text-[12px] tabular-nums hover:bg-clay-100 hover:text-clay-800 ${threadShown ? "bg-clay-100 text-clay-800" : "bg-sand-100 text-sand-700"}`}
+          >
+            {turns.length}
+          </button>
+        )}
+        <span className="mr-auto" />
+        {turns.length > 0 && !running && threadShown && <ClearConversation onClear={kept.clear} track="stitch-clear" />}
         <button
           onClick={() => {
             setOpen(false);
@@ -249,9 +308,9 @@ export function StitchBox({
         </button>
       </div>
 
-      {turns.length > 0 && (
+      {(turns.length > 0 || page) && (
         <div ref={bodyRef} className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 pt-3">
-          {turns.map((turn, i) =>
+          {(threadShown ? turns : []).map((turn, i) =>
             turn.role === "user" ? (
               <p key={i} className="ml-auto max-w-[85%] rounded-2xl bg-sand-100 px-4 py-2 text-[14px] whitespace-pre-wrap text-sand-800">
                 {turn.content}
@@ -263,11 +322,13 @@ export function StitchBox({
               </div>
             ),
           )}
+          {/* On its page, Stitch asks for the reader's word on the page. */}
+          {page && !running && canEdit && <p className="text-[14px] font-semibold text-sand-800">{t("stitch.stitchPageAsk")}</p>}
           {running && <ThinkingIndicator label={t("stitch.stitchRunning")} onStop={stop} stopLabel={t("stitch.stitchStop")} />}
         </div>
       )}
 
-      {turns.length === 0 && canEdit && (
+      {turns.length === 0 && canEdit && !page && (
         <div className="flex flex-wrap gap-1.5 px-5 pt-3">
           {SUGGESTIONS.map((key) => (
             <button
@@ -285,7 +346,7 @@ export function StitchBox({
       {error && <p className="px-5 pt-2 text-xs text-red-500">{error}</p>}
 
       {/* The scope: which documents the command reads. */}
-      {canEdit && (
+      {canEdit && !page && (
         <div className="flex flex-wrap items-center gap-1.5 px-5 pt-3 text-[12px] text-sand-600">
           <span className="font-semibold text-sand-700">
             {picked.length === 0
@@ -349,7 +410,7 @@ export function StitchBox({
               e.preventDefault();
               void send();
             }}
-            placeholder={t("stitch.stitchPlaceholder")}
+            placeholder={t(page ? "stitch.stitchPagePlaceholder" : "stitch.stitchPlaceholder")}
             rows={1}
             aria-label={t("stitch.stitch")}
             className="field-sizing-content max-h-40 min-h-[46px] flex-1 resize-none rounded-[20px] bg-sand-100 px-4 py-3 text-[15px] outline-none placeholder:text-sand-500"
