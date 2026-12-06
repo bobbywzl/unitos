@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { annotationKind } from "@/lib/annotations/kind";
 import { clipWords, markdownPreview } from "@/lib/markdown-preview";
+import { isStitchLink } from "@/lib/links/stitch-link";
 import type { GeneratedDocumentView, GraphEdge, GraphNode, LinkNote, RecommendedLinkView } from "@/lib/types";
 
 // The graph's data (SPEC.md §13, §22): the nodes, the edges, the recommended
@@ -37,7 +38,7 @@ export async function listGenerated(notebookId: string): Promise<GeneratedDocume
     the recommended links awaiting Accept (SPEC.md §13). */
 export async function documentsGraph(
   notebookId: string,
-  documents: { id: string; title: string; hasVideo: boolean }[],
+  documents: { id: string; title: string; hasVideo: boolean; generated?: boolean }[],
 ): Promise<{ nodes: GraphNode[]; edges: GraphEdge[]; recommended: RecommendedLinkView[] }> {
   const ids = documents.map((d) => d.id);
   const [links, recommendedRows] = await Promise.all([
@@ -95,11 +96,14 @@ export async function documentsGraph(
   const edgeByPair = new Map<string, GraphEdge>();
   // A link with both ends in one document is an edge from the node to
   // itself: a loop on that node (SPEC.md §13).
+  const generatedIds = new Set(documents.filter((d) => d.generated).map((d) => d.id));
   for (const link of links) {
     const [a, b] = [link.fromDocumentId, link.toDocumentId].sort();
-    const edge = edgeByPair.get(`${a}|${b}`) ?? { a, b, accepted: 0, recommended: 0, links: [] };
+    const edge = edgeByPair.get(`${a}|${b}`) ?? { a, b, accepted: 0, recommended: 0, stitch: 0, links: [] };
+    const stitch = isStitchLink(link, generatedIds.has(link.fromDocumentId));
     if (link.recommended) edge.recommended++;
     else edge.accepted++;
+    if (stitch) edge.stitch++;
     edge.links.push({
       id: link.id,
       fromDocumentId: link.fromDocumentId,
@@ -113,6 +117,7 @@ export async function documentsGraph(
       ...ends(link),
       reason: link.reason,
       recommended: link.recommended,
+      stitch,
     });
     edgeByPair.set(`${a}|${b}`, edge);
   }
