@@ -171,16 +171,18 @@ export function TranscriptEmpty({
           </p>
           {tried.length > 0 && (
             <p className="text-xs text-sand-500">
-              {t("video.triedSoFar", { list: tried.map((r) => `${r.rung} (${r.reason})`).join(" · ") })}
+              {t("video.triedSoFar", { list: tried.map((r) => r.rung).join(" · ") })}
             </p>
           )}
         </div>
       ) : (
         <div className="flex flex-col gap-2.5">
-          <p className="text-[13px] leading-relaxed text-sand-600">
-            {t("video.transcriptFailedBody")}
-          </p>
-          {failedMessage && <p className="text-xs text-red-500">{failedMessage}</p>}
+          {/* One line: the reason when a run failed, else that none has run. */}
+          {failedMessage ? (
+            <p className="text-[13px] leading-relaxed text-red-500">{failedMessage}</p>
+          ) : (
+            <p className="text-[13px] leading-relaxed text-sand-600">{t("video.transcriptFailedBody")}</p>
+          )}
           {/* Retry and Paste transcript write to the document: not for a viewer. */}
           {canEdit && (
             <div className="flex flex-wrap items-center gap-2">

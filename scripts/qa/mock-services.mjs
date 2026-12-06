@@ -4,6 +4,7 @@
 //   DEEPL_API_KEY=mock:fx DEEPL_API_URL=http://localhost:3398
 //   GROQ_API_KEY=mock GROQ_API_URL=http://localhost:3398/openai/v1/audio/transcriptions
 //   XAI_API_KEY=mock XAI_API_URL=http://localhost:3398/v1/stt
+//   GEMINI_API_KEY=mock GEMINI_API_URL=http://localhost:3398
 import http from "node:http";
 
 const PORT = Number(process.env.MOCK_SERVICES_PORT ?? 3398);
@@ -44,11 +45,60 @@ function sttAnswer(sentences, diarize) {
   return { text: sentences.map(([, s]) => s).join(" "), language: "en", duration: Number((at + 0.2).toFixed(2)), words };
 }
 
+// Gemini (the YouTube ladder's check): see /mock/mode below.
+const mode = { gemini: process.env.MOCK_GEMINI ?? "ok" };
+
 const server = http.createServer((req, res) => {
   let raw = [];
   req.on("data", (c) => raw.push(c));
   req.on("end", () => {
     const body = Buffer.concat(raw);
+    // The stand-ins' modes, set by a check between its cases:
+    // POST /mock/mode {"gemini": "ok" | "refuse"}.
+    if (req.url === "/mock/mode") {
+      Object.assign(mode, JSON.parse(body.toString("utf8") || "{}"));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(mode));
+      return;
+    }
+    // Gemini (lib/video/gemini.ts, GEMINI_API_URL): countTokens answers an
+    // hour of video (a window of it for a request that names a range), so a
+    // transcription runs in windows; generateContent answers two timed
+    // segments on the window's own clock; "refuse" answers 429.
+    if (req.url?.includes(":countTokens")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ totalTokens: body.includes("startOffset") ? 6000 : 360000 }));
+      return;
+    }
+    if (req.url?.includes(":generateContent")) {
+      res.writeHead(mode.gemini === "refuse" ? 429 : 200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify(
+          mode.gemini === "refuse"
+            ? { error: { message: "Your prepayment credits are depleted" } }
+            : {
+                candidates: [
+                  {
+                    content: {
+                      parts: [
+                        {
+                          text: JSON.stringify({
+                            segments: [
+                              { start: "0:05", end: "0:12", text: "Mock words Gemini heard in this window." },
+                              { start: "0:12", end: "0:20", text: "And the next sentence." },
+                            ],
+                          }),
+                        },
+                      ],
+                    },
+                  },
+                ],
+                usageMetadata: { promptTokenCount: 90000, candidatesTokenCount: 60 },
+              },
+        ),
+      );
+      return;
+    }
     // DeepL: every text comes back tagged with its target language, so the
     // UI test can tell a translation from the original.
     if (req.url?.startsWith("/v2/translate")) {
