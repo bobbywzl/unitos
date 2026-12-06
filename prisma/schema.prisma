@@ -391,6 +391,9 @@ model LinkScanRun {
   notebook   Notebook @relation(fields: [notebookId], references: [id], onDelete: Cascade)
   linkCount  Int      @default(0)
   createdAt  DateTime @default(now())
+  // When the run ended; null while it runs, and on a row from before this
+  // column. A run counts against the month only when linkCount > 0.
+  endedAt    DateTime?
 
   @@index([userId, createdAt])
 }

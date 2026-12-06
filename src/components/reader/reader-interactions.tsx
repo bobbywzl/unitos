@@ -48,6 +48,8 @@ import type {
 } from "@/lib/types";
 import type { DocumentReference } from "@/lib/parse/types";
 import { splitStreamError, splitStreamNote } from "@/lib/derive/config";
+import { readStaged } from "@/lib/derive/stages";
+import { advanceIngestSteps, initialIngestSteps, type IngestStep } from "@/components/reader/ingest-progress";
 import {
   type ChatTurn,
   type ConversationLog,
@@ -1838,7 +1840,7 @@ export function ReaderInteractions({
     };
   }, [positionStoreKey, embedded, keepsAccountCopy, documentId]);
   const [distillShownId, setDistillShownId] = useState<string | null>(null);
-  const [distillRun, setDistillRun] = useState<{ question: string } | null>(null);
+  const [distillRun, setDistillRun] = useState<{ question: string; steps: IngestStep[]; startedAt: number } | null>(null);
   const [distillError, setDistillError] = useState<string | null>(null);
   const [localDistillations, setLocalDistillations] = useState<DistillationView[]>([]);
   const [goneDistillations, setGoneDistillations] = useState<Set<string>>(new Set());
@@ -7363,7 +7365,7 @@ export function ReaderInteractions({
     const runDocumentId = documentId;
     const controller = new AbortController();
     distillAbortRef.current = controller;
-    setDistillRun({ question: q });
+    setDistillRun({ question: q, steps: initialIngestSteps("extract"), startedAt: Date.now() });
     setDistillError(null);
     setDistillShownId(null);
     try {
@@ -7371,22 +7373,19 @@ export function ReaderInteractions({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({ type: "DISTILL", documentId, notebookId, question: q, replaceId }),
+        body: JSON.stringify({ type: "DISTILL", documentId, notebookId, question: q, replaceId, progress: true }),
       });
       if (!res.ok || !res.body) {
         const detail = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(detail?.error ?? noReason(res, t));
       }
-      // The response streams heartbeat spaces while the model works; the
-      // payload is the trailer — the distillation JSON, or the in-band error.
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let raw = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        raw += decoder.decode(value, { stream: true });
-      }
+      // The response streams heartbeat spaces while the model works, with
+      // the run's stages between them (lib/derive/stages.ts); the payload is
+      // the trailer — the distillation JSON, or the in-band error.
+      const raw = await readStaged(res, (stage) => {
+        if (documentIdRef.current !== runDocumentId) return;
+        setDistillRun((run) => (run ? { ...run, steps: advanceIngestSteps(run.steps, stage) } : run));
+      });
       const { text, error } = splitStreamError(raw);
       if (error) throw new Error(error);
       let payload: { distillation?: Distillation } | null = null;

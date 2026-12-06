@@ -10,6 +10,7 @@ import { DuplicateAsk, throwIfDuplicate, type DuplicateChoice } from "@/componen
 import { DuplicateDocumentError, type DuplicateMatch } from "@/lib/documents/duplicate-answer";
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
 import { readNdjson } from "@/lib/ndjson";
+import { guardStall } from "@/lib/derive/stages";
 import { type FinishPlan, warmImages } from "@/lib/finish";
 import { classifyDriveFile, type DrivePickedFile } from "@/lib/drive/types";
 import { isImageFile } from "@/lib/handwritten/image";
@@ -106,6 +107,7 @@ function runs(phase: Phase): boolean {
   return phase === "adding" || phase === "range" || phase === "duplicate";
 }
 type Added = { id: string; title: string };
+export type UploadStatus = { position: number; total: number; startedAt: number };
 type IngestEvent =
   | { stage: string; detail?: string }
   | { id: string; title: string; deduped: boolean; documents?: Added[]; sameFileIn?: SameFileIn }
@@ -266,6 +268,9 @@ export function UploadAssistant({
   onHide: () => void;
   // The box asks to be shown again: the add ended with something to read.
   onShow: () => void;
+  // How far the running add is, for the running pill: the step's place, the
+  // steps, and when the add started; null when no add runs.
+  onStatus: (status: UploadStatus | null) => void;
   // The add has run EARLY_OPEN_MS and its first document reads well: open it
   // now and hide the box; the finishing step runs on. onClose follows with
   // the same id once the box is done.
@@ -284,6 +289,7 @@ export function UploadAssistant({
   });
   const onHide = () => latest.current.onHide();
   const onShow = () => latest.current.onShow();
+  const onStatus = (status: UploadStatus | null) => latest.current.onStatus(status);
   const onOpenEarly = (docId: string) => latest.current.onOpenEarly(docId);
   const onClose = (target: OpenTarget | null, back?: ReturnedAdd) => latest.current.onClose(target, back);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -392,6 +398,19 @@ export function UploadAssistant({
   const sameFilesRef = useRef<SameFileIn[]>([]);
   const [sameFiles, setSameFiles] = useState<SameFileIn[]>([]);
 
+  // The running pill carries the step's place and the time (SPEC.md §15).
+  const stepPosition = steps
+    ? Math.min(steps.filter((s) => s.status === "done").length + 1, steps.length)
+    : 0;
+  const stepTotal = steps?.length ?? 0;
+  useEffect(() => {
+    onStatus(
+      phase === "adding" && stepTotal > 0 && addStartedAt > 0
+        ? { position: stepPosition, total: stepTotal, startedAt: addStartedAt }
+        : null,
+    );
+  }, [phase, stepPosition, stepTotal, addStartedAt]);
+
   // ── The adds: one streamed request per file or Drive pick, progress in the box ──
   async function streamIngest(res: Response): Promise<IngestResult> {
     if (!res.ok) {
@@ -400,7 +419,9 @@ export function UploadAssistant({
       throw new Error(detail?.error ?? statusMessage(t, res.status));
     }
     let result: IngestEvent | null = null;
-    for await (const event of readNdjson<IngestEvent>(res)) {
+    // A stream with no byte for a while is a dropped connection: the add
+    // ends with the line that says so (lib/derive/stages.ts).
+    for await (const event of readNdjson<IngestEvent>(guardStall(res))) {
       if ("stage" in event) {
         if (event.stage === "save" && event.detail) saveDetailRef.current = event.detail;
         setSteps((s) => (s ? advanceIngestSteps(s, event.stage, event.detail) : s));

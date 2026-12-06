@@ -52,6 +52,8 @@ import {
   initialIngestSteps,
   type IngestKind,
   type IngestStep,
+  formatElapsed,
+  useElapsed,
 } from "@/components/reader/ingest-progress";
 import {
   MovingFigureIcon,
@@ -69,6 +71,7 @@ import {
   type OpenTarget,
   type UploadItem,
   type UploadRequest,
+  type UploadStatus,
 } from "@/components/reader/upload-assistant";
 import { throwIfDuplicate, useDuplicateAsk } from "@/components/reader/duplicate-ask";
 import { DuplicateDocumentError, type DuplicateMatch } from "@/lib/documents/duplicate-answer";
@@ -234,6 +237,16 @@ const UPLOAD_FILE_ACCEPT = `application/pdf,.pdf,${IMAGE_ACCEPT},${MARKDOWN_ACCE
 // folders as rows, each opening its own list (document-folders.tsx).
 // Everything that adds one opens from the dashed + as the add-document
 // dialog.
+/** The running add's step and time on the running pill: "2/7 · 0:14". */
+function RunningCount({ status }: { status: UploadStatus }) {
+  const elapsed = useElapsed(status.startedAt, true);
+  return (
+    <span className="shrink-0 tabular-nums text-sand-500">
+      {status.position}/{status.total} · {formatElapsed(elapsed)}
+    </span>
+  );
+}
+
 export function DocumentBar({
   notebookId,
   title,
@@ -849,8 +862,10 @@ export function DocumentBar({
   // §15): the pill says the add is finishing, and the close that ends the
   // add refreshes the open document instead of opening it again.
   const [assistantOpened, setAssistantOpened] = useState<string | null>(null);
+  // How far the running add is: the running pill says it.
+  const [assistantStatus, setAssistantStatus] = useState<UploadStatus | null>(null);
   // What the last failed add handed back to Add a document.
-  const [returned, setReturned] = useState<{ items: UploadItem[]; seq: number; blocked?: boolean } | null>(null);
+  const [returned, setReturned] = useState<{ items: UploadItem[]; seq: number; blocked?: boolean; edit?: boolean } | null>(null);
   // The links of an add stay in the browser until the add lands, so a
   // reload while it runs, while it waits its turn, or after it failed puts
   // them back in Add a document's field (CLAUDE.md rule zero 6). Files
@@ -1686,6 +1701,19 @@ export function DocumentBar({
         folderPath={addFolder ? folderPath(folders, addFolder).map((id) => folders.find((f) => f.id === id)?.title ?? "") : null}
         onRemoveFromLibrary={(id) => void removeFromLibrary(id)}
         returned={returned}
+        onForget={(item) => {
+          // Taken out by the reader: not kept for the next open or a reload.
+          linksRef.current.back = linksRef.current.back.filter(
+            (kept) =>
+              kept !== item &&
+              !(
+                (kept.kind === "url" || kept.kind === "video-url") &&
+                (item.kind === "url" || item.kind === "video-url") &&
+                kept.url === item.url
+              ),
+          );
+          keepLinks();
+        }}
       />
 
       {/* The add running on behind a hidden box (SPEC.md §15). */}
@@ -1700,6 +1728,7 @@ export function DocumentBar({
           <span className="max-w-[14rem] truncate">
             {t(assistantOpened ? "panes.uploadFinishing" : "panes.uploadRunning", { title: assistantSubject })}
           </span>
+          {assistantStatus && <RunningCount status={assistantStatus} />}
         </button>
       )}
       {/* While the dialog is open it shows the progress and the error itself. */}
@@ -1744,6 +1773,7 @@ export function DocumentBar({
           hidden={assistantHidden}
           onHide={() => setAssistantHidden(true)}
           onShow={() => setAssistantHidden(false)}
+          onStatus={setAssistantStatus}
           onOpenEarly={(docId) => {
             setAssistantOpened(docId);
             setAssistantHidden(true);
@@ -1757,7 +1787,7 @@ export function DocumentBar({
             linksRef.current.running = [];
             keepLinks();
             if (back) {
-              setReturned((was) => ({ items: back.items, seq: (was?.seq ?? 0) + 1, blocked: back.blocked }));
+              setReturned((was) => ({ items: back.items, seq: (was?.seq ?? 0) + 1, blocked: back.blocked, edit: back.edit }));
               if (back.edit) {
                 setError(back.error);
                 setDialog(true);
@@ -1771,6 +1801,7 @@ export function DocumentBar({
             else {
               setAssistant(null);
               setAssistantHidden(false);
+              setAssistantStatus(null);
             }
             // A repeat add's Open the one I have opens where that document
             // is; the edited import an add made a new copy of opens plainly
