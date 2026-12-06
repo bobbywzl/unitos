@@ -533,6 +533,12 @@ model Document {
   // each core with the hash of the block text it was written from. Built
   // when the reader presses Collapse, for the blocks with no current core.
   collapse          Json?
+  // Speaker voices (SPEC.md §6, Voice): who speaks each block of a document
+  // that is a conversation — {v, hash, speakers: [{name, gender}], blocks:
+  // {blockId: [speaker index, label length]}}, with the hash of the text it
+  // was found in. Found when Read aloud first reads the document; no
+  // speakers stored = not a conversation. Null = never looked for.
+  speakerVoices     Json?
   references    Json? // the article's reference list, extracted at ingest: [{id, label, text, url}]
   video         VideoAsset? // set = video document; the reader renders the video pane (SPEC.md §11)
   images        ImageAsset[] // images the parse captured (chart animations)
@@ -719,10 +725,36 @@ model DocLink {
   // Link ends orphan visibly, like Source anchors (SPEC.md §5).
   fromOrphaned   Boolean  @default(false)
   toOrphaned     Boolean  @default(false)
+  // The annotation or the note at each end (SPEC.md §13): the from end is
+  // the quote plus this annotation or note; the to end is this annotation or
+  // note, with its quote when it has one. Soft references like
+  // Note.createdById: a note that is gone leaves the link on its quote.
+  // Null = the end is the quote, or the document, alone.
+  fromNoteId     String?
+  toNoteId       String?
+  // The from end is the document as a whole (a link drawn in the graph,
+  // SPEC.md §13): its anchor sits on the document's first block with words,
+  // so the link paints there. False on rows made before the field; the
+  // graph reads those by their anchor (lib/graph/view.ts).
+  fromWhole      Boolean  @default(false)
   createdAt      DateTime @default(now())
 
   @@index([fromDocumentId])
   @@index([toDocumentId])
+  @@index([fromNoteId])
+  @@index([toNoteId])
+}
+
+// A recommended link from a mention (SPEC.md §13) that the reader dismissed,
+// or accepted and then removed: the same annotation or note never proposes
+// the same document again.
+model LinkDismissal {
+  id           String   @id @default(cuid())
+  noteId       String
+  toDocumentId String
+  createdAt    DateTime @default(now())
+
+  @@unique([noteId, toDocumentId])
 }
 
 model NotebookDocument {

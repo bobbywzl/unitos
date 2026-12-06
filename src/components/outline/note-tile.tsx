@@ -12,6 +12,7 @@ import { markdownPreview } from "@/lib/markdown-preview";
 import { bodyLineOffset, gistAsTitle, splitNote } from "@/lib/note-title";
 import { setTaskChecked } from "@/lib/note-markup";
 import { NoteId } from "@/components/outline/note-id";
+import { LinkHere } from "@/components/links/link-here";
 import { sourcesTip } from "@/components/outline/sources-tip";
 import { TOUCH_HIT } from "@/components/outline/touch-hit";
 import { NOTE_ABSORBED_EVENT, type OutlineActions } from "@/components/outline/use-outline";
@@ -154,6 +155,8 @@ export function NoteTile({
     >
       <div className="flex shrink-0 items-center gap-1.5">
         <NoteId id={note.id} />
+        {/* While a link is pending, the note can be its other end (SPEC.md §13). */}
+        {canEdit && !pending && !lifted && <LinkHere notebookId={actions.notebookId} noteId={note.id} />}
         {/* A pending tile takes its Accept in one press, as the tray's card
             does; the opened note keeps Accept and Reject. A viewer sees the
             label. */}

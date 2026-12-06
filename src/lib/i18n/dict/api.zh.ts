@@ -103,6 +103,7 @@ export const zh: Record<keyof typeof en, string> = {
 
   linkSelfTarget: "文档级链接不能指向自身",
   linkNoText: "此文档没有可建立链接的文字。",
+  linkNoteNoDocument: "此笔记不在任何文档中。",
 
   commentEmpty: "评论为空",
   onlyCommentsResolved: "只有评论可以解决",

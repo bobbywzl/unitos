@@ -12,6 +12,7 @@ import { sectionAfterRemoval } from "@/lib/notes/gone";
 import { normalizeNoteOrders } from "@/lib/order";
 import { videoAnchorFor } from "@/lib/video/anchor";
 import { timeRangeSchema } from "@/lib/video/types";
+import { recommendMentionLinks } from "@/lib/links/recommend";
 import { parseBody } from "@/lib/validate";
 
 const createSchema = z
@@ -272,8 +273,18 @@ export async function POST(req: Request) {
     throw err;
   });
   if (data.top) await normalizeNoteOrders(sectionId);
+  // Words a person wrote that name another document of the project propose
+  // a link (SPEC.md §13, lib/links/recommend.ts).
+  const recommendedLinks = data.origin === undefined ? await recommendMentionLinks(note.id) : [];
   await bumpNotebook(section.notebookId);
-  return NextResponse.json(sourceDropped ? { ...note, sourceDropped: true } : note, { status: 201 });
+  return NextResponse.json(
+    {
+      ...note,
+      ...(sourceDropped ? { sourceDropped: true } : {}),
+      ...(recommendedLinks.length > 0 ? { recommendedLinks } : {}),
+    },
+    { status: 201 },
+  );
 }
 
 /** The note an earlier copy of this create made: null when there is none,

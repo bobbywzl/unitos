@@ -127,7 +127,7 @@ import { type BlockData, type Highlight, ToolSymbol } from "@/components/reader/
 import { useUnderDocsHeader } from "@/components/reader/under-docs-header";
 import { FingerSelect } from "@/components/reader/finger-select";
 import { JottingLayer } from "@/components/reader/jotting-layer";
-import { hasReadableBlocks, ReadAloudMark, readPieces, useReadAloud } from "@/components/reader/read-aloud";
+import { fetchSpeakerVoices, hasReadableBlocks, ReadAloudMark, readPieces, useReadAloud } from "@/components/reader/read-aloud";
 import { ArticleErrors } from "@/components/reader/article-errors";
 import { Bibliography, referenceCard, setReferenceCards } from "@/components/reader/bibliography";
 import type { ConversionInfo } from "@/components/reader/conversion-strip";
@@ -167,6 +167,9 @@ import {
 } from "@/lib/annotation-reference";
 import { ANNOTATION_KIND_KEY, annotationKindColor, LINK_KIND_VAR } from "@/lib/annotations/kind";
 import { linkOrigin, type LinkOrigin } from "@/lib/link-origin";
+import { LINK_NOTE_PARAM, type LinkEndNote } from "@/lib/links/end-note";
+import { PENDING_LINK_EVENT, readPendingLink, storePendingLink } from "@/lib/links/pending";
+import { LINK_PICK_EVENT, OPEN_GRAPH_EVENT, readLinkPick, storeLinkPick, type LinkPick } from "@/lib/links/pick";
 import { NEW_GLOW_CLASS, NewPill, useNewFeature } from "@/components/new-feature";
 
 import type { PageSetup, RichNode } from "@/lib/docs/schema";
@@ -645,39 +648,11 @@ const KIND_LABEL: Record<Exclude<ContentKind, "text">, TKey> = {
   equation: "reader.equationTools",
 };
 
-type PendingLink = { fromDocumentId: string; anchor: Anchor };
+// A pending link (lib/links/pending.ts): the reader's own carries the whole
+// selection anchor. noteId: the link started on an annotation or a note.
+type PendingLink = { fromDocumentId: string; anchor: Anchor; noteId?: string };
 
-// Opening another document is a navigation that remounts the reader, so a
-// pending link held only in state died there — links could close only inside
-// one article or an already-open split view. sessionStorage keeps the pending
-// link per tab across that remount; scoped to one project, so another
-// project's leftover never restores.
-const PENDING_LINK_STORE = "unitos-pending-link";
-
-function readStoredPendingLink(notebookId: string): PendingLink | null {
-  try {
-    const raw = sessionStorage.getItem(PENDING_LINK_STORE);
-    if (!raw) return null;
-    const stored = JSON.parse(raw) as Partial<PendingLink> & { notebookId?: string };
-    if (stored.notebookId !== notebookId) return null;
-    if (!stored.fromDocumentId || !stored.anchor?.blockId || !stored.anchor.quotedText) return null;
-    return { fromDocumentId: stored.fromDocumentId, anchor: stored.anchor as Anchor };
-  } catch {
-    return null;
-  }
-}
-
-function storePendingLink(notebookId: string, pending: PendingLink | null) {
-  try {
-    if (pending) {
-      sessionStorage.setItem(PENDING_LINK_STORE, JSON.stringify({ notebookId, ...pending }));
-    } else {
-      sessionStorage.removeItem(PENDING_LINK_STORE);
-    }
-  } catch {
-    // Storage can be unavailable (private mode); the link then lives in memory only.
-  }
-}
+const readStoredPendingLink = (notebookId: string) => readPendingLink<PendingLink>(notebookId);
 
 // Hold the pointer on a figure and draw a small circle: the figure's tools open.
 // Total turning angle ≥ 300° reads as a circle; a straight drag never does.
@@ -1473,6 +1448,7 @@ export function ReaderInteractions({
       title: string;
       reason: string | null; // what the link is about, typed after Link here
       origin?: true; // the passage a quote of a generated document copied (lib/link-origin.ts)
+      note?: LinkEndNote; // the annotation or the note at this end (lib/links/end-note.ts)
     }[]
   >;
   editedByBlock: Record<string, { start: number; end: number }[]>;
@@ -2186,11 +2162,29 @@ export function ReaderInteractions({
     );
   };
 
+  // A link end the reader is picking a quote for (lib/links/pick.ts): the
+  // links panel's Specific quote opened this document. A selection here and
+  // Link here move the end onto the words, and the graph opens on the link
+  // again. Read after hydration, as the pending link is; a pick for another
+  // document is given up when this one opens alone.
+  const [linkPick, setLinkPick] = useState<LinkPick | null>(null);
+  useEffect(() => {
+    const stored = readLinkPick(notebookId);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (stored && stored.documentId === documentId) setLinkPick(stored);
+    else if (stored && !split) storeLinkPick(null);
+    const onPick = (e: Event) => setLinkPick((e as CustomEvent<LinkPick | null>).detail ?? null);
+    window.addEventListener(LINK_PICK_EVENT, onPick);
+    return () => window.removeEventListener(LINK_PICK_EVENT, onPick);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const pickHere = linkPick && linkPick.documentId === documentId ? linkPick : null;
+
   function broadcastPendingLink(next: PendingLink | null) {
     setPendingLink(next);
     pendingLinkRef.current = next;
     storePendingLink(notebookId, next);
-    window.dispatchEvent(new CustomEvent("dissect:pending-link", { detail: next }));
+    window.dispatchEvent(new CustomEvent(PENDING_LINK_EVENT, { detail: next }));
   }
   useEffect(() => {
     const onPending = (e: Event) => {
@@ -2198,8 +2192,8 @@ export function ReaderInteractions({
       setPendingLink(next ?? null);
       pendingLinkRef.current = next ?? null;
     };
-    window.addEventListener("dissect:pending-link", onPending);
-    return () => window.removeEventListener("dissect:pending-link", onPending);
+    window.addEventListener(PENDING_LINK_EVENT, onPending);
+    return () => window.removeEventListener(PENDING_LINK_EVENT, onPending);
   }, []);
   // Restore a pending link this tab holds — the reader started it, opened this
   // document, and still has to close it here. Post-hydration restore on
@@ -2242,7 +2236,7 @@ export function ReaderInteractions({
         setPendingLink(next);
         pendingLinkRef.current = next;
         storePendingLink(notebookId, next);
-        window.dispatchEvent(new CustomEvent("dissect:pending-link", { detail: next }));
+        window.dispatchEvent(new CustomEvent(PENDING_LINK_EVENT, { detail: next }));
         showToast(t("reader.completeLinkToast"));
         return;
       }
@@ -3029,6 +3023,7 @@ export function ReaderInteractions({
   const layerKeys: Record<string, string | null> = {
     popover: popover ? `${popover.anchor.blockId}:${popover.anchor.startOffset}:${popover.anchor.endOffset}` : null,
     pendingLink: pendingLink ? "pending" : null,
+    linkPick: pickHere ? pickHere.linkId : null,
     explain: bubble ? `${bubble.run ?? ""}:${bubble.noteId ?? ""}:${bubble.kind}` : null,
     simplify: simplifyCard ? `${simplifyCard.run ?? ""}:${simplifyCard.noteId ?? ""}` : null,
     assistant: assistantChat ? `${assistantChat.noteId ?? ""}:${assistantChat.anchor?.blockId ?? ""}:${assistantChat.anchor?.startOffset ?? ""}` : null,
@@ -3186,6 +3181,7 @@ export function ReaderInteractions({
       // The page editor keeps the selection, as Google Docs does.
       if (!richTextRef.current) window.getSelection()?.removeAllRanges();
     } else if (layer === "pendingLink") broadcastPendingLink(null);
+    else if (layer === "linkPick") storeLinkPick(null);
     else if (layer === "explain") setBubble(null);
     else if (layer === "simplify") setSimplifyCard(null);
     else if (layer === "assistant") {
@@ -4782,6 +4778,19 @@ export function ReaderInteractions({
     const openOrigin = () => {
       let origin: LinkOrigin | null = null;
       for (const [blockId, list] of Object.entries(linksRef.current)) {
+        // The annotation or the note the link was made with, at this end
+        // (SPEC.md §13): it opens as a quote's origin does.
+        const made = list.find((l) => l.linkId === linkParam && l.note)?.note;
+        if (made) {
+          if (made.annotation && !made.sourceId) {
+            window.dispatchEvent(new CustomEvent("dissect:show-annotations", { detail: { noteId: made.noteId } }));
+            return;
+          }
+          origin = made.annotation
+            ? { kind: "annotation", sourceId: made.sourceId ?? "", noteId: made.noteId }
+            : { kind: "note", sourceId: made.sourceId ?? "", noteId: made.noteId };
+          break;
+        }
         const end = list.find((l) => l.linkId === linkParam && l.origin);
         if (end) origin = linkOrigin(end, anchorHighlightsRef.current[blockId] ?? []);
         if (origin) break;
@@ -4810,9 +4819,16 @@ export function ReaderInteractions({
       );
       const hidden = coresComingRef.current() || wordsHidden(container, blocks, readWholeRef.current);
       const el = hidden ? null : container.querySelector<HTMLElement>(`[data-link-id="${linkParam}"]`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-        flashElement(el);
+      // Two links on the same words draw one mark, the first link's: after
+      // a moment the block of this link's end stands in for its mark.
+      const stand =
+        !el && !hidden && attempts > 8 && blocks.length > 0
+          ? container.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockIdOfKey(blocks[0]))}"]`)
+          : null;
+      const at = el ?? stand;
+      if (at) {
+        at.scrollIntoView({ behavior: "smooth", block: "center" });
+        flashElement(at);
         openOrigin();
       } else if (attempts++ < PAGE_WAIT_MS / 200) {
         setTimeout(tryScroll, 200);
@@ -4823,6 +4839,21 @@ export function ReaderInteractions({
       if (originTimer) clearTimeout(originTimer);
     };
   }, [linkParam]);
+
+  // A link's end that is an annotation or a note with no mark here
+  // (lib/links/end-note.ts): the annotation opens in the Annotations tab,
+  // the note in the notes tray.
+  const linkNoteParam = searchParams.get(LINK_NOTE_PARAM);
+  useEffect(() => {
+    if (!linkNoteParam || linkNoteParam.length < 2) return;
+    const noteId = linkNoteParam.slice(1);
+    const timer = setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent(linkNoteParam[0] === "a" ? "dissect:show-annotations" : "dissect:show-note", { detail: { noteId } }),
+      );
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [linkNoteParam]);
 
   // Search result navigation: ?block=<blockId> scrolls to the block and flashes it.
   const blockParam = searchParams.get("block");
@@ -7837,10 +7868,13 @@ export function ReaderInteractions({
     setBusy(true);
     try {
       await flushLiveBlock(to.blockId);
+      // A link started on an annotation or a note (pending.noteId): the
+      // server reads the note's own quote when the pending link has no block.
       const created = await api<{ id: string }>("/api/links", "POST", {
         fromDocumentId: pending.fromDocumentId,
         toDocumentId: documentId,
-        anchor: from,
+        ...(from.blockId ? { anchor: from } : {}),
+        ...(pending.noteId ? { fromNoteId: pending.noteId } : {}),
         toAnchor: to,
       });
       broadcastPendingLink(null);
@@ -7849,7 +7883,7 @@ export function ReaderInteractions({
       // the event reaches the other pane of a split view. The server's copy
       // replaces them on refresh.
       markFreshSpan(to.blockId, to.startOffset, to.endOffset);
-      if (pending.fromDocumentId === documentId) {
+      if (pending.fromDocumentId === documentId && from.blockId) {
         markFreshSpan(from.blockId, from.startOffset, from.endOffset);
       }
       const fromTitle =
@@ -7892,8 +7926,45 @@ export function ReaderInteractions({
     }
   }
 
+  // A pick (lib/links/pick.ts): the selection becomes the link's end, and
+  // the graph opens on the link again, where Specific quote was pressed.
+  async function completePick(pick: LinkPick, to: Anchor): Promise<boolean> {
+    if (busy) return false;
+    setBusy(true);
+    try {
+      await flushLiveBlock(to.blockId);
+      const body = {
+        blockId: blockIdOfKey(to.blockId),
+        startOffset: to.startOffset,
+        endOffset: to.endOffset,
+        quotedText: to.quotedText,
+        prefix: to.prefix,
+        suffix: to.suffix,
+      };
+      await api(`/api/links/${pick.linkId}`, "PATCH", pick.end === "from" ? { anchor: body } : { toAnchor: body });
+      storeLinkPick(null);
+      window.getSelection()?.removeAllRanges();
+      markFreshSpan(to.blockId, to.startOffset, to.endOffset);
+      router.refresh();
+      window.dispatchEvent(new CustomEvent(OPEN_GRAPH_EVENT, { detail: { a: pick.a, b: pick.b, linkId: pick.linkId } }));
+      return true;
+    } catch (err) {
+      showError(err instanceof Error ? err.message : t("reader.linkFailed"));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function completeLink() {
     if (!popover) return;
+    if (pickHere) {
+      if (await completePick(pickHere, popover.anchor)) {
+        setPopover(null);
+        setSubmenu(null);
+      }
+      return;
+    }
     const done = await completeLinkTo(popover.anchor, popover.yTop);
     if (done) {
       setPopover(null);
@@ -10253,7 +10324,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   }
   // The first end of a pending link stays tinted, in the pane that owns it,
   // until the link closes or the banner cancels it.
-  if (pendingLink && pendingLink.fromDocumentId === documentId) {
+  if (pendingLink && pendingLink.fromDocumentId === documentId && pendingLink.anchor.blockId) {
     const { blockId, startOffset, endOffset } = pendingLink.anchor;
     const existing = highlightsByBlock[blockId] ?? [];
     highlightsByBlock[blockId] = [
@@ -10359,7 +10430,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     // A figure with no words (an image) has nothing to anchor a mark to: the
     // assistant, which reads the picture, is its one tool.
     !(popover?.figure && !popover.anchor.quotedText && tool !== "assistant") &&
-    !((inCore || pendingLink) && tool === "link") &&
+    !((inCore || pendingLink || pickHere) && tool === "link") &&
     (tool !== "define" || (popover !== null && offersDefine(popover)));
   // The definition under the Define row: the open popover's own.
   const shownDefinition = definition && definition.key === popoverAnchorKey ? definition : null;
@@ -10836,7 +10907,24 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   // A pending link's banner (SPEC.md §6). The block reader's band holds it
   // between Contents and the controls, where no word sits.
   const bandBanner = !split && !transcript && !embedded && !richText;
-  const linkBanner = (
+  const linkBanner = pickHere ? (
+      <div
+        data-link-banner
+        data-link-pick
+        className={`pointer-events-auto flex max-w-full items-center gap-1 rounded-[14px] bg-card pr-1 pl-4 shadow-float ${bandBanner ? "py-0.5" : "min-w-0 py-1"}`}
+      >
+        <span className="min-w-0 py-[3px] text-[12.5px] leading-[18px] text-sand-700">{t("reader.pickBanner")}</span>
+        <button
+          onClick={() => storeLinkPick(null)}
+          data-track="cancel-link-pick"
+          aria-label={t("reader.cancelLink")}
+          data-tip={t("reader.cancelLink")}
+          className={`flex ${bandBanner ? "size-6" : "size-7"} shrink-0 items-center justify-center rounded-full text-xs text-sand-500 hover:bg-sand-100 hover:text-clay-700`}
+        >
+          ✕
+        </button>
+      </div>
+  ) : (
       <Presence show={pendingLink !== null && !embedded} exit="fade">
         {pendingLink && !embedded && (
           <div
@@ -10852,13 +10940,24 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                 quote:
                   pendingLink.anchor.quotedText.slice(0, bandBanner ? 24 : 48) +
                   (pendingLink.anchor.quotedText.length > (bandBanner ? 24 : 48) ? "…" : ""),
-                source:
-                  pendingLink.fromDocumentId === documentId
-                    ? t("reader.thisDocument")
-                    : (attachedDocuments.find((d) => d.id === pendingLink.fromDocumentId)?.title ??
-                      t("reader.anotherDocument")),
               })}
             </span>
+            {/* The other end can be an annotation or a note (SPEC.md §13):
+                the two full pages list every one, each with Link here. */}
+            <button
+              onClick={() => router.push(`/n/${notebookId}/annotations?doc=${encodeURIComponent(documentId)}`)}
+              data-track="link-pick-annotation"
+              className="shrink-0 rounded-full bg-sand-100 px-2.5 py-0.5 text-[12px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+            >
+              {t("panes.annotations")}
+            </button>
+            <button
+              onClick={() => router.push(`/n/${notebookId}/notes?doc=${encodeURIComponent(documentId)}`)}
+              data-track="link-pick-note"
+              className="shrink-0 rounded-full bg-sand-100 px-2.5 py-0.5 text-[12px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+            >
+              {t("panes.notes")}
+            </button>
             <button
               onClick={() => broadcastPendingLink(null)}
               data-track="cancel-link"
@@ -10978,8 +11077,13 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     const container = containerRef.current;
     const position = container ? readReadingPosition(container, Date.now()) : null;
     const at = position && "blockId" in position ? position.blockId : null;
-    const fromHere = readPieces(blocks, at);
-    readAloud.start(fromHere.length > 0 ? fromHere : readPieces(blocks, null));
+    // A conversation is read in speaker voices (lib/voice/speakers.ts).
+    readAloud.start(
+      fetchSpeakerVoices(documentId, title, blocks).then((voices) => {
+        const fromHere = readPieces(blocks, at, voices);
+        return fromHere.length > 0 ? fromHere : readPieces(blocks, null, voices);
+      }),
+    );
   }
   const readAloudActive = readAloud.state !== "idle";
   const readAloudButton = !readable ? null : readAloudActive ? (
@@ -11949,7 +12053,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           )}
           {/* With a link pending, Link here is the toolbox's first row: the
               selection is the link's other end once it is pressed. */}
-          {pendingLink && !inCore && (
+          {(pendingLink || pickHere) && !inCore && (
             <button
               disabled={busy}
               onClick={() => void completeLink()}

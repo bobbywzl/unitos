@@ -379,6 +379,18 @@ export const CONVERSATION_TITLE_MODEL = CLAUDE_HAIKU_5_5;
 export const CONVERSATION_TITLE_EFFORT: KimiEffort = "low";
 export const CONVERSATION_TITLE_MAX_OUTPUT_TOKENS = 2048;
 
+// Speaker voices (SPEC.md §6, Voice): who speaks in a document that is a
+// conversation, found once per document when Read aloud first reads it. The
+// cheapest Claude at the lowest effort: the reader waits for it before the
+// first word. With labels in the document the call reads the names alone
+// (about 200 tokens); with none it reads the first SPEAKER_VOICES_LINE_CHARS
+// characters of each block, at most SPEAKER_VOICES_MAX_LINES blocks.
+export const SPEAKER_VOICES_MODEL = CLAUDE_HAIKU_5_5;
+export const SPEAKER_VOICES_EFFORT: KimiEffort = "low";
+export const SPEAKER_VOICES_MAX_OUTPUT_TOKENS = 8192;
+export const SPEAKER_VOICES_LINE_CHARS = 160;
+export const SPEAKER_VOICES_MAX_LINES = 600;
+
 // The grammar check of the page editor and the note editor (SPEC.md §29): a
 // few paragraphs per call, each paragraph's mistakes as the exact wrong
 // words, the replacement, and why. It runs in the background as the reader

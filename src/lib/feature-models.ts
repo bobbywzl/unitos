@@ -29,6 +29,7 @@ import {
   VISUALIZE_MODEL,
   VOICE_CLEAN_MODEL,
   CONVERSATION_TITLE_MODEL,
+  SPEAKER_VOICES_MODEL,
   VOICE_MODEL,
   ORGANIZE_MODEL,
   NOTE_ASSISTANT_MODEL,
@@ -63,6 +64,7 @@ export type Feature =
   | "analyze"
   | "voice"
   | "voice-clean"
+  | "speaker-voices"
   | "organize"
   | "note-assistant"
   | "suggest"
@@ -105,6 +107,7 @@ export const FEATURE_DEFAULTS: Record<Feature, string> = {
   analyze: DERIVATION_MODEL.ANALYZE,
   voice: VOICE_MODEL,
   "voice-clean": VOICE_CLEAN_MODEL,
+  "speaker-voices": SPEAKER_VOICES_MODEL,
   organize: ORGANIZE_MODEL,
   "note-assistant": NOTE_ASSISTANT_MODEL,
   suggest: SUGGEST_MODEL,
@@ -158,6 +161,7 @@ export const FEATURE_ORDER: Feature[] = [
   "visualize",
   "voice",
   "voice-clean",
+  "speaker-voices",
   "organize",
   "note-assistant",
   "suggest",

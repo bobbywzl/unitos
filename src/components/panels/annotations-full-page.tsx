@@ -24,6 +24,8 @@ import { SyncRefresh } from "@/components/collab/sync-refresh";
 import { PlusIcon, SparkleIcon, TrashIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { AnnotationMenu } from "@/components/panels/annotation-menu";
+import { LinkHere } from "@/components/links/link-here";
+import { PendingLinkBar } from "@/components/links/pending-link-bar";
 import {
   AnnotationActions,
   AnnotationBody,
@@ -555,6 +557,7 @@ export function AnnotationsFullPage({
       {tiles.length === 0 && <p className="text-sm text-sand-600">{t("panels.annotationsPageEmpty")}</p>}
       {/* The notes' Undo pill: a delete here offers Undo for 12 seconds. */}
       <PostedUndoPill />
+      <PendingLinkBar notebookId={notebookId} />
     </div>
   );
 }
@@ -606,7 +609,13 @@ function AnnotationTile({
       <span className="line-clamp-4 text-[12.5px] leading-snug break-words text-sand-900">
         {item.gist || annotationSummary(item)}
       </span>
-      {from && <span className="mt-auto truncate pt-1 text-[10.5px] text-sand-500">{from}</span>}
+      <span className="mt-auto flex items-center gap-1.5 pt-1">
+        {from && <span className="min-w-0 flex-1 truncate text-[10.5px] text-sand-500">{from}</span>}
+        {/* While a link is pending, the annotation can be its other end (SPEC.md §13). */}
+        {!item.resolved && !lifted && tile.project.collab.canEdit && (
+          <LinkHere notebookId={tile.project.notebookId} noteId={item.id} className="ml-auto" />
+        )}
+      </span>
     </div>
   );
 }

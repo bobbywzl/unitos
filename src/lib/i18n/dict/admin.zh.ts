@@ -228,6 +228,7 @@ export const zh: Record<keyof typeof en, string> = {
   featVisualize: "可视化",
   featVoice: "语音指令",
   featVoiceClean: "语音输入整理",
+  featSpeakerVoices: "说话人声音",
   featOrganize: "存为笔记",
   featNoteAssistant: "笔记的助手",
   featSuggest: "助手的建议",

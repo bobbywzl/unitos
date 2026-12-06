@@ -257,6 +257,7 @@ export const en = {
   featVisualize: "Visualize",
   featVoice: "Voice command",
   featVoiceClean: "Voice typing clean-up",
+  featSpeakerVoices: "Speaker voices",
   featOrganize: "Save as note",
   featNoteAssistant: "The note's assistant",
   featSuggest: "The assistant's suggestions",
