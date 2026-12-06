@@ -127,7 +127,7 @@ import { type BlockData, type Highlight, ToolSymbol } from "@/components/reader/
 import { useUnderDocsHeader } from "@/components/reader/under-docs-header";
 import { FingerSelect } from "@/components/reader/finger-select";
 import { JottingLayer } from "@/components/reader/jotting-layer";
-import { hasReadableBlocks, ReadAloudMark, readPieces, useReadAloud } from "@/components/reader/read-aloud";
+import { fetchSpeakerVoices, hasReadableBlocks, ReadAloudMark, readPieces, useReadAloud } from "@/components/reader/read-aloud";
 import { ArticleErrors } from "@/components/reader/article-errors";
 import { Bibliography, referenceCard, setReferenceCards } from "@/components/reader/bibliography";
 import type { ConversionInfo } from "@/components/reader/conversion-strip";
@@ -10978,8 +10978,13 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     const container = containerRef.current;
     const position = container ? readReadingPosition(container, Date.now()) : null;
     const at = position && "blockId" in position ? position.blockId : null;
-    const fromHere = readPieces(blocks, at);
-    readAloud.start(fromHere.length > 0 ? fromHere : readPieces(blocks, null));
+    // A conversation is read in speaker voices (lib/voice/speakers.ts).
+    readAloud.start(
+      fetchSpeakerVoices(documentId, title, blocks).then((voices) => {
+        const fromHere = readPieces(blocks, at, voices);
+        return fromHere.length > 0 ? fromHere : readPieces(blocks, null, voices);
+      }),
+    );
   }
   const readAloudActive = readAloud.state !== "idle";
   const readAloudButton = !readable ? null : readAloudActive ? (

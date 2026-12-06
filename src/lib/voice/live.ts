@@ -1,13 +1,15 @@
 import type { Dispatcher } from "undici";
 import { providerKey } from "@/lib/gateway";
 import { recordUsage } from "@/lib/usage";
-import { LIVE_VOICES, type VoiceChoice } from "@/lib/voice/choice";
+import { liveVoiceFor, type VoiceChoice } from "@/lib/voice/choice";
 
 // Gemini 4 Live (Google, 2 Dec 2026; SPEC.md §6): the voice model. It reads
 // text aloud (Read aloud, on a selection and on the document) and writes out
 // what the reader says (voice typing, a spoken note, a voice command), over
 // the Gemini Live API: one WebSocket session per call, opened here with
-// GEMINI_API_KEY, so the key stays on the server.
+// GEMINI_API_KEY, so the key stays on the server. A session has one voice,
+// named in its setup, so each speaker of a conversation is read in sessions
+// of their own (lib/voice/speakers.ts); a session costs nothing to open.
 //
 //   wss://generativelanguage.googleapis.com/ws/
 //     google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=…
@@ -275,7 +277,15 @@ export type LiveSpeech = {
     whole text is read. */
 export async function liveSpeech(
   text: string,
-  opts: { userId: string | null; voice: VoiceChoice; startBy: number; deadline: number },
+  opts: {
+    userId: string | null;
+    voice: VoiceChoice;
+    /** A speaker of a conversation reads it (lib/voice/speakers.ts): the
+        voice is the speaker's, not the one picked in Settings. */
+    speaker?: { gender: VoiceChoice; n: number };
+    startBy: number;
+    deadline: number;
+  },
 ): Promise<LiveSpeech> {
   if (!liveReady()) throw new Error("Gemini Live is not set");
   const parts = speechParts(text);
@@ -286,7 +296,7 @@ export async function liveSpeech(
     (part, i) =>
       new Promise<void>((resolve, reject) => {
         let first = true;
-        liveSpeakOne(part, LIVE_VOICES[opts.voice], opts.deadline, (pcm) => {
+        liveSpeakOne(part, liveVoiceFor(opts.voice, opts.speaker), opts.deadline, (pcm) => {
           state[i].chunks.push(pcm);
           state[i].wake();
           if (first) {
