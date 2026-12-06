@@ -23,11 +23,23 @@ const MAX_MESSAGE_BYTES = 4096;
 // One voice per language and per voice picked in Settings, all neural:
 // Chinese characters → Xiaoxiao (female) or Yunxi (male), everything else →
 // Ava or Andrew multilingual (they read stray non-English words too).
-// Long form because that is what the Edge browser sends.
-export function edgeVoiceFor(text: string, voice: VoiceChoice = "female"): string {
-  const name = /[一-鿿]/.test(text)
-    ? voice === "male" ? "zh-CN, YunxiNeural" : "zh-CN, XiaoxiaoNeural"
-    : voice === "male" ? "en-US, AndrewMultilingualNeural" : "en-US, AvaMultilingualNeural";
+// A speaker of a conversation (lib/voice/speakers.ts) reads in another voice
+// of the speaker's gender. Long form because that is what the Edge browser sends.
+const EDGE_VOICES = {
+  zh: { female: "zh-CN, XiaoxiaoNeural", male: "zh-CN, YunxiNeural" },
+  en: { female: "en-US, AvaMultilingualNeural", male: "en-US, AndrewMultilingualNeural" },
+};
+const EDGE_SPEAKER_VOICES = {
+  zh: { female: ["zh-CN, XiaoyiNeural"], male: ["zh-CN, YunjianNeural", "zh-CN, YunyangNeural"] },
+  en: {
+    female: ["en-US, EmmaMultilingualNeural", "en-US, AriaNeural", "en-US, JennyNeural", "en-US, MichelleNeural"],
+    male: ["en-US, BrianMultilingualNeural", "en-US, GuyNeural", "en-US, ChristopherNeural", "en-US, EricNeural"],
+  },
+};
+export function edgeVoiceFor(text: string, voice: VoiceChoice = "female", speaker?: { gender: VoiceChoice; n: number }): string {
+  const lang = /[一-鿿]/.test(text) ? "zh" : "en";
+  const pool = speaker ? EDGE_SPEAKER_VOICES[lang][speaker.gender] : null;
+  const name = pool && speaker ? pool[speaker.n % pool.length] : EDGE_VOICES[lang][voice];
   return `Microsoft Server Speech Text to Speech Voice (${name})`;
 }
 
@@ -216,8 +228,13 @@ async function synthesizeChunk(escapedText: string, voice: string, deadline: num
 /** The full text as one MP3 buffer. Chunks synthesize concurrently, one
     connection each, and concatenate in order. Throws on any failure — the
     caller decides the fallback. */
-export async function edgeSpeech(text: string, timeoutMs = 40_000, choice: VoiceChoice = "female"): Promise<Buffer> {
-  const voice = edgeVoiceFor(text, choice);
+export async function edgeSpeech(
+  text: string,
+  timeoutMs = 40_000,
+  choice: VoiceChoice = "female",
+  speaker?: { gender: VoiceChoice; n: number },
+): Promise<Buffer> {
+  const voice = edgeVoiceFor(text, choice, speaker);
   const deadline = Date.now() + timeoutMs;
   const parts = await Promise.all(
     splitForEdge(text).map((chunk) => synthesizeChunk(chunk, voice, deadline)),

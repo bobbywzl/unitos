@@ -69,7 +69,12 @@ const ANSWER_WAIT_MS = 15_000;
 /** POST /api/speech for `text`. The wait is for the answer's start alone:
     the voice model's audio then streams for as long as it reads, and only
     `signal` (Stop) ends it. Throws when no answer starts in time. */
-export async function fetchSpeech(text: string, signal?: AbortSignal): Promise<Response> {
+export async function fetchSpeech(
+  text: string,
+  signal?: AbortSignal,
+  /** A speaker of a conversation reads it (lib/voice/speakers.ts). */
+  speaker?: { gender: "female" | "male"; n: number },
+): Promise<Response> {
   const control = new AbortController();
   const late = setTimeout(() => control.abort(new DOMException("signal timed out", "TimeoutError")), ANSWER_WAIT_MS);
   const stop = () => control.abort(signal?.reason);
@@ -79,7 +84,7 @@ export async function fetchSpeech(text: string, signal?: AbortSignal): Promise<R
     return await fetch("/api/speech", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, voice: readVoiceChoice() }),
+      body: JSON.stringify({ text, voice: readVoiceChoice(), speaker }),
       signal: control.signal,
     });
   } finally {

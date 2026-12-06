@@ -12,6 +12,24 @@ export const DEFAULT_VOICE: VoiceChoice = "female";
 // female, Puck is male.
 export const LIVE_VOICES: Record<VoiceChoice, string> = { female: "Kore", male: "Puck" };
 
+// Speaker voices (lib/voice/speakers.ts): the voices the speakers of a
+// conversation are read in, per gender, the first speaker the first voice.
+// None is Kore or Puck, so no speaker sounds like the voice picked in
+// Settings, which reads the words outside the conversation. Google's list
+// of the 30 prebuilt voices, each with its gender:
+// firebase.google.com/docs/ai-logic/live-api/configuration
+export const LIVE_SPEAKER_VOICES: Record<VoiceChoice, string[]> = {
+  female: ["Aoede", "Sulafat", "Gacrux", "Leda", "Zephyr", "Despina"],
+  male: ["Charon", "Fenrir", "Orus", "Iapetus", "Algieba", "Enceladus"],
+};
+
+/** The voice model's voice: a speaker's, or the one picked in Settings. */
+export function liveVoiceFor(voice: VoiceChoice, speaker?: { gender: VoiceChoice; n: number }): string {
+  if (!speaker) return LIVE_VOICES[voice];
+  const pool = LIVE_SPEAKER_VOICES[speaker.gender];
+  return pool[speaker.n % pool.length];
+}
+
 const listeners = new Set<() => void>();
 
 /** The voice picked on this device. Client only. */
