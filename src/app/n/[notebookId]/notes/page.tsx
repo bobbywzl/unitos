@@ -1,3 +1,4 @@
+import { PendingLinkBar } from "@/components/links/pending-link-bar";
 import { notFound, redirect } from "next/navigation";
 import { authEnabled, currentUser } from "@/lib/auth";
 import { peopleByIds, roleOf } from "@/lib/collab";
@@ -150,6 +151,7 @@ export default async function NotesPage(props: {
       <CollabProvider value={collab}>
         <SyncRefresh notebookId={notebook.id} rev={notebook.rev} />
         <Outline notebook={view} />
+        <PendingLinkBar notebookId={notebook.id} />
       </CollabProvider>
     </NotesPageFrame>
   );

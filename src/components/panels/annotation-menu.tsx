@@ -17,6 +17,8 @@ import { postUndoPill } from "@/lib/notes/undo-pill";
 import { refreshWhenOnline } from "@/lib/offline/queue";
 import { flatSections, menuRowClass as item, NotePicker } from "@/components/reader/note-picker";
 import { annotationReferenceOf, annotationSummary, jumpToAnnotation } from "@/components/panels/annotation-card";
+import { LinkHere } from "@/components/links/link-here";
+import { startLinkFromNote } from "@/lib/links/pending";
 
 // The menu on every annotation card (SPEC.md §6): the three dots at the
 // right of the header open it, collapsed or not. It puts the annotation into
@@ -177,7 +179,9 @@ export function AnnotationMenu({
   }
 
   return (
-    <div ref={rootRef} className="relative shrink-0">
+    <div ref={rootRef} className="relative flex shrink-0 items-center gap-1.5">
+      {/* While a link is pending, the annotation can be its other end (SPEC.md §13). */}
+      {canEdit && !annotation.resolved && <LinkHere notebookId={notebookId} noteId={annotation.id} />}
       <button
         type="button"
         onClick={() => (open ? close() : setOpen(true))}
@@ -256,6 +260,27 @@ export function AnnotationMenu({
                   className={item}
                 >
                   {t("panels.annotationAddToNote")}
+                </button>
+              )}
+              {/* Link across texts (SPEC.md §13): the annotation is a
+                  link's first end; the other end is a passage, another
+                  annotation, or a note. */}
+              {canEdit && documentId && annotation.sourceId && !annotation.orphaned && !annotation.resolved && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close();
+                    startLinkFromNote(notebookId, {
+                      noteId: annotation.id,
+                      documentId,
+                      words: annotation.quotedText ?? annotationSummary(annotation),
+                    });
+                  }}
+                  data-track="annotation-link"
+                  className={item}
+                >
+                  {t("reader.linkAcrossTexts")}
                 </button>
               )}
               {canJump && (

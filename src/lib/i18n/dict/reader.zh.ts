@@ -249,14 +249,18 @@ export const zh: Record<keyof typeof en, string> = {
   detailSplitLine: "“{before}” / “{after}”",
 
   // Pending link banner
-  linkingBanner: "正在链接来自{source}的“{quote}”——选中另一端，再按“链接到这里”",
+  linkingBanner: "链接“{quote}”：选中另一端，或从这里选",
   thisDocument: "本文档",
   anotherDocument: "另一文档",
+  pickBanner: "选中引文，再按“链接到这里”",
   cancelLink: "取消链接（Esc）",
 
   // Toasts and errors
   completeLinkToast: "在本文档或其他文档中选中另一端，再按“闭合链接”。",
   linkFailed: "链接失败",
+  linked: "已链接",
+  linkFromNote: "链接",
+  linkFromNoteTitle: "把它链接到一段文字、一条批注或一条笔记",
   samePassage: "另一端请选择不同的片段。",
   highlightRemoved: "高亮已移除",
   commentRemoved: "评论已移除",

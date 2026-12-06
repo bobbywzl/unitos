@@ -512,7 +512,9 @@ export const en = {
   dismissLink: "Dismiss",
   linkNoReason: "No reason written",
   linkOpenEnd: "Open in reader",
-  linkEndWholeDocument: "This end is the whole document",
+  linkEndWholeDocument: "Whole document",
+  linkPickQuote: "Specific quote",
+  linkDescription: "Description",
   // Translation (SPEC.md §19)
   documentIsIn: "This document is in {language}.",
   translateTo: "Translate to {language}",

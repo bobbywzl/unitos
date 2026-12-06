@@ -282,14 +282,18 @@ export const en = {
   detailSplitLine: "“{before}” / “{after}”",
 
   // Pending link banner
-  linkingBanner: "Linking “{quote}” from {source} — select the other end, then press Link here",
+  linkingBanner: "Link “{quote}”: select the other end, or pick from",
   thisDocument: "this document",
   anotherDocument: "another document",
+  pickBanner: "Select the quote, then press Link here",
   cancelLink: "Cancel the link (Esc)",
 
   // Toasts and errors
   completeLinkToast: "Select the other end — in this or another document — then press Close link.",
   linkFailed: "Link failed",
+  linked: "Linked",
+  linkFromNote: "Link",
+  linkFromNoteTitle: "Link this to a passage, an annotation, or a note",
   samePassage: "Select a different passage for the other end.",
   highlightRemoved: "Highlight removed",
   commentRemoved: "Comment removed",

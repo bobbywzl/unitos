@@ -1,11 +1,20 @@
 "use client";
 
+import { useState } from "react";
+import { AnnotationKindIcon } from "@/components/annotation-kind-icon";
+import { NotesIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
+import { ANNOTATION_KIND_KEY, annotationKindColor } from "@/lib/annotations/kind";
+import type { LinkNote } from "@/lib/types";
 
-// An expanded link (SPEC.md §13): each end — the document's title, the
-// passage the quote sits in with the quote lit, and a button that opens the
-// reader there. The links panel and the Recommended links list both expand
-// a link this way, under its reason.
+// An expanded link (SPEC.md §13): what the link is about, then each end —
+// the document's title, the passage the quote sits in with the quote lit
+// (Whole document when the end is the document), the annotations and notes
+// at the end, and a button that opens the reader there. For an editor in
+// the links panel an end also moves: Specific quote opens the document so
+// the reader selects the words, and Whole document makes the end the
+// document again. The links panel and the Recommended links list both
+// expand a link this way.
 
 export type LinkDetailLink = {
   id: string;
@@ -17,8 +26,13 @@ export type LinkDetailLink = {
   toQuotedText: string | null;
   fromBlockText: string | null;
   toBlockText: string | null;
+  fromWhole: boolean;
+  fromNotes: LinkNote[];
+  toNotes: LinkNote[];
   reason: string | null;
 };
+
+export type LinkEndName = "from" | "to";
 
 // How much of the block shows on each side of the quote.
 const CONTEXT_CHARS = 260;
@@ -60,38 +74,91 @@ function Passage({ quote, blockText }: { quote: string; blockText: string | null
   );
 }
 
+/** An annotation or a note at an end: a kind box with its first words. */
+function EndNote({ note }: { note: LinkNote }) {
+  const t = useT();
+  const kind = note.kind;
+  return (
+    <div
+      data-link-note={note.id}
+      className="kind-box"
+      style={{ "--kind": kind === "note" ? "var(--sand-500)" : annotationKindColor(kind, note.color) } as React.CSSProperties}
+    >
+      <div className="kind-box-head" style={{ minHeight: 26, padding: "2px 10px" }}>
+        <span className="kind-box-name">
+          <span className="kind-box-icon">
+            {kind === "note" ? <NotesIcon size={12} /> : <AnnotationKindIcon kind={kind} size={12} />}
+          </span>
+          {kind === "note" ? t("reader.note") : t(ANNOTATION_KIND_KEY[kind])}
+        </span>
+      </div>
+      <p className="line-clamp-4 px-2.5 py-1.5 text-[12.5px] leading-snug text-ink">{note.text}</p>
+    </div>
+  );
+}
+
+const END_BUTTON =
+  "shrink-0 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-semibold text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40";
+
 function LinkEnd({
   title,
   quote,
   blockText,
+  notes,
   onOpen,
+  onPick,
+  onWhole,
+  busy,
 }: {
   title: string;
+  /** Null: the end is the document as a whole, or a note alone. */
   quote: string | null;
   blockText: string | null;
+  notes: LinkNote[];
   onOpen: () => void;
+  /** Open the document so the reader selects the end's quote. Absent: the end does not move here. */
+  onPick?: () => void;
+  /** Make the end the document as a whole. Absent: it is, or it cannot be. */
+  onWhole?: () => void;
+  busy: boolean;
 }) {
   const t = useT();
+  const linked = notes.some((n) => n.linked);
   return (
-    <div className="rounded-xl bg-sand-100 p-2.5">
+    <div className="flex flex-col gap-1.5 rounded-xl bg-sand-100 p-2.5">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-ink">{title}</span>
         <button
           onClick={onOpen}
           data-track="graph-link-open"
           data-tip={t("panes.openLinkEnd", { title })}
-          className="shrink-0 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-semibold text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800"
+          className={END_BUTTON}
         >
-          {t("panes.linkOpenEnd")}
+          {t("panes.linkOpenDocument")}
         </button>
       </div>
-      <div className="mt-1.5">
-        {quote ? (
-          <Passage quote={quote} blockText={blockText} />
-        ) : (
-          <p className="text-[12px] text-sand-500">{t("panes.linkEndWholeDocument")}</p>
-        )}
-      </div>
+      {quote ? (
+        <Passage quote={quote} blockText={blockText} />
+      ) : (
+        !linked && <p className="text-[12px] text-sand-500">{t("panes.linkEndWholeDocument")}</p>
+      )}
+      {notes.map((note) => (
+        <EndNote key={note.id} note={note} />
+      ))}
+      {(onPick || onWhole) && (
+        <div className="flex items-center gap-1.5">
+          {onPick && (
+            <button onClick={onPick} disabled={busy} data-track="graph-link-pick-quote" className={END_BUTTON}>
+              {t("panes.linkPickQuote")}
+            </button>
+          )}
+          {onWhole && (
+            <button onClick={onWhole} disabled={busy} data-track="graph-link-whole" className={END_BUTTON}>
+              {t("panes.linkEndWholeDocument")}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -99,24 +166,64 @@ function LinkEnd({
 export function LinkDetail({
   link,
   onOpen,
+  edit,
 }: {
   link: LinkDetailLink;
   /** Open the reader on this link, in the document of one end. */
   onOpen: (documentId: string) => void;
+  /** The links panel, for an editor: the description is typed here and an
+      end moves. Absent: the link is read only. */
+  edit?: {
+    busy: boolean;
+    onReason: (reason: string) => void;
+    onPick: (end: LinkEndName) => void;
+    onWhole: (end: LinkEndName) => void;
+  };
 }) {
+  const t = useT();
+  const [reason, setReason] = useState(link.reason ?? "");
+  // A link inside one document keeps a quote at each end.
+  const sameDocument = link.fromDocumentId === link.toDocumentId;
+  const toWhole = link.toQuotedText === null && !link.toNotes.some((n) => n.linked);
+  const saveReason = () => {
+    if (edit && reason.trim() !== (link.reason ?? "")) edit.onReason(reason.trim());
+  };
   return (
     <div className="flex flex-col gap-2" data-track-surface="link-detail">
+      {edit && (
+        <input
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          onBlur={saveReason}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+          }}
+          placeholder={t("panes.linkDescription")}
+          aria-label={t("panes.linkDescription")}
+          maxLength={2000}
+          data-link-description
+          className="rounded-full bg-sand-100 px-3 py-1.5 text-[13px] outline-none placeholder:text-sand-500 focus:ring-2 focus:ring-clay-300"
+        />
+      )}
       <LinkEnd
         title={link.fromTitle}
-        quote={link.quotedText}
+        quote={link.fromWhole ? null : link.quotedText}
         blockText={link.fromBlockText}
+        notes={link.fromNotes}
         onOpen={() => onOpen(link.fromDocumentId)}
+        onPick={edit && link.fromWhole ? () => edit.onPick("from") : undefined}
+        onWhole={edit && !link.fromWhole && !sameDocument ? () => edit.onWhole("from") : undefined}
+        busy={edit?.busy ?? false}
       />
       <LinkEnd
         title={link.toTitle}
         quote={link.toQuotedText}
         blockText={link.toBlockText}
+        notes={link.toNotes}
         onOpen={() => onOpen(link.toDocumentId)}
+        onPick={edit && toWhole ? () => edit.onPick("to") : undefined}
+        onWhole={edit && !toWhole && !sameDocument ? () => edit.onWhole("to") : undefined}
+        busy={edit?.busy ?? false}
       />
     </div>
   );

@@ -36,6 +36,7 @@ import { ShareControl } from "@/components/collab/share-control";
 import { OfflineStatus } from "@/components/offline-status";
 import { useNotebookSync } from "@/components/collab/use-sync";
 import { GraphOverlay } from "@/components/graph/graph-overlay";
+import { OPEN_GRAPH_EVENT } from "@/lib/links/pick";
 import { StitchBox } from "@/components/graph/stitch-box";
 import { VisualizationViewer } from "@/components/reader/visualization-viewer";
 import { CorpusDistillPage } from "@/components/reader/corpus-distill-page";
@@ -443,6 +444,17 @@ export function Workspace({
     }
   }
   const [graphOpen, setGraphOpen] = useState(false);
+  // The graph opens on a pair's links when the reader picked a quote for a
+  // link's end (lib/links/pick.ts): back where Specific quote was pressed.
+  const [graphInitial, setGraphInitial] = useState<{ a: string; b: string; linkId: string } | null>(null);
+  useEffect(() => {
+    const onOpenGraph = (e: Event) => {
+      setGraphInitial((e as CustomEvent<{ a: string; b: string; linkId: string } | null>).detail ?? null);
+      setGraphOpen(true);
+    };
+    window.addEventListener(OPEN_GRAPH_EVENT, onOpenGraph);
+    return () => window.removeEventListener(OPEN_GRAPH_EVENT, onOpenGraph);
+  }, []);
   // The corpus distilled page: null = closed; { shownId } open (null = ask view).
   const [corpusDistill, setCorpusDistill] = useState<{ shownId: string | null } | null>(null);
 
@@ -1457,7 +1469,11 @@ export function Workspace({
           recommended={graph.recommended}
           generated={graph.generated}
           linkScansLeft={graph.linkScansLeft}
-          onClose={() => setGraphOpen(false)}
+          initial={graphInitial}
+          onClose={() => {
+            setGraphOpen(false);
+            setGraphInitial(null);
+          }}
         />
       )}
       </Presence>

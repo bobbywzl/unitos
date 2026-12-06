@@ -9,7 +9,8 @@ import { PlusIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { clipWords } from "@/lib/markdown-preview";
 import { graphNavigate } from "@/components/graph/graph-history";
-import { LinkDetail } from "@/components/graph/link-detail";
+import { LinkDetail, type LinkEndName } from "@/components/graph/link-detail";
+import { storeLinkPick } from "@/lib/links/pick";
 
 // The links panel (SPEC.md §13): the box at the right of the graph that a
 // click on a node or on a curve opens. A node's panel lists every link of
@@ -57,9 +58,12 @@ export function LinkPanel({
   onSelect,
   onClose,
   onOpenDocument,
+  initialOpenId,
 }: {
   notebookId: string;
   selection: LinkSelection;
+  /** The link the panel opens on: the one whose end the reader just picked. */
+  initialOpenId?: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
   /** The panel is asking which document to link to: a click on a node of the
@@ -73,7 +77,7 @@ export function LinkPanel({
   const t = useT();
   const router = useRouter();
   const { canEdit } = useCollab();
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -112,6 +116,16 @@ export function LinkPanel({
     onOpenDocument();
   }
 
+  // Specific quote: the end's document opens, the reader selects the words
+  // there, and Link here moves the end onto them (lib/links/pick.ts).
+  function pick(l: GraphEdgeLink, end: LinkEndName) {
+    const documentId = end === "from" ? l.fromDocumentId : l.toDocumentId;
+    const [a, b] = [l.fromDocumentId, l.toDocumentId].sort();
+    storeLinkPick({ notebookId, linkId: l.id, end, documentId, a, b });
+    graphNavigate(router, `/n/${notebookId}?doc=${documentId}`);
+    onOpenDocument();
+  }
+
   function row(l: GraphEdgeLink) {
     const isOpen = openId === l.id;
     return (
@@ -124,7 +138,8 @@ export function LinkPanel({
             className="min-w-0 flex-1 text-left hover:text-clay-800"
           >
             <span className="block text-[13px] leading-snug font-semibold">
-              {l.reason ?? clipWords(l.quotedText, 80)}
+              {(isOpen && canEdit && !l.recommended ? null : l.reason) ??
+                (l.fromWhole ? l.toTitle : clipWords(l.quotedText, 80))}
             </span>
             {!isOpen && l.reason && (
               <span className="mt-1 line-clamp-2 block text-[12px] leading-snug text-sand-600">{l.quotedText}</span>
@@ -187,7 +202,23 @@ export function LinkPanel({
         )}
         {isOpen && (
           <div className="mt-2.5">
-            <LinkDetail link={l} onOpen={(documentId) => open(documentId, l.id)} />
+            <LinkDetail
+              link={l}
+              onOpen={(documentId) => open(documentId, l.id)}
+              edit={
+                canEdit && !l.recommended
+                  ? {
+                      busy,
+                      onReason: (reason) => void run(() => api(`/api/links/${l.id}`, "PATCH", { reason })),
+                      onPick: (end) => pick(l, end),
+                      onWhole: (end) =>
+                        void run(() =>
+                          api(`/api/links/${l.id}`, "PATCH", end === "from" ? { anchor: null } : { toAnchor: null }),
+                        ),
+                    }
+                  : undefined
+              }
+            />
           </div>
         )}
       </div>

@@ -3,6 +3,7 @@ import Script from "next/script";
 import { Caprasimo, Figtree } from "next/font/google";
 import "./globals.css";
 import { EditNotice } from "@/components/assistant/edit-notice";
+import { RecommendedLinkCard } from "@/components/links/recommended-link-card";
 import { FeedbackButton } from "@/components/feedback-button";
 import { LangProvider } from "@/components/lang-provider";
 import { LangProviderZh } from "@/components/lang-provider-zh";
@@ -61,6 +62,7 @@ function shell(children: React.ReactNode) {
       {children}
       <Nudges />
       <EditNotice />
+      <RecommendedLinkCard />
       <FeedbackButton />
       <TooltipLayer />
       <ServiceWorker />

@@ -1,5 +1,7 @@
 import { db } from "@/lib/db";
-import type { GeneratedDocumentView, GraphEdge, GraphNode, RecommendedLinkView } from "@/lib/types";
+import { annotationKind } from "@/lib/annotations/kind";
+import { clipWords, markdownPreview } from "@/lib/markdown-preview";
+import type { GeneratedDocumentView, GraphEdge, GraphNode, LinkNote, RecommendedLinkView } from "@/lib/types";
 
 // The graph's data (SPEC.md §13, §22): the nodes, the edges, the recommended
 // links, and the generated documents Stitch wrote for the project.
@@ -34,6 +36,7 @@ export async function listGenerated(notebookId: string): Promise<GeneratedDocume
 /** The graph among a set of documents: nodes, one edge per linked pair, and
     the recommended links awaiting Accept (SPEC.md §13). */
 export async function documentsGraph(
+  notebookId: string,
   documents: { id: string; title: string; hasVideo: boolean }[],
 ): Promise<{ nodes: GraphNode[]; edges: GraphEdge[]; recommended: RecommendedLinkView[] }> {
   const ids = documents.map((d) => d.id);
@@ -47,6 +50,13 @@ export async function documentsGraph(
         toDocumentId: true,
         fromBlockId: true,
         toBlockId: true,
+        startOffset: true,
+        endOffset: true,
+        toStartOffset: true,
+        toEndOffset: true,
+        fromNoteId: true,
+        toNoteId: true,
+        fromWhole: true,
         recommended: true,
         reason: true,
         quotedText: true,
@@ -79,6 +89,7 @@ export async function documentsGraph(
         )
       : [],
   );
+  const ends = await linkEnds(notebookId, [...links, ...recommendedRows], blockText);
   const titleOf = new Map(documents.map((d) => [d.id, d.title]));
   const nodes: GraphNode[] = documents.map((d) => ({ id: d.id, title: d.title, hasVideo: d.hasVideo }));
   const edgeByPair = new Map<string, GraphEdge>();
@@ -99,6 +110,7 @@ export async function documentsGraph(
       toQuotedText: link.toQuotedText,
       fromBlockText: blockText.get(link.fromBlockId) ?? null,
       toBlockText: link.toBlockId ? (blockText.get(link.toBlockId) ?? null) : null,
+      ...ends(link),
       reason: link.reason,
       recommended: link.recommended,
     });
@@ -114,6 +126,7 @@ export async function documentsGraph(
     toQuotedText: link.toQuotedText,
     fromBlockText: blockText.get(link.fromBlockId) ?? null,
     toBlockText: link.toBlockId ? (blockText.get(link.toBlockId) ?? null) : null,
+    ...ends(link),
     reason: link.reason,
     createdById: link.createdById,
     replies: link.replies.map((r) => ({
@@ -125,4 +138,126 @@ export async function documentsGraph(
     })),
   }));
   return { nodes, edges: [...edgeByPair.values()], recommended };
+}
+
+/** A note's words without the quotes it holds (the quote lines of its
+    markdown): the end shows the quote already. The whole text when the note
+    is only quotes. */
+function ownWords(content: string): string {
+  const own = content
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith(">"))
+    .join("\n");
+  return own.trim() ? own : content;
+}
+
+type EndsRow = {
+  fromDocumentId: string;
+  fromBlockId: string;
+  startOffset: number;
+  endOffset: number;
+  quotedText: string;
+  toBlockId: string | null;
+  toStartOffset: number | null;
+  toEndOffset: number | null;
+  fromNoteId: string | null;
+  toNoteId: string | null;
+  fromWhole: boolean;
+};
+
+/** How many annotations and notes an end lists. */
+const END_NOTES_MAX = 4;
+/** How much of an annotation's or a note's text an end shows. */
+const END_NOTE_CHARS = 240;
+
+/** What the links panel shows at each end of a link beside its quote
+    (SPEC.md §13): whether the from end is the document as a whole, and the
+    annotations and notes of this project at each end — the one the link was
+    made with first, then every one anchored on the end's quote. An anchor
+    is on the quote when the two ranges share half of the shorter one, as a
+    quote's origin is found (lib/link-origin.ts). A highlight with no words
+    of its own is the quote again, so it is not listed. Only this project's
+    annotations and notes are read: a document shared with another account's
+    project never shows that account's words. */
+async function linkEnds(
+  notebookId: string,
+  links: EndsRow[],
+  blockText: Map<string, string>,
+): Promise<(link: EndsRow) => { fromWhole: boolean; fromNotes: LinkNote[]; toNotes: LinkNote[] }> {
+  const blockIds = [...new Set(links.flatMap((l) => [l.fromBlockId, l.toBlockId ?? ""]).filter(Boolean))];
+  const noteIds = [...new Set(links.flatMap((l) => [l.fromNoteId ?? "", l.toNoteId ?? ""]).filter(Boolean))];
+  const noteSelect = {
+    id: true,
+    content: true,
+    gist: true,
+    color: true,
+    derivationType: true,
+    section: { select: { hidden: true } },
+  } as const;
+  const live = { section: { notebookId }, status: { not: "REJECTED" as const }, sideChatOfId: null };
+  // A link made before fromWhole existed is whole when its from end covers
+  // the first block with words of its document, whole, and the to end is
+  // the document: what a link drawn in the graph stored.
+  const legacy = links.filter(
+    (l) => !l.fromWhole && l.toBlockId === null && l.startOffset === 0 && blockText.get(l.fromBlockId) === l.quotedText,
+  );
+  const legacyDocs = [...new Set(legacy.map((l) => l.fromDocumentId))];
+  const [sources, named, firstOrders, legacyBlocks] = await Promise.all([
+    blockIds.length > 0
+      ? db.source.findMany({
+          where: { blockId: { in: blockIds }, orphaned: false, layer: null, startTime: null, note: live },
+          orderBy: { id: "asc" },
+          select: { blockId: true, startOffset: true, endOffset: true, quotedText: true, note: { select: noteSelect } },
+        })
+      : [],
+    noteIds.length > 0 ? db.note.findMany({ where: { id: { in: noteIds }, ...live }, select: noteSelect }) : [],
+    legacyDocs.length > 0
+      ? db.block.groupBy({
+          by: ["documentId"],
+          where: { documentId: { in: legacyDocs }, text: { not: "" } },
+          _min: { order: true },
+        })
+      : [],
+    legacy.length > 0
+      ? db.block.findMany({ where: { id: { in: legacy.map((l) => l.fromBlockId) } }, select: { id: true, order: true } })
+      : [],
+  ]);
+  const firstOrder = new Map(firstOrders.map((r) => [r.documentId, r._min.order]));
+  const orderOf = new Map(legacyBlocks.map((b) => [b.id, b.order]));
+  const namedById = new Map(named.map((n) => [n.id, n]));
+  type NoteRow = (typeof named)[number];
+  const view = (note: NoteRow, linked: boolean): LinkNote => ({
+    id: note.id,
+    kind: note.section.hidden ? annotationKind(note) : "note",
+    color: note.color,
+    text: clipWords(markdownPreview(ownWords(note.content)), END_NOTE_CHARS),
+    linked,
+  });
+  const at = (blockId: string | null, start: number | null, end: number | null, linkedId: string | null): LinkNote[] => {
+    const out: LinkNote[] = [];
+    const linked = linkedId ? namedById.get(linkedId) : undefined;
+    if (linked) out.push(view(linked, true));
+    if (blockId === null || start === null || end === null) return out;
+    for (const source of sources) {
+      if (source.blockId !== blockId || out.some((n) => n.id === source.note.id)) continue;
+      const shared = Math.min(end, source.endOffset) - Math.max(start, source.startOffset);
+      if (shared <= 0 || shared * 2 < Math.min(end - start, source.endOffset - source.startOffset)) continue;
+      // A highlight that is only its quote says nothing more than the quote.
+      if (source.note.section.hidden && source.note.color && source.note.content.trim() === source.quotedText.trim()) continue;
+      out.push(view(source.note, false));
+      if (out.length >= END_NOTES_MAX) break;
+    }
+    return out;
+  };
+  return (link) => {
+    const fromWhole =
+      link.fromWhole ||
+      (legacy.includes(link) && orderOf.get(link.fromBlockId) === firstOrder.get(link.fromDocumentId));
+    return {
+      fromWhole,
+      // A whole document's end sits on the title: an annotation there is not the link's.
+      fromNotes: fromWhole ? [] : at(link.fromBlockId, link.startOffset, link.endOffset, link.fromNoteId),
+      toNotes: at(link.toBlockId, link.toStartOffset, link.toEndOffset, link.toNoteId),
+    };
+  };
 }

@@ -86,6 +86,23 @@ const NOTE_PATH = /^\/api\/notes\/[^/]+$/;
 // save indicator (lib/save-state.ts): a call that needs a model too, so the
 // line reads Saving… while the model works, and a stopped call counts as
 // landed.
+/** A recommended link a write just made (SPEC.md §13, lib/links/recommend.ts):
+    the words saved name another document of the project. */
+export type RecommendedLinkNotice = { id: string; toDocumentId: string; toTitle: string; quotedText: string };
+
+/** The window event that carries the recommended links a write made; the
+    recommended link card asks about them (components/links/recommended-link-card.tsx). */
+export const LINKS_RECOMMENDED_EVENT = "dissect:links-recommended";
+
+/** A write's answer that carries recommended links tells the window, so the
+    one card asks about them whichever surface saved the words. */
+function noticeRecommendedLinks(result: unknown): void {
+  if (typeof window === "undefined" || !result || typeof result !== "object") return;
+  const links = (result as { recommendedLinks?: unknown }).recommendedLinks;
+  if (!Array.isArray(links) || links.length === 0) return;
+  window.dispatchEvent(new CustomEvent(LINKS_RECOMMENDED_EVENT, { detail: links as RecommendedLinkNotice[] }));
+}
+
 export async function api<T = unknown>(
   path: string,
   method: "POST" | "PUT" | "PATCH" | "DELETE",
@@ -105,6 +122,7 @@ export async function api<T = unknown>(
     // queue lands it (lib/offline/queue.ts settles the line).
     const failedQueued = Boolean(result && typeof result === "object" && (result as { serverError?: unknown }).serverError);
     endWrite(!failedQueued, failedQueued ? undefined : path.split("?")[0], failedQueued);
+    noticeRecommendedLinks(result);
     return result;
   } catch (err) {
     const answered = Boolean(init?.refusalIsAnswer) && err instanceof ApiError && err.status >= 400 && err.status < 500;

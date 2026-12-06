@@ -33,6 +33,8 @@ import { NoteEditor } from "@/components/outline/note-editor";
 import { NoteHistory } from "@/components/outline/note-history";
 import { sourcesTip } from "@/components/outline/sources-tip";
 import { NoteId } from "@/components/outline/note-id";
+import { LinkHere } from "@/components/links/link-here";
+import { startLinkFromNote } from "@/lib/links/pending";
 import { NoteTitleField, focusBodyEditor, useNoteParts } from "@/components/outline/note-title-field";
 import { SaveStateLabel } from "@/components/outline/save-state";
 import { carriedNoteText, useNoteDraft } from "@/components/outline/use-note-draft";
@@ -443,6 +445,10 @@ const NoteCardBody = memo(function NoteCardBody({
   const cardRef = useRef<HTMLDivElement>(null);
   const isCovered = useIsMergeTarget(note.id);
   const pending = note.status === "PENDING";
+  // The document a link from this note starts in (SPEC.md §13): the first
+  // quote's, else the one the note was written in. None: the note belongs
+  // to the project as a whole and starts no link.
+  const linkDocumentId = note.sources.find((s) => !s.orphaned)?.documentId ?? note.documentId;
   const focused = pending && focusedPending;
   const tray = variant === "tray";
   const pane = variant === "pane";
@@ -887,8 +893,28 @@ const NoteCardBody = memo(function NoteCardBody({
           >
             {t("outline.history")}
           </button>
+          {/* Link (SPEC.md §13): the note is a link's first end; the other
+              end is a passage, an annotation, or another note. */}
+          {canEdit && linkDocumentId && (
+            <button
+              onClick={() =>
+                startLinkFromNote(notebookId, {
+                  noteId: note.id,
+                  documentId: linkDocumentId,
+                  words: note.sources.find((s) => !s.orphaned)?.quotedText ?? markdownPreview(note.content).slice(0, 200),
+                })
+              }
+              data-track="note-link"
+              data-tip={t("reader.linkFromNoteTitle")}
+              className={`text-[11.5px] text-sand-600 hover:text-clay-700 ${TOUCH_HIT}`}
+            >
+              {t("reader.linkFromNote")}
+            </button>
+          )}
         </span>
       )}
+      {/* While a link is pending, the note can be its other end. */}
+      {canEdit && !editing && !merging && !pending && <LinkHere notebookId={notebookId} noteId={note.id} />}
       {row && author && <PersonBadge person={author} size={14} />}
       <span className="ml-auto flex shrink-0 items-center gap-1.5">
         {/* The save state, while editing (SPEC.md §6). */}

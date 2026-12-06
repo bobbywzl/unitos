@@ -14,6 +14,7 @@ import { recordNoteEdit } from "@/lib/notes/edits";
 import { sourcesLeftByQuotes } from "@/lib/notes/quote-sources";
 import { normalizeNoteOrders, movedOrder } from "@/lib/order";
 import { writeNoteOrders } from "@/lib/notes/order-writes";
+import { recommendMentionLinks } from "@/lib/links/recommend";
 import { parseBody } from "@/lib/validate";
 
 const MAX_CONTENT = 50_000;
@@ -356,6 +357,12 @@ async function writeNote(noteId: string, data: PatchData, t: T, keptAs?: string)
             select: { notebookId: true },
           })
         )?.notebookId;
+  // New words or a new quote can name another document of the project: the
+  // mention proposes a link (SPEC.md §13, lib/links/recommend.ts).
+  const recommendedLinks =
+    updated && (data.content !== undefined || data.append !== undefined || added.length > 0)
+      ? await recommendMentionLinks(noteId)
+      : [];
   if (notebookId) await bumpNotebook(notebookId);
   return NextResponse.json(
     updated
@@ -364,6 +371,7 @@ async function writeNote(noteId: string, data: PatchData, t: T, keptAs?: string)
           ...(sourceDropped ? { sourceDropped: true } : {}),
           ...(keptAs ? { keptAs } : {}),
           ...(added.length > 0 ? { addedSourceIds: added } : {}),
+          ...(recommendedLinks.length > 0 ? { recommendedLinks } : {}),
         }
       : updated,
   );
@@ -386,6 +394,9 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ noteId: str
   const kept = await keepNote(noteId);
   const note = await db.note.delete({ where: { id: noteId } }).catch(() => null);
   if (!note) return NextResponse.json({ error: t("api.noteNotFound") }, { status: 404 });
+  // A link the note's mention proposed and nobody accepted goes with the
+  // note (SPEC.md §13). An accepted link stays, on its quote.
+  await db.docLink.deleteMany({ where: { fromNoteId: noteId, recommended: true } });
   await normalizeNoteOrders(note.sectionId);
   const section = await db.section.findUnique({
     where: { id: note.sectionId },

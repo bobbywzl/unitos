@@ -51,8 +51,12 @@ export function GraphOverlay({
   recommended,
   generated,
   linkScansLeft,
+  initial,
   onClose,
 }: {
+  /** The pair and the link the graph opens on: the link whose end the
+      reader just picked a quote for (lib/links/pick.ts). */
+  initial?: { a: string; b: string; linkId: string } | null;
   notebookId: string;
   activeDocumentId: string | null;
   nodes: GraphNode[];
@@ -68,7 +72,22 @@ export function GraphOverlay({
   const { canEdit } = useCollab();
   // The one box at the right of the canvas: a document's or a pair's links,
   // the recommended links, or the generated content.
-  const [side, setSide] = useState<LinkSelection | "recommended" | "generated" | null>(null);
+  const [side, setSide] = useState<LinkSelection | "recommended" | "generated" | null>(
+    initial ? { a: initial.a, b: initial.b } : null,
+  );
+  // Mentions (SPEC.md §13): the annotations and notes that name another
+  // document of the project propose their links when the graph opens, so
+  // the ones written before this rule are in the list too. No model runs.
+  const mentionsAsked = useRef(false);
+  useEffect(() => {
+    if (!canEdit || mentionsAsked.current) return;
+    mentionsAsked.current = true;
+    void api<{ linkCount: number }>(`/api/notebooks/${notebookId}/mention-links`, "POST", {})
+      .then((result) => {
+        if (result.linkCount > 0) router.refresh();
+      })
+      .catch(() => {});
+  }, [canEdit, notebookId, router]);
   const list = typeof side === "string" ? side : null;
   const listOpen = list === "recommended";
   const stored = side !== null && typeof side !== "string" ? side : null;
@@ -333,6 +352,7 @@ export function GraphOverlay({
             onSelect={select}
             onClose={() => select(null)}
             onOpenDocument={onClose}
+            initialOpenId={initial?.linkId}
           />
         )}
         <Presence show={listOpen} exit="menu">

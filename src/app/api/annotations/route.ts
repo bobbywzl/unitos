@@ -10,6 +10,7 @@ import { serverT } from "@/lib/i18n/server";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 import { regionSchema, timeRangeSchema } from "@/lib/video/types";
 import { videoAnchorFor } from "@/lib/video/anchor";
+import { recommendMentionLinks } from "@/lib/links/recommend";
 import { parseBody } from "@/lib/validate";
 
 const anchorSchema = z.object({
@@ -155,8 +156,11 @@ export async function POST(req: Request) {
     },
     include: { sources: true },
   });
+  // A comment that names another document of the project proposes a link
+  // from its passage to that document (SPEC.md §13, lib/links/recommend.ts).
+  const recommendedLinks = comment ? await recommendMentionLinks(note.id) : [];
   await bumpNotebook(data.notebookId);
-  return NextResponse.json(note, { status: 201 });
+  return NextResponse.json(recommendedLinks.length > 0 ? { ...note, recommendedLinks } : note, { status: 201 });
 }
 
 // A page annotation: a note whose source carries the drawn region on a PAGE
