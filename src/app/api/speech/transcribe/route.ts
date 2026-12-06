@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
+import { featureConfigured } from "@/lib/feature-models";
 import { serverT } from "@/lib/i18n/server";
 import { grokConfigured } from "@/lib/video/grok";
 import { NoSpeech } from "@/lib/video/transcribe";
@@ -13,13 +14,14 @@ import { spokenConfigured, spokenText } from "@/lib/voice/spoken";
 // caret or puts in the note box. Nothing is stored: no note is written here
 // and the recording is not kept.
 //
-//   GET  /api/speech/transcribe            → { model, any }
+//   GET  /api/speech/transcribe            → { model, any, clean }
 //   POST /api/speech/transcribe?language=  body: the recording  → { text }
 //
 // GET says what this deploy can do, so the page picks how it listens: `model`
 // when the voice model is set (Gemini 4 Live, lib/voice/live.ts) or the
 // ladder's first rung is (lib/video/grok.ts), `any` when anything can write a
-// recording out. POST asks the voice model, then the ladder
+// recording out, `clean` when the clean-up of voice typing has its model
+// (POST /api/speech/clean). POST asks the voice model, then the ladder
 // (lib/voice/spoken.ts), for the signed-in account, which the cost is
 // counted under. `language` is the language the reader chose for voice
 // typing, a hint for the model.
@@ -33,7 +35,11 @@ const MAX_BYTES = 4 * 1024 * 1024;
 export async function GET() {
   const t = await serverT();
   if (!(await currentUser())) return NextResponse.json({ error: t("common.signInToContinue") }, { status: 401 });
-  return NextResponse.json({ model: liveConfigured() || grokConfigured(), any: spokenConfigured() });
+  return NextResponse.json({
+    model: liveConfigured() || grokConfigured(),
+    any: spokenConfigured(),
+    clean: await featureConfigured("voice-clean"),
+  });
 }
 
 export async function POST(req: Request) {

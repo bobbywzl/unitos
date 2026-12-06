@@ -4,7 +4,10 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { MicIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
+import { caretAt, fieldText, isTextField, replaceRun, type Field, type Run } from "@/components/voice/field-run";
 import { useSpeech } from "@/components/voice/use-speech";
+import { cleanSpoken, VOICE_CLEAN_RUN_CHARS, worthCleaning } from "@/lib/voice/clean";
+import { cleansUp } from "@/lib/voice/dictation";
 import { glueBefore, spokenPieces, VOICE_LANGUAGES } from "@/lib/voice-typing";
 
 const STATUS_MS = 5000;
@@ -25,8 +28,18 @@ const STATUS_MS = 5000;
 // never reads a click on it as a click outside. The words go in as typing does — the box's
 // own input event — so every box keeps its draft, its undo, and its save as
 // for typed words.
+//
+// The clean-up (lib/voice/clean.ts): when the microphone turns off, the
+// words typed by voice since it turned on are written again by AI without
+// the fillers, the false starts, and the repeats, and put in the place of
+// the words typed, as typing does, so Undo brings the words back. A press or
+// a key that would send or close the box waits for the clean-up as it waits
+// for the words. The words stay as typed when the clean-up fails, or when
+// the reader changed them meanwhile.
 
-type Field = HTMLTextAreaElement | HTMLInputElement | HTMLElement;
+// After the microphone turns off, the last words may still land: the
+// clean-up starts once nothing has been typed for this long.
+const CLEAN_AFTER_MS = 700;
 
 const FIELD_SELECTOR = 'textarea, input:not([type]), input[type="text"], input[type="search"], [contenteditable]:not([contenteditable="false"])';
 
@@ -40,9 +53,6 @@ function findField(button: HTMLElement | null, field?: RefObject<Field | null>):
   }
   return null;
 }
-
-const isTextField = (el: Field): el is HTMLTextAreaElement | HTMLInputElement =>
-  el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement;
 
 /** The character before the caret. */
 function charBefore(el: Field): string {
@@ -92,8 +102,8 @@ function typeHeardInto(el: Field, phrase: string, english: boolean, written = fa
 
 // With the voice model the words of the last phrase arrive a moment after
 // they were said (lib/voice/dictation.ts). A press or a key that would close
-// or send the box waits for them, this long at most.
-const WORDS_WAIT_MS = 6000;
+// or send the box waits for them and for their clean-up, this long at most.
+const WORDS_WAIT_MS = 8000;
 
 function wordsIn(waiting: Promise<void>): Promise<void> {
   return Promise.race([waiting, new Promise<void>((resolve) => window.setTimeout(resolve, WORDS_WAIT_MS))]);
@@ -166,13 +176,108 @@ export function VoiceTypingButton({
   const t = useT();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const targetRef = useRef<Field | null>(null);
+  // The clean-up: the run being typed, the runs being cleaned, and whether
+  // any words wait for a clean-up (`unclean`).
+  const runRef = useRef<Run | null>(null);
+  const cleaningRef = useRef<Map<Run, Promise<void>>>(new Map());
+  const abortRef = useRef<AbortController | null>(null);
+  const finishTimerRef = useRef<number | null>(null);
+  const quietRef = useRef(true);
+  const [unclean, setUnclean] = useState(false);
+  const hasUnclean = () =>
+    cleaningRef.current.size > 0 || (runRef.current !== null && worthCleaning(runRef.current.text));
+
+  /** End the run being typed and clean it up: its words are replaced when
+      the answer comes. */
+  const finishRun = () => {
+    const run = runRef.current;
+    runRef.current = null;
+    if (run && worthCleaning(run.text)) {
+      const lead = /^\s*/.exec(run.text)?.[0] ?? "";
+      const trail = /\s*$/.exec(run.text)?.[0] ?? "";
+      abortRef.current ??= new AbortController();
+      const job = cleanSpoken(run.text.trim(), abortRef.current.signal).then((cleaned) => {
+        cleaningRef.current.delete(run);
+        const done = cleaned === null ? null : replaceRun(run, lead + cleaned + trail);
+        if (done) {
+          // The runs after it in the same box moved with the text.
+          for (const other of [runRef.current, ...cleaningRef.current.keys()]) {
+            if (other && other.el === run.el && other.start >= done.end) other.start += done.delta;
+          }
+        }
+        setUnclean(hasUnclean());
+      });
+      cleaningRef.current.set(run, job);
+    }
+    setUnclean(hasUnclean());
+  };
+  const finishRunRef = useRef(finishRun);
+  useEffect(() => {
+    finishRunRef.current = finishRun;
+  });
+
+  /** The microphone is off and no words are on their way: the run is
+      cleaned up once nothing more has been typed for a moment. */
+  const finishWhenQuiet = () => {
+    if (finishTimerRef.current !== null) window.clearTimeout(finishTimerRef.current);
+    finishTimerRef.current = null;
+    if (!quietRef.current || !runRef.current) return;
+    finishTimerRef.current = window.setTimeout(() => {
+      finishTimerRef.current = null;
+      finishRunRef.current();
+    }, CLEAN_AFTER_MS);
+  };
+
   const speech = useSpeech((phrase, english, written) => {
     const el = targetRef.current;
-    if (el) typeHeardInto(el, phrase, english, written);
+    if (!el) return;
+    if (!cleansUp()) {
+      typeHeardInto(el, phrase, english, written);
+      return;
+    }
+    // The phrase joins the run when it is typed where the run ends.
+    if (el.isConnected && document.activeElement !== el) el.focus();
+    const at = caretAt(el);
+    let run = runRef.current;
+    if (run && (run.el !== el || at !== run.start + run.text.length || fieldText(el).slice(run.start, at) !== run.text)) {
+      finishRun();
+      run = null;
+    }
+    // A line break in a rich text box adds no character to its text: the
+    // run ends before a phrase that breaks the line.
+    const breaks =
+      !isTextField(el) && spokenPieces(phrase.trim(), english, written).some((piece) => !("text" in piece));
+    typeHeardInto(el, phrase, english, written);
+    const now = caretAt(el);
+    if (breaks || at === null || now === null || now < at) {
+      finishRun();
+      return;
+    }
+    const start = run ? run.start : at;
+    run = { el, start, text: fieldText(el).slice(start, now) };
+    runRef.current = run;
+    if (run.text.length >= VOICE_CLEAN_RUN_CHARS && /[.!?。！？]\s*$/.test(run.text)) finishRun();
+    else setUnclean(hasUnclean());
+    finishWhenQuiet();
   });
   const { listening, status, interim, pending } = speech;
   const [rect, setRect] = useState<{ left: number; width: number; top: number; bottom: number } | null>(null);
-  const showCard = listening || pending || status !== "";
+  const cleaning = unclean && !listening && !pending;
+  const showCard = listening || pending || cleaning || status !== "";
+
+  useEffect(() => {
+    quietRef.current = !listening && !pending;
+    finishWhenQuiet();
+  }, [listening, pending]);
+
+  // The surface closed: no clean-up lands.
+  useEffect(
+    () => () => {
+      if (finishTimerRef.current !== null) window.clearTimeout(finishTimerRef.current);
+      abortRef.current?.abort();
+    },
+    [],
+  );
 
   // The card sits over the button while it shows, and follows it on scroll.
   // A box above the button (the toolbar's assistant box) keeps its words in
@@ -210,12 +315,27 @@ export function VoiceTypingButton({
   // words, then go on to do what they do: Enter sends the whole box, or types
   // its new line where Enter does not send. In a rich text box Enter goes on at
   // once: the box reads its own text, with the words already in.
-  const { flush } = speech;
+  const { flush: flushWords } = speech;
+  // The words typed, then their clean-up: the promise ends when both are in
+  // the box. Nothing on its way and nothing to clean: no promise.
+  const flush = (): Promise<void> | undefined => {
+    const words = flushWords();
+    if (!words && !hasUnclean()) return undefined;
+    return (words ?? Promise.resolve()).then(async () => {
+      finishRunRef.current();
+      await Promise.all([...cleaningRef.current.values()]);
+    });
+  };
+  const flushRef = useRef(flush);
+  useEffect(() => {
+    flushRef.current = flush;
+  });
   // With the voice model the words are not here yet (`pending`): the press
   // or the key is held until they are typed, then played again (holdPress),
   // and the same holds for a moment after the microphone is turned off.
   useEffect(() => {
-    if (!listening && !pending) return;
+    if (!listening && !pending && !unclean) return;
+    const flush = () => flushRef.current();
     const onDown = (e: PointerEvent) => {
       if (replaying) return;
       const target = e.target instanceof Node ? e.target : null;
@@ -245,7 +365,7 @@ export function VoiceTypingButton({
       document.addEventListener("pointerup", onUp, true);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (!e.isTrusted || (!speech.interim.trim() && !pending)) return;
+      if (!e.isTrusted || (!speech.interim.trim() && !pending && !unclean)) return;
       const target = e.target;
       // The key goes on once the words are in: after a frame for the
       // browser's speech service, which has them now, and when the model's
@@ -305,7 +425,7 @@ export function VoiceTypingButton({
       document.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [listening, pending, flush, speech.interim]);
+  }, [listening, pending, unclean, speech.interim]);
 
   // The box left the page (a card closed, a message sent and the box went):
   // the microphone turns off.
@@ -324,6 +444,7 @@ export function VoiceTypingButton({
     }
     const el = findField(buttonRef.current, field);
     if (!el) return;
+    if (runRef.current && runRef.current.el !== el) finishRun();
     targetRef.current = el;
     if (speech.start()) el.focus();
   }
@@ -335,7 +456,7 @@ export function VoiceTypingButton({
         ? t("docsTyping.voiceBlocked")
         : status === "trouble"
           ? t("docsTyping.voiceTrouble")
-          : interim || (pending ? t("docsTyping.writing") : t("docsTyping.listening"));
+          : interim || (pending ? t("docsTyping.writing") : cleaning ? t("docsTyping.cleaning") : t("docsTyping.listening"));
   const label = listening ? t("docsTyping.clickToStop") : t("docsTyping.clickToSpeak");
 
   return (

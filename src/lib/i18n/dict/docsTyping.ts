@@ -114,6 +114,7 @@ export const en = {
   clickToStop: "Click to stop",
   listening: "Listening…",
   writing: "Writing what you said…",
+  cleaning: "Cleaning up…",
   voiceUnsupported: "Voice typing does not work in this browser. Try Chrome, Edge, or Safari.",
   voiceTrouble: "We're having trouble hearing you.",
   voiceBlocked: "Allow the microphone to type with your voice.",
