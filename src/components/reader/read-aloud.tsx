@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { READING_LINE_PX } from "@/lib/reading-position";
 import { speakText } from "@/lib/voice/browser-voice";
+import { readVoiceChoice } from "@/lib/voice/choice";
 import { fetchSpeech, pcmRate, PcmVoice, voiceContext } from "@/lib/voice/pcm";
+import {
+  labeledSpeakers,
+  speakersLikely,
+  spokenAs,
+  voicesOf,
+  type SpeakerVoice,
+  type SpeakerVoices,
+} from "@/lib/voice/speakers";
 
 // Read aloud for the whole document (SPEC.md §6, Voice): the button beside
 // Collapse reads the document from the block at the reading position to the
@@ -14,6 +23,11 @@ import { fetchSpeech, pcmRate, PcmVoice, voiceContext } from "@/lib/voice/pcm";
 // one plays, so the reading runs on without gaps. The block being read
 // carries the read-aloud mark, drawn over the pane, never in the text, and
 // the pane follows it while the reader has not scrolled away.
+//
+// A document that is a conversation is read in speaker voices
+// (lib/voice/speakers.ts): each speaker's blocks in a voice of their own,
+// every other block in the voice picked in Settings. The browser voice has
+// one voice and reads every block in it.
 
 /** The blocks that are read: words, not figures, code, tables, or math. */
 const READ_TYPES = new Set(["PARAGRAPH", "HEADING", "LIST"]);
@@ -22,7 +36,12 @@ const MAX_PIECE_CHARS = 3500;
 /** The blocks fetched ahead of the one playing. */
 const PREFETCH = 2;
 
-export type ReadPiece = { blockId: string; text: string };
+export type ReadPiece = {
+  blockId: string;
+  text: string;
+  /** A speaker of a conversation speaks the piece: the speaker's voice reads it. */
+  speaker?: SpeakerVoice;
+};
 export type ReadAloudState = "idle" | "loading" | "playing" | "paused";
 
 /** Whether the document has words to read. */
@@ -32,17 +51,54 @@ export function hasReadableBlocks(blocks: { type: string; text: string }[]): boo
 
 /** The pieces read from the block `fromId` (the first block when absent or
     not found) to the end: one per block, a long block cut at its sentence
-    ends into pieces of at most MAX_PIECE_CHARS. */
-export function readPieces(blocks: { id: string; type: string; text: string }[], fromId: string | null): ReadPiece[] {
+    ends into pieces of at most MAX_PIECE_CHARS. With `voices`, a speaker's
+    block is a piece in the speaker's voice, and its label is read once. */
+export function readPieces(
+  blocks: { id: string; type: string; text: string }[],
+  fromId: string | null,
+  voices: SpeakerVoices | null = null,
+): ReadPiece[] {
   const start = Math.max(0, fromId ? blocks.findIndex((b) => b.id === fromId) : 0);
   const pieces: ReadPiece[] = [];
+  const voiceOf = voices ? voicesOf(voices.speakers, readVoiceChoice()) : [];
+  const introduced = new Set<number>();
   for (const block of blocks.slice(start)) {
     if (!READ_TYPES.has(block.type)) continue;
-    const text = spoken(block.type, block.text);
-    if (!text) continue;
-    for (const part of cut(text)) pieces.push({ blockId: block.id, text: part });
+    const said = spokenAs(block.id, spoken(block.type, block.text), voices, introduced);
+    if (!said.text) continue;
+    const speaker = said.speaker === null ? undefined : voiceOf[said.speaker];
+    for (const part of cut(said.text)) pieces.push({ blockId: block.id, text: part, ...(speaker ? { speaker } : {}) });
   }
   return pieces;
+}
+
+/** How long a reading waits for the document's speaker voices. */
+const SPEAKER_VOICES_WAIT_MS = 8_000;
+
+/** The document's speaker voices, for a reading that starts now; null when
+    it has none. No request for a document with no sign of a conversation.
+    When the answer does not come in time, the document's own labels give
+    each speaker a voice, and the answer is stored for the next reading. */
+export async function fetchSpeakerVoices(
+  documentId: string,
+  title: string,
+  blocks: { id: string; type: string; text: string }[],
+): Promise<SpeakerVoices | null> {
+  if (!speakersLikely(title, blocks)) return null;
+  try {
+    const res = await fetch(`/api/documents/${encodeURIComponent(documentId)}/speaker-voices`, {
+      method: "POST",
+      signal: AbortSignal.timeout(SPEAKER_VOICES_WAIT_MS),
+    });
+    if (res.ok) {
+      const voices = (await res.json()) as SpeakerVoices;
+      if (Array.isArray(voices.speakers) && voices.blocks) return voices.speakers.length > 0 ? voices : null;
+    }
+  } catch (err) {
+    console.warn("[voice] no speaker voices in time:", err);
+  }
+  const labeled = labeledSpeakers(blocks);
+  return labeled ? { speakers: labeled.names.map((name) => ({ name, gender: null })), blocks: labeled.blocks } : null;
 }
 
 /** A block's words as the voice reads them: a list's bullets go, and each
@@ -182,7 +238,7 @@ export function useReadAloud({
       if (browserOnly.current) return { browser: true };
       let res: Response;
       try {
-        res = await fetchSpeech(piece.text, signal);
+        res = await fetchSpeech(piece.text, signal, piece.speaker);
       } catch (err) {
         if (signal.aborted) throw err;
         // No answer in time, or no network: the browser voice reads the rest.
@@ -326,13 +382,14 @@ export function useReadAloud({
     playRef.current = playFrom;
   }, [playFrom]);
 
-  /** Read `list` from its first piece. Called from the button's press. */
+  /** Read `list` from its first piece. Called from the button's press. A
+      list that is still coming (the speaker voices are asked for) holds the
+      reading at loading until it comes. */
   const start = useCallback(
-    (list: ReadPiece[]) => {
+    (list: ReadPiece[] | Promise<ReadPiece[]>) => {
       stop();
-      if (list.length === 0) return;
+      if (Array.isArray(list) && list.length === 0) return;
       const r = run.current;
-      pieces.current = list;
       browserOnly.current = false;
       abort.current = new AbortController();
       // The press lets the voice model's stream sound too.
@@ -344,7 +401,23 @@ export function useReadAloud({
       void el.play().catch(() => {}).finally(() => URL.revokeObjectURL(quiet));
       // Warm the browser's voice list: the 503 fallback needs it loaded.
       window.speechSynthesis?.getVoices();
-      void playFrom(0, r);
+      const begin = (ready: ReadPiece[]) => {
+        if (r !== run.current) return;
+        if (ready.length === 0) {
+          stop();
+          return;
+        }
+        pieces.current = ready;
+        void playFrom(0, r);
+      };
+      if (Array.isArray(list)) {
+        begin(list);
+        return;
+      }
+      setState("loading");
+      void list.then(begin, () => {
+        if (r === run.current) stop();
+      });
     },
     [playFrom, stop],
   );

@@ -91,6 +91,7 @@ export default async function AdminGatewayPage() {
     visualize: t("admin.featVisualize"),
     voice: t("admin.featVoice"),
     "voice-clean": t("admin.featVoiceClean"),
+    "speaker-voices": t("admin.featSpeakerVoices"),
     organize: t("admin.featOrganize"),
     "note-assistant": t("admin.featNoteAssistant"),
     suggest: t("admin.featSuggest"),

@@ -533,6 +533,12 @@ model Document {
   // each core with the hash of the block text it was written from. Built
   // when the reader presses Collapse, for the blocks with no current core.
   collapse          Json?
+  // Speaker voices (SPEC.md §6, Voice): who speaks each block of a document
+  // that is a conversation — {v, hash, speakers: [{name, gender}], blocks:
+  // {blockId: [speaker index, label length]}}, with the hash of the text it
+  // was found in. Found when Read aloud first reads the document; no
+  // speakers stored = not a conversation. Null = never looked for.
+  speakerVoices     Json?
   references    Json? // the article's reference list, extracted at ingest: [{id, label, text, url}]
   video         VideoAsset? // set = video document; the reader renders the video pane (SPEC.md §11)
   images        ImageAsset[] // images the parse captured (chart animations)
