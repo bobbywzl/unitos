@@ -1,6 +1,6 @@
 import {
   ANSWER_LENGTH,
-  answerLanguage,
+  typedLanguage,
   CORE_RULE,
   profileLines,
   SPECIFICITY_RULE,
@@ -37,6 +37,6 @@ export function askPrompt(ctx: PromptCtx): string {
     SPECIFICITY_RULE,
     STYLE_RULE,
     ...(ctx.web ? ["", ...WEB_LINES] : []),
-    answerLanguage(ctx.lang),
+    typedLanguage(ctx.lang, "question"),
   ].join("\n");
 }

@@ -1,7 +1,7 @@
 import type { Lang } from "@/lib/i18n/config";
 import {
   ANSWER_LENGTH,
-  answerLanguage,
+  typedLanguage,
   CORE_RULE,
   profileLines,
   readerNotesText,
@@ -81,7 +81,7 @@ export function noteAssistantPrompt(ctx: NoteAssistantCtx): string {
     SPECIFICITY_RULE,
     STYLE_RULE,
     ...(ctx.web ? ["", ...WEB_LINES] : []),
-    answerLanguage(ctx.lang),
+    typedLanguage(ctx.lang, "message"),
     "The note's own words keep the note's language unless the message asks to translate them.",
     "",
     'Return ONLY JSON: {"reply": "<markdown>", "content": "<the whole note as markdown>" or null}',
