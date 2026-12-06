@@ -12,6 +12,7 @@ import { listSheet, markersAsWords } from "@/components/docs/toolbar/lists";
 import { namedStyleSheet } from "@/components/docs/toolbar/styles";
 import { fragmentToMarkdown } from "@/components/docs/typing/markdown";
 import { deriveBlocks, withoutSuggestions } from "@/lib/docs/blocks";
+import { downloadWithNotes, notesPart } from "@/lib/export/notes-choice";
 import type { PageSetup, RichNode } from "@/lib/docs/schema";
 import { KATEX_MACROS } from "@/lib/katex";
 
@@ -21,7 +22,11 @@ import { KATEX_MACROS } from "@/lib/katex";
 // Viewing mode shows it; PDF is the print dialog's Save as PDF. An import's
 // figure object (§30) goes in the web page as the page draws it, a PDF
 // figure's crop inside, and in Markdown as its pictures over its caption;
-// a page start adds nothing to any of them.
+// a page start adds nothing to any of them. With notes on (the Download
+// menu's choice, lib/export/notes-choice.ts) Word, the web page, Markdown,
+// and plain text end with the document's annotations and the project's notes
+// on it, as the server writes them (lib/export/notes.ts); PDF is the page as
+// it prints, the notes on pages of their own after its last.
 
 export type DownloadFormat = "docx" | "pdf" | "txt" | "html" | "md";
 
@@ -164,9 +169,10 @@ function plainText(doc: PMNode): string {
     .join("\n");
 }
 
-/** Markdown, its images at the end as data addresses, as Google Docs writes them. */
-function markdown(doc: PMNode, images: Map<string, string>): string {
-  let md = fragmentToMarkdown(doc.content);
+/** Markdown, then the notes, its images at the end as data addresses, as
+    Google Docs writes them. */
+function markdown(doc: PMNode, images: Map<string, string>, notes: string): string {
+  let md = fragmentToMarkdown(doc.content).trimEnd() + notes.trimEnd();
   const refs: string[] = [];
   for (const [src, data] of images) {
     const key = `image${refs.length + 1}`;
@@ -281,8 +287,26 @@ async function webPage(editor: Editor, doc: PMNode, title: string, setup: PageSe
 export async function downloadDocument(editor: Editor, format: DownloadFormat): Promise<void> {
   const ctx = insertContext(editor);
   if (!ctx) return;
+  const withNotes = downloadWithNotes();
   if (format === "pdf") {
     toast(ctx.t("docsPage.choosePdf"), editor);
+    // The notes print on pages of their own after the document's last
+    // (.docs-print-notes, css/page.css): on the page for the print only.
+    const notes = withNotes ? await notesPart(ctx.documentId, ctx.notebookId, "html") : "";
+    const sheet = editor.view.dom.closest(".docs-page");
+    let part: HTMLElement | null = null;
+    if (notes && sheet) {
+      part = document.createElement("div");
+      part.className = "docs-print-notes";
+      part.setAttribute("aria-hidden", "true");
+      // The server escaped every word of it (lib/export/notes.ts notesHtml).
+      part.innerHTML = notes;
+      sheet.after(part);
+      const drop = () => part?.remove();
+      window.addEventListener("afterprint", drop, { once: true });
+      // A browser that fires no afterprint: the part goes anyway.
+      window.setTimeout(drop, 10 * 60_000);
+    }
     // The toast shows before the print dialog takes the page.
     window.setTimeout(() => window.print(), 300);
     return;
@@ -292,21 +316,24 @@ export async function downloadDocument(editor: Editor, format: DownloadFormat): 
     if (format === "docx") {
       // The server reads the stored copy: the typing waiting to save goes first.
       await flushDocument(ctx.documentId);
-      const res = await fetch(`/api/documents/${ctx.documentId}/export?format=docx`);
+      const res = await fetch(`/api/documents/${ctx.documentId}/export?format=docx${withNotes ? `&notes=${encodeURIComponent(ctx.notebookId)}` : ""}`);
       if (res.ok) save(await res.blob(), `${title}.docx`);
       else toast(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? ctx.t("common.requestFailed"), editor);
       return;
     }
     const doc = editor.state.doc.copy(viewed(editor.state.doc.content, editor.schema));
+    const notes = withNotes ? await notesPart(ctx.documentId, ctx.notebookId, format) : "";
     if (format === "txt") {
-      save(new Blob([plainText(doc)], { type: "text/plain;charset=utf-8" }), `${title}.txt`);
+      save(new Blob([plainText(doc) + (notes ? `\n${notes}` : "")], { type: "text/plain;charset=utf-8" }), `${title}.txt`);
       return;
     }
     if (format === "md") {
       const md = withFigurePictures(editor, doc);
-      save(new Blob([markdown(md, await imageData(imageSrcs(md)))], { type: "text/markdown;charset=utf-8" }), `${title}.md`);
+      save(new Blob([markdown(md, await imageData(imageSrcs(md)), notes)], { type: "text/markdown;charset=utf-8" }), `${title}.md`);
     } else {
-      save(new Blob([await webPage(editor, doc, title, ctx.pageSetup)], { type: "text/html;charset=utf-8" }), `${title}.html`);
+      const page = await webPage(editor, doc, title, ctx.pageSetup);
+      const at = page.lastIndexOf("</body>");
+      save(new Blob([notes && at >= 0 ? `${page.slice(0, at)}${notes}\n${page.slice(at)}` : page], { type: "text/html;charset=utf-8" }), `${title}.html`);
     }
   } catch {
     toast(ctx.t("common.requestFailed"), editor);
