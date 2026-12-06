@@ -371,6 +371,14 @@ export const VOICE_CLEAN_MODEL = CLAUDE_HAIKU_5_5;
 export const VOICE_CLEAN_EFFORT: KimiEffort = "low";
 export const VOICE_CLEAN_MAX_OUTPUT_TOKENS = 4096;
 
+// The conversation title (SPEC.md §7): the phrase the conversations list
+// shows for a conversation of the sidebar assistant, written once from its
+// first message and first answer. A few words from a short text, so the
+// cheapest Claude at the lowest effort.
+export const CONVERSATION_TITLE_MODEL = CLAUDE_HAIKU_5_5;
+export const CONVERSATION_TITLE_EFFORT: KimiEffort = "low";
+export const CONVERSATION_TITLE_MAX_OUTPUT_TOKENS = 2048;
+
 // The grammar check of the page editor and the note editor (SPEC.md §29): a
 // few paragraphs per call, each paragraph's mistakes as the exact wrong
 // words, the replacement, and why. It runs in the background as the reader

@@ -232,6 +232,7 @@ export const zh: Record<keyof typeof en, string> = {
   featNoteAssistant: "笔记的助手",
   featSuggest: "助手的建议",
   featStarter: "助手栏的开场问题",
+  featConversationTitle: "对话标题",
   featFind: "视频查找",
   featAsk: "按时间段提问",
   featFormalize: "整理逐字稿",
