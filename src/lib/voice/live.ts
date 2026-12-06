@@ -1,6 +1,7 @@
 import type { Dispatcher } from "undici";
 import { providerKey } from "@/lib/gateway";
 import { recordUsage } from "@/lib/usage";
+import { LIVE_VOICES, type VoiceChoice } from "@/lib/voice/choice";
 
 // Gemini 4 Live (Google, 2 Dec 2026; SPEC.md §6): the voice model. It reads
 // text aloud (Read aloud, on a selection and on the document) and writes out
@@ -86,8 +87,13 @@ type Session = {
 // accepts is kept for the process.
 let modalitiesAtTop = false;
 
-function setupMessage(setup: Record<string, unknown>): unknown {
-  const modalities = { responseModalities: ["AUDIO"] };
+// `voice` names the prebuilt voice that speaks (speechConfig, beside
+// responseModalities); without it the model speaks in its default voice.
+function setupMessage({ voice, ...setup }: Record<string, unknown>): unknown {
+  const modalities = {
+    responseModalities: ["AUDIO"],
+    ...(typeof voice === "string" ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } : {}),
+  };
   return {
     setup: {
       model: `models/${GEMINI_LIVE_MODEL}`,
@@ -186,7 +192,7 @@ async function liveSession(
     await session(setup, deadline, run);
   } catch (err) {
     if (!(err instanceof LiveRefused)) throw err;
-    if (/unknown name|invalid json|cannot find field|responseModalities|generationConfig/i.test(err.message)) {
+    if (/unknown name|invalid json|cannot find field|responseModalities|generationConfig|speechConfig/i.test(err.message)) {
       modalitiesAtTop = !modalitiesAtTop;
       try {
         await session(setup, deadline, run);
@@ -219,9 +225,9 @@ const READ_RULE =
 
 /** Read `text` aloud in one session. `onAudio` gets the voice's PCM
     (LIVE_VOICE_RATE) as it comes. Throws when no audio came. */
-async function liveSpeakOne(text: string, deadline: number, onAudio: (pcm: Buffer) => void): Promise<number> {
+async function liveSpeakOne(text: string, voice: string, deadline: number, onAudio: (pcm: Buffer) => void): Promise<number> {
   let bytes = 0;
-  await liveSession({ systemInstruction: { parts: [{ text: READ_RULE }] } }, deadline, ({ send, done }) => ({
+  await liveSession({ systemInstruction: { parts: [{ text: READ_RULE }] }, voice }, deadline, ({ send, done }) => ({
     onReady: () => send({ realtimeInput: { text: `Read this text aloud, word for word:\n\n${text}` } }),
     onMessage: (message) => {
       for (const chunk of pcmChunks(message)) {
@@ -269,7 +275,7 @@ export type LiveSpeech = {
     whole text is read. */
 export async function liveSpeech(
   text: string,
-  opts: { userId: string | null; startBy: number; deadline: number },
+  opts: { userId: string | null; voice: VoiceChoice; startBy: number; deadline: number },
 ): Promise<LiveSpeech> {
   if (!liveReady()) throw new Error("Gemini Live is not set");
   const parts = speechParts(text);
@@ -280,7 +286,7 @@ export async function liveSpeech(
     (part, i) =>
       new Promise<void>((resolve, reject) => {
         let first = true;
-        liveSpeakOne(part, opts.deadline, (pcm) => {
+        liveSpeakOne(part, LIVE_VOICES[opts.voice], opts.deadline, (pcm) => {
           state[i].chunks.push(pcm);
           state[i].wake();
           if (first) {

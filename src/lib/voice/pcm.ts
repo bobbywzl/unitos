@@ -1,3 +1,5 @@
+import { readVoiceChoice } from "@/lib/voice/choice";
+
 // PCM for the voice model (Gemini 4 Live, lib/voice/live.ts), in the
 // browser. The model hears raw 16-bit PCM at 16 kHz and speaks raw 16-bit
 // PCM at 24 kHz; a browser records compressed audio (webm, mp4) and plays
@@ -77,7 +79,7 @@ export async function fetchSpeech(text: string, signal?: AbortSignal): Promise<R
     return await fetch("/api/speech", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, voice: readVoiceChoice() }),
       signal: control.signal,
     });
   } finally {

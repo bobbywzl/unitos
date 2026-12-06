@@ -81,7 +81,7 @@ export const zh: Record<keyof typeof en, string> = {
   dataDriveNone: "未关联",
   dataDriveDesc: "已关联时：一个刷新令牌，Unitos 在你添加 Drive 文件时用它读取该文件。取消关联即撤销。",
   dataBrowser: "仅在你的浏览器中",
-  dataBrowserValue: "语言 Cookie、主题、尚未保存的输入文字、本设备上排队的离线工作，以及已离线保存项目的离线副本。",
+  dataBrowserValue: "语言 Cookie、主题、语音、尚未保存的输入文字、本设备上排队的离线工作，以及已离线保存项目的离线副本。",
   dataOffline: "已离线保存的项目",
   dataOfflineDesc: "每个离线副本是该项目的页面和图片，存在此浏览器的缓存中。退出登录会移除它们。",
   dataLogs: "服务器日志",
@@ -91,5 +91,8 @@ export const zh: Record<keyof typeof en, string> = {
   theme: "主题",
   themeLight: "浅色",
   themeDark: "深色",
+  voice: "语音",
+  voiceFemale: "女声",
+  voiceMale: "男声",
   more: "更多",
 };

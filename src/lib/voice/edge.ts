@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Dispatcher } from "undici";
+import type { VoiceChoice } from "@/lib/voice/choice";
 
 // Free voice engine: Microsoft Edge's read-aloud service — the neural voices
 // the Edge browser ships, over its public websocket, no key. Protocol matches
@@ -19,13 +20,15 @@ const OPEN_MS = 6_000;
 // The service rejects ssml messages whose escaped text exceeds 4096 bytes.
 const MAX_MESSAGE_BYTES = 4096;
 
-// One voice per language, both neural: Chinese characters → Xiaoxiao,
-// everything else → Ava multilingual (reads stray non-English words too).
+// One voice per language and per voice picked in Settings, all neural:
+// Chinese characters → Xiaoxiao (female) or Yunxi (male), everything else →
+// Ava or Andrew multilingual (they read stray non-English words too).
 // Long form because that is what the Edge browser sends.
-export function edgeVoiceFor(text: string): string {
-  return /[一-鿿]/.test(text)
-    ? "Microsoft Server Speech Text to Speech Voice (zh-CN, XiaoxiaoNeural)"
-    : "Microsoft Server Speech Text to Speech Voice (en-US, AvaMultilingualNeural)";
+export function edgeVoiceFor(text: string, voice: VoiceChoice = "female"): string {
+  const name = /[一-鿿]/.test(text)
+    ? voice === "male" ? "zh-CN, YunxiNeural" : "zh-CN, XiaoxiaoNeural"
+    : voice === "male" ? "en-US, AndrewMultilingualNeural" : "en-US, AvaMultilingualNeural";
+  return `Microsoft Server Speech Text to Speech Voice (${name})`;
 }
 
 // Sec-MS-GEC: SHA-256 of the Windows file time (100ns ticks, floored to the
@@ -213,8 +216,8 @@ async function synthesizeChunk(escapedText: string, voice: string, deadline: num
 /** The full text as one MP3 buffer. Chunks synthesize concurrently, one
     connection each, and concatenate in order. Throws on any failure — the
     caller decides the fallback. */
-export async function edgeSpeech(text: string, timeoutMs = 40_000): Promise<Buffer> {
-  const voice = edgeVoiceFor(text);
+export async function edgeSpeech(text: string, timeoutMs = 40_000, choice: VoiceChoice = "female"): Promise<Buffer> {
+  const voice = edgeVoiceFor(text, choice);
   const deadline = Date.now() + timeoutMs;
   const parts = await Promise.all(
     splitForEdge(text).map((chunk) => synthesizeChunk(chunk, voice, deadline)),

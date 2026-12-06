@@ -11,6 +11,7 @@ import { api, ApiError } from "@/lib/api";
 import { ACCOUNT_HEADER } from "@/lib/constants";
 import { tabAccount } from "@/lib/tab-account";
 import { clearSaved } from "@/lib/offline/saved";
+import { DEFAULT_VOICE, readVoiceChoice, setVoiceChoice, subscribeVoiceChoice, VOICE_CHOICES, type VoiceChoice } from "@/lib/voice/choice";
 import type { TierState } from "@/lib/tiers";
 
 type Theme = "light" | "dark";
@@ -19,6 +20,8 @@ const THEMES: { value: Theme; label: TKey }[] = [
   { value: "light", label: "settings.themeLight" },
   { value: "dark", label: "settings.themeDark" },
 ];
+
+const VOICE_LABELS: Record<VoiceChoice, TKey> = { female: "settings.voiceFemale", male: "settings.voiceMale" };
 
 // Theme lives in localStorage; the layout script applies it on load. The theme
 // is the one picked here (light until then); the device's setting never
@@ -146,8 +149,8 @@ const fieldLabel = "text-xs text-sand-700";
 const secondaryButton =
   "shrink-0 rounded-full border border-line px-4 py-1.5 text-xs font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40";
 
-// Settings: one Profile section (picture, name, symbol, background), Language
-// and Theme (two big buttons each), then the More button, which opens the
+// Settings: one Profile section (picture, name, symbol, background), Language,
+// Theme, and Voice (two big buttons each), then the More button, which opens the
 // More page (/settings/more, components/settings-more.tsx).
 // Changes save automatically. Settings has no color control: the stored
 // color is sent back as it is with every save, so it is kept.
@@ -168,6 +171,7 @@ export function SettingsForm({
 }) {
   const t = useT();
   const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "light");
+  const voice = useSyncExternalStore(subscribeVoiceChoice, readVoiceChoice, () => DEFAULT_VOICE);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [name, setName] = useState(account?.name ?? "");
@@ -464,7 +468,7 @@ export function SettingsForm({
         )}
       </section>
 
-      {/* Language and Theme: two big buttons each, under the heading. */}
+      {/* Language, Theme, and Voice: two big buttons each, under the heading. */}
       <section className="space-y-3">
         <h2 className={sectionTitle}>{t("settings.language")}</h2>
         <LangSwitcher tone="big" />
@@ -480,6 +484,23 @@ export function SettingsForm({
               className={bigChoice(theme === th.value)}
             >
               {t(th.label)}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Voice: the voice that reads aloud. */}
+      <section className="space-y-3">
+        <h2 className={sectionTitle}>{t("settings.voice")}</h2>
+        <div className="grid grid-cols-2 gap-3">
+          {VOICE_CHOICES.map((v) => (
+            <button
+              key={v}
+              onClick={() => setVoiceChoice(v)}
+              aria-pressed={voice === v}
+              className={bigChoice(voice === v)}
+            >
+              {t(VOICE_LABELS[v])}
             </button>
           ))}
         </div>
