@@ -92,7 +92,6 @@ Supabase instead of Neon works too: enable the `vector` extension, then set `DAT
    - `APPLE_CLIENT_ID` (Services ID), `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (.p8 contents) — Sign in with Apple; return URL: `<origin>/api/auth/apple/callback`
    - `RESEND_API_KEY`, `EMAIL_FROM` — email sign-in with a confirmation link; the account is created only when the link is clicked
    - `XAI_API_KEY` — the voice model, Grok Voice Transcribe 2.0 (2.3% word error rate at $0.10 an hour of audio): first for uploads and YouTube audio, voice commands, and spoken notes, and it turns voice typing from the browser's speech service to the model, one request per phrase
-   - `SUPADATA_API_KEY` — the transcript service for YouTube videos (Supadata): it answers when YouTube bot-checks the server's IP
    - `DEEPGRAM_API_KEY` — transcription when the voice model is unset or fails (Deepgram Nova-3)
    - `GROQ_API_KEY` — the same, after Deepgram (Groq Whisper)
    - `OPENAI_API_KEY` — the same, after Groq (OpenAI Whisper)

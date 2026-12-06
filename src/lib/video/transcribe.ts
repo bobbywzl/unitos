@@ -21,7 +21,6 @@ import { normalizeSegments, type TranscriptSegment } from "@/lib/video/segments"
 import { MAX_VIDEO_BYTES, parseTimeInput } from "@/lib/video/types";
 import { youtubeWatchUrl } from "@/lib/video/youtube";
 import { youtubeAudio } from "@/lib/video/youtube-audio";
-import { serviceTranscript } from "@/lib/video/transcript-service";
 
 export { groupSegments, normalizeSegments, type TranscriptSegment } from "@/lib/video/segments";
 
@@ -29,10 +28,7 @@ export { groupSegments, normalizeSegments, type TranscriptSegment } from "@/lib/
 //   YouTube video:  caption tracks from YouTube's player API — the transcript
 //                   YouTube itself shows (ANDROID, IOS, then ANDROID_VR
 //                   client, then the watch page) → the same captions read by
-//                   a real browser, where one is configured → the
-//                   transcript service (lib/video/transcript-service.ts:
-//                   it reads the video from its own network, where YouTube
-//                   asks for no bot check) → the audio
+//                   a real browser, where one is configured → the audio
 //                   stream downloads and takes the upload ladder (the
 //                   smallest stream, split for Whisper at its segment
 //                   boundaries: $0.04 an hour, no video tokens) → Gemini
@@ -179,10 +175,6 @@ export async function transcribe(
       ? [
           ["YouTube captions", () => youtubeCaptions(source.youtubeId)],
           ["YouTube captions (browser)", () => browserCaptions(source.youtubeId)],
-          [
-            "Transcript service",
-            () => serviceTranscript(source.youtubeId, { deadline: opts.deadline, userId: opts.userId ?? null }),
-          ],
           ["YouTube audio", () => youtubeAudioRung(source.youtubeId, opts)],
           ["Gemini", () => geminiYouTube(source.youtubeId, opts.userId ?? null)],
         ]
