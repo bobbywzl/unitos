@@ -5,6 +5,7 @@ import { gatewayConfigured, gatewayHeaders, gatewayModelId, gatewayUrl, keyFor, 
 import { serverT } from "@/lib/i18n/server";
 import { recordUsage } from "@/lib/usage";
 import { parseBody } from "@/lib/validate";
+import { DEFAULT_VOICE } from "@/lib/voice/choice";
 import { EDGE_TTS_MODEL, edgeSpeech } from "@/lib/voice/edge";
 import { LIVE_VOICE_RATE, liveReady, liveSpeech } from "@/lib/voice/live";
 
@@ -16,6 +17,7 @@ export const maxDuration = 120;
 //    page plays while it streams (PcmVoice, lib/voice/pcm.ts). The answer starts once the
 //    voice has started, so a failure still reaches the next voice.
 // 2. The Edge voice: free neural voices, no key, Chinese and English alike.
+// Both read in the voice picked in Settings, Female or Male.
 // 3. OpenAI TTS (model gpt-4o-mini-tts, voice alloy), when OPENAI_API_KEY is
 //    set (under the gateway, its speech route with the app key).
 // When none reads it — out of service, out of quota (429), no key — the
@@ -24,6 +26,8 @@ export const maxDuration = 120;
 const TTS_MODEL = "gpt-4o-mini-tts";
 const speechSchema = z.object({
   text: z.string().min(1).max(4096),
+  // The voice picked in Settings (lib/voice/choice.ts).
+  voice: z.enum(["female", "male"]).default(DEFAULT_VOICE),
 });
 
 export async function POST(req: Request) {
@@ -41,6 +45,7 @@ export async function POST(req: Request) {
       // (SPEECH_WAIT_MS), and the Edge voice needs the rest.
       const { audio } = await liveSpeech(data.text, {
         userId,
+        voice: data.voice,
         startBy: Date.now() + 5_000,
         deadline: Date.now() + 110_000,
       });
@@ -53,7 +58,7 @@ export async function POST(req: Request) {
   try {
     // 9 s: a voice that takes longer holds the reader in silence; the
     // browser voice reads instead.
-    const audio = await edgeSpeech(data.text, 9_000);
+    const audio = await edgeSpeech(data.text, 9_000, data.voice);
     recordUsage({ userId, feature: "voice", model: EDGE_TTS_MODEL }, { inputTokens: tokens, outputTokens: tokens });
     return new Response(new Uint8Array(audio), { headers: { "Content-Type": "audio/mpeg" } });
   } catch (err) {

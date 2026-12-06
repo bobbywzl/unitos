@@ -94,7 +94,7 @@ export const en = {
   dataDriveDesc: "Linked: a refresh token Unitos uses to read a Drive file when you add it. Unlink revokes it.",
   dataBrowser: "In your browser only",
   dataBrowserValue:
-    "Language cookie, theme, typed words not saved yet, offline work queued on this device, and the offline copies of saved projects.",
+    "Language cookie, theme, voice, typed words not saved yet, offline work queued on this device, and the offline copies of saved projects.",
   dataOffline: "Projects saved for offline",
   dataOfflineDesc: "Each copy is the project's pages and images in this browser's cache. Sign out removes them.",
   dataLogs: "Server logs",
@@ -104,5 +104,8 @@ export const en = {
   theme: "Theme",
   themeLight: "Light",
   themeDark: "Dark",
+  voice: "Voice",
+  voiceFemale: "Female",
+  voiceMale: "Male",
   more: "More",
 };

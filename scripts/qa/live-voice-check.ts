@@ -41,7 +41,7 @@ async function main() {
   check("a 24 kHz WAV is not", wavPcm(new Uint8Array(await wavOf(recording(1, true), 24_000).arrayBuffer())) === null);
   check("other bytes are not", wavPcm(new Uint8Array(100)) === null);
 
-  const opts = { userId: null, startBy: Date.now() + 5_000, deadline: Date.now() + 30_000 };
+  const opts = { userId: null, voice: "female" as const, startBy: Date.now() + 5_000, deadline: Date.now() + 30_000 };
   const short = "Hello there.";
   const one = await bytesOf((await liveSpeech(short, opts)).audio);
   check("a text is read as 24 kHz PCM", one === Math.round(short.length * 0.05 * 24_000) * 2, `${one} bytes`);
@@ -49,13 +49,19 @@ async function main() {
   const want = parts.reduce((n, p) => n + Math.round(p.length * 0.05 * 24_000) * 2, 0);
   check("a long text's parts come back whole", many === want, `${many} of ${want} bytes`);
 
+  await bytesOf((await liveSpeech(short, { ...opts, voice: "male" })).audio);
+
   const heard = await liveTranscribe(recording(3, true), { userId: null, language: "en-US", deadline: Date.now() + 30_000 });
   check("a recording is written out", heard === "heard 3.0 seconds", heard);
   const quiet = await liveTranscribe(recording(1, false), { userId: null, deadline: Date.now() + 30_000 });
   check("a recording with no words is no text", quiet === "", quiet);
 
-  const log = (await (await fetch("http://localhost:3397/log")).json()) as { setup: { model?: string; inputAudioTranscription?: { languageCodes?: string[] } }; mimeType: string | null }[];
+  const log = (await (await fetch("http://localhost:3397/log")).json()) as { setup: { model?: string; generationConfig?: { speechConfig?: { voiceConfig?: { prebuiltVoiceConfig?: { voiceName?: string } } } }; inputAudioTranscription?: { languageCodes?: string[] } }; mimeType: string | null }[];
   check("every session names gemini-4-live", log.length > 0 && log.every((e) => e.setup?.model === "models/gemini-4-live"));
+  const voiceOf = (e: (typeof log)[number]) => e.setup?.generationConfig?.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName;
+  const read = log.filter((e) => !e.mimeType);
+  check("Female reads as Kore, Male reads as Puck", voiceOf(read[0]) === "Kore" && voiceOf(read[read.length - 1]) === "Puck", read.map(voiceOf).join(" "));
+  check("a recording's session names no voice", log.filter((e) => e.mimeType).every((e) => voiceOf(e) === undefined));
   const spoken = log.find((e) => e.mimeType);
   check("audio goes in as 16 kHz PCM, with the language", spoken?.mimeType === "audio/pcm;rate=16000" && spoken.setup.inputAudioTranscription?.languageCodes?.[0] === "en-US");
 
