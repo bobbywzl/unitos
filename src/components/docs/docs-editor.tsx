@@ -50,6 +50,7 @@ import type { PageSetup, RichNode } from "@/lib/docs/schema";
 import type { PageRange } from "@/lib/pdf-pages";
 import { POSITION_HOLD_MS, READING_LINE_PX } from "@/lib/reading-position";
 import { readSaveState, readSaveTouched, readUnconfirmed, subscribeSaveState } from "@/lib/save-state";
+import { watchTableHeads } from "@/lib/table-head";
 
 // The page editor (SPEC.md §29): a blank document is written here the way a
 // Google Doc is written — a title row, the toolbar, and white pages on a gray
@@ -656,6 +657,23 @@ export function DocsEditor({
     editor.commands.focus("start", { scrollIntoView: false });
     return caretAtReadingPosition(editor);
   }, [editor, writable, openedIn, documentId]);
+
+  // A table's first row, or its pinned header rows, stays in view under the
+  // header while the table scrolls (lib/table-head.ts).
+  useEffect(() => {
+    if (!editor) return;
+    let stop: (() => void) | null = null;
+    const start = () => {
+      if (stop || editor.isDestroyed) return;
+      stop = watchTableHeads(editor.view.dom, { live: true, markRows: false });
+    };
+    if (editor.isInitialized) start();
+    else editor.on("create", start);
+    return () => {
+      editor.off("create", start);
+      stop?.();
+    };
+  }, [editor]);
 
   // The mode: an import keeps the reader's choice. On a locked import only
   // Viewing is left, and a key or a command that asks for another mode says

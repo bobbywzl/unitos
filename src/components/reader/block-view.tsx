@@ -30,6 +30,7 @@ import { endSweep } from "@/lib/mark-sweep";
 import { OFFICE_CSS } from "@/lib/office-css";
 import { googleFontsUrl, parseFontList, webFontFamilies } from "@/lib/office-fonts";
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
+import { watchTableHeads } from "@/lib/table-head";
 import { themedHtml } from "@/lib/theme-color";
 import { colorClass, customCss, isColorStyle, isHighlightStyle, parsedStyleClass, type TextStyle } from "@/lib/text-style";
 
@@ -949,6 +950,12 @@ function MarkedHtml({
     if (!el) return;
     return bindTableMarkClicks(el);
   }, []);
+  // A table's header row stays in view while the table scrolls (lib/table-head.ts).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !el.classList.contains("reader-table")) return;
+    return watchTableHeads(el);
+  }, [html]);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
