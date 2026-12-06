@@ -940,6 +940,10 @@ export async function stitch(input: {
   // is, with its annotations and the notes that quote it.
   page?: { title: string; command: string; text: string };
   signal?: AbortSignal;
+  // The run's stage as it starts (lib/derive/stages.ts): "select" (the
+  // reading passes), "answer" (the answer pass), "save" (the links and the
+  // page). The run opens on "read", the documents loading.
+  onStage?: (stage: "select" | "answer" | "save") => void;
   onFailure: (reason: string) => Error;
 }): Promise<StitchResult> {
   const docs = await loadDocuments(input.notebookId, input.documentIds);
@@ -967,6 +971,7 @@ export async function stitch(input: {
   let context = wholeSystem(rendered);
   let selected = false;
   if (length > STITCH_WHOLE_THRESHOLD) {
+    input.onStage?.("select");
     const picked = await pickBlocks({
       reading,
       // A message about an open page reads what the page's own command
@@ -985,6 +990,7 @@ export async function stitch(input: {
   }
 
   // ── The answer pass ──────────────────────────────────────────────────────
+  input.onStage?.("answer");
   const result = await callForJson({
     model,
     messages: [
@@ -1010,6 +1016,7 @@ export async function stitch(input: {
     abortSignal: input.signal,
   });
   if (!result.ok) throw input.onFailure(result.error);
+  input.onStage?.("save");
 
   // ── What the command asked for ───────────────────────────────────────────
   // Stitch always answers in its reply. A link is stored only when the model

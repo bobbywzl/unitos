@@ -295,10 +295,10 @@ function buildResponse(all) {
 
   // Recommended links (connect scan): one valid link from the new document to
   // the first other document, quotes copied verbatim from real blocks.
-  if (all.includes('"fromQuote"') && /\[document [^\]]+\] "/.test(all)) {
-    // The real document headers carry a quoted title — the instruction line's
-    // literal [document <id>] does not.
-    const header = all.match(/\[document ([^\]]+)\] "/);
+  if (all.includes('"fromQuote"') && /\[document [^\]<]+\]\n/.test(all)) {
+    // The real document headers end their line — the instruction line's
+    // literal [document <id>] does not. (The scan sends no titles.)
+    const header = all.match(/\[document ([^\]<]+)\]\n/);
     const docAt = header.index;
     const newPart = all.slice(0, docAt);
     const otherId = header[1];

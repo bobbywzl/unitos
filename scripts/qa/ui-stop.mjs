@@ -224,5 +224,6 @@ async function run() {
     () => page.locator('[data-track="graph-recommend-links-stop"]').click(),
     () => scan.waitFor({ timeout: 5000 }),
   );
-  check("recommend links: the run still counts", (await db.linkScanRun.count()) === runsBefore + 1);
+  // The run is recorded; it counts against the month only if it proposed a link.
+  check("recommend links: the run is recorded", (await db.linkScanRun.count()) === runsBefore + 1);
 }

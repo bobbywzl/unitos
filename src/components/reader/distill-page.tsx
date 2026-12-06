@@ -11,7 +11,7 @@ import { ChevronLeftIcon, TrashIcon } from "@/components/icons";
 import { DELETE_BUTTON_CLASS } from "@/components/reader/card-more";
 import { useLang, useT } from "@/components/lang-provider";
 import { jumpUnlessSelecting as jump, SelectionNotes } from "@/components/reader/selection-notes";
-import { ThinkingIndicator } from "@/components/thinking";
+import { IngestProgress, type IngestStep } from "@/components/reader/ingest-progress";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 
 type DistillQuoteView = DistillationView["quotes"][number];
@@ -44,7 +44,9 @@ export function DistillPage({
   documentId: string; // the question box's draft is kept per document
   distillations: DistillationView[];
   shownId: string | null; // null = ask view
-  running: { question: string } | null;
+  // The running extraction: its question, and the progress card's steps
+  // and start (SPEC.md §6).
+  running: { question: string; steps: IngestStep[]; startedAt: number } | null;
   error: string | null;
   canAddNotes: boolean;
   addNoteHint: string; // title for the Add to notes button
@@ -182,14 +184,15 @@ export function DistillPage({
         {running ? (
           <div>
             <h1 className="font-display text-[26px] leading-snug text-ink">{running.question}</h1>
-            <p className="mt-5 text-sm">
-              <ThinkingIndicator
-                label={t("panes.scanningArticle")}
+            <div className="mt-5">
+              <IngestProgress
+                inline
+                fileLabel=""
+                steps={running.steps}
+                startedAt={running.startedAt}
                 onStop={onCancel}
-                stopLabel={t("common.cancel")}
-                stopTitle={t("panes.stopScan")}
               />
-            </p>
+            </div>
           </div>
         ) : shown ? (
           <div>

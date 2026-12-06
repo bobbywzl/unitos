@@ -257,6 +257,9 @@ export const en = {
   stitchNeedsTwo: "Stitch needs two or more documents of the project",
   stitchFailed: "Stitch failed. {reason}",
   stitchTimedOut: "Stitch ran out of time before the answer ended. Narrow the command to one topic or question, or try again.",
+  distillTimedOut: "Extract ran out of time. Ask a narrower question, or try again.",
+  linkScanRunning: "Recommend links is still running.",
+  linkScanDaySpent: "Too many runs today. Try again tomorrow.",
   analyzeNeedsFigureOrTable: "Analyze works on a figure or a table",
   defineNeedsWord: "Define works on one word, not on Chinese text",
   // Note text of COMPARE (SPEC.md §4)

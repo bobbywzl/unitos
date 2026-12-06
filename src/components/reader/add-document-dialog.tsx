@@ -105,6 +105,7 @@ export function AddDocumentDialog({
   onRemoveFromLibrary,
   folderPath,
   returned,
+  onForget,
 }: {
   open: boolean;
   onClose: () => void;
@@ -142,9 +143,14 @@ export function AddDocumentDialog({
   // null = the project itself.
   folderPath?: string[] | null;
   // What an add could not take, back from the upload box (CLAUDE.md rule
-  // zero 6): one link goes into the field, more into the queue. seq tells
-  // one return from the next.
-  returned?: { items: UploadItem[]; seq: number; blocked?: boolean } | null;
+  // zero 6): it goes into the queue, each row marked Not added, so the
+  // reader sees what Continue will send again and takes out what they no
+  // longer want. edit (the reader pressed Edit the link): a lone link goes
+  // into the field instead. seq tells one return from the next.
+  returned?: { items: UploadItem[]; seq: number; blocked?: boolean; edit?: boolean } | null;
+  // The reader took a returned item out (its ✕, or the link edited away
+  // in the field): it is not kept for the next open or a reload.
+  onForget?: (item: UploadItem) => void;
 }) {
   const t = useT();
   const ime = useImeGuard();
@@ -211,13 +217,27 @@ export function AddDocumentDialog({
   const [pasteHtml, setPasteHtml] = useState<string | null>(null);
   const [pasteUrl, setPasteUrl] = useState("");
   const [pasteTitle, setPasteTitle] = useState("");
-  const [prevReturned, setPrevReturned] = useState(returned?.seq ?? 0);
+  // The returned items in the queue: their rows say Not added. The returned
+  // link in the field, until the reader edits it away.
+  const [notAdded, setNotAdded] = useState<Set<UploadItem>>(new Set());
+  const [fieldReturned, setFieldReturned] = useState<UploadItem | null>(null);
+  const [prevReturned, setPrevReturned] = useState(0);
   if (returned && returned.seq !== prevReturned) {
     setPrevReturned(returned.seq);
-    const back = returned.items;
-    const lone = back.length === 1 && (back[0].kind === "url" || back[0].kind === "video-url") ? back[0] : null;
-    if (lone && !url.trim()) setUrl(lone.url);
-    else setItems((current) => [...current, ...back]);
+    // A link the queue or the field already holds comes back once.
+    const held = new Set(items.flatMap((item) => (item.kind === "url" || item.kind === "video-url" ? [item.url] : [])));
+    const back = returned.items.filter(
+      (item) => !((item.kind === "url" || item.kind === "video-url") && (held.has(item.url) || url.trim() === item.url)),
+    );
+    const lone =
+      returned.edit && back.length === 1 && (back[0].kind === "url" || back[0].kind === "video-url") ? back[0] : null;
+    if (lone && !url.trim()) {
+      setUrl(lone.url);
+      setFieldReturned(lone);
+    } else if (back.length > 0) {
+      setItems((current) => [...current, ...back]);
+      setNotAdded((current) => new Set([...current, ...back]));
+    }
     // A site turned the add away: the ways in open (SPEC.md §15).
     if (returned.blocked) setWaysIn(true);
   }
@@ -294,7 +314,18 @@ export function AddDocumentDialog({
   }
 
   function removeItem(index: number) {
+    const item = items[index];
+    if (item && notAdded.has(item)) onForget?.(item);
     setItems((current) => current.filter((_, i) => i !== index));
+  }
+
+  // The field's text: a returned link edited away is forgotten.
+  function typeUrl(text: string) {
+    setUrl(text);
+    if (fieldReturned && (fieldReturned.kind === "url" || fieldReturned.kind === "video-url") && !text.includes(fieldReturned.url)) {
+      onForget?.(fieldReturned);
+      setFieldReturned(null);
+    }
   }
 
   function queueFiles(files: File[]) {
@@ -317,7 +348,6 @@ export function AddDocumentDialog({
   // What Continue sends: the queue and the links still in the field.
   const typedLinks = parseLinks(url);
   const typedDrive = typedLinks.length === 1 && parseDriveFileId(typedLinks[0]) !== null;
-  const sendCount = items.length + (typedDrive ? 0 : typedLinks.length);
 
   // Enter after a link queues it (several links at once queue each), for a
   // list of more. A Google Drive link imports on its own.
@@ -364,6 +394,8 @@ export function AddDocumentDialog({
       ),
     );
     setItems([]);
+    setNotAdded(new Set());
+    setFieldReturned(null);
     setUrl("");
   }
 
@@ -492,7 +524,7 @@ export function AddDocumentDialog({
               <input
                 ref={urlRef}
                 value={url}
-                onChange={(e) => setUrl(e.target.value)}
+                onChange={(e) => typeUrl(e.target.value)}
                 placeholder="https://…"
                 data-autofocus={caret && !projectTitle ? "" : undefined}
                 aria-label={t("panes.documentUrl")}
@@ -612,6 +644,11 @@ export function AddDocumentDialog({
                     return (
                       <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1 text-[13px] text-sand-800">
                         <span className="min-w-0 grow basis-40 truncate">{uploadItemTitle(item)}</span>
+                        {notAdded.has(item) && (
+                          <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-600 dark:bg-red-950 dark:text-red-300">
+                            {t("panes.queueNotAdded")}
+                          </span>
+                        )}
                         {/* A PDF's Pages field (SPEC.md §15): empty is every page. */}
                         {pdf && (
                           <label className="flex shrink-0 items-center gap-1.5 text-xs text-sand-600">
@@ -657,7 +694,9 @@ export function AddDocumentDialog({
             )}
 
             {/* One row: at the dialog's 600px the three buttons and Continue
-                fit side by side, a count on Continue too. On a narrow
+                fit side by side. Continue carries no count: the queue's
+                head says how many are queued, and a link in the field
+                goes with them. On a narrow
                 screen the row wraps onto more lines and Continue stays at
                 its end. */}
             <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
@@ -715,7 +754,7 @@ export function AddDocumentDialog({
                 disabled={busy || (items.length === 0 && !url.trim()) || pagesInvalid}
                 className={`ml-auto ${submitButton}`}
               >
-                {sendCount > 1 ? t("panes.continueWithCount", { n: sendCount }) : t("panes.continue")}
+                {t("panes.continue")}
               </button>
             </div>
             {onImportDrive && driveLink && (driveLink.linked || driveLink.canLink) && (
