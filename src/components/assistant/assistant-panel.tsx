@@ -159,9 +159,12 @@ type Thread = {
   openKey: string | null;
 };
 // One conversation of the conversations list (SPEC.md §7): its title (the
-// note's gist, else the first message's words), when it last changed, and
-// how many messages it holds.
-type ConversationEntry = { id: string; title: string; updatedAt: string; turns: number };
+// conversation title, else the first message's words), when it last
+// changed, and how many messages it holds. titled: the conversation title
+// is written.
+type ConversationEntry = { id: string; title: string; titled?: boolean; updatedAt: string; turns: number };
+// The most conversations one request titles (the title route's cap).
+const TITLE_ASK_MAX = 40;
 
 // A turn as the conversation route stores it (lib/assistant/attachments.ts),
 // and the conversation it answers: the turns, and the side chats with theirs.
@@ -889,9 +892,32 @@ function AssistantPanelBody({
       const res = await fetch(`/api/assistant/conversation?notebookId=${encodeURIComponent(notebookId)}&list=1`);
       const json = (await res.json().catch(() => null)) as { conversations?: ConversationEntry[]; error?: string } | null;
       if (!res.ok || !json) throw callFailure(res, json, t("common.notLoaded"));
-      setConversations(json.conversations ?? []);
+      const list = json.conversations ?? [];
+      setConversations(list);
+      void titleConversations(list);
     } catch (err) {
       setListError(callLine(err, t("common.notLoaded")));
+    }
+  }
+  // The conversations with an answer and no conversation title yet (from
+  // before the title existed, or one whose title failed) get one now, and
+  // the list shows it in place of the first message's words. A failure
+  // changes nothing: the words stay.
+  async function titleConversations(list: ConversationEntry[]) {
+    const ids = list.filter((c) => c.titled === false && c.turns > 1).map((c) => c.id).slice(0, TITLE_ASK_MAX);
+    if (ids.length === 0) return;
+    try {
+      const res = await fetch("/api/assistant/conversation/title", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notebookId, conversationNoteIds: ids }),
+      });
+      const json = (await res.json().catch(() => null)) as { titles?: Record<string, string> } | null;
+      const titles = json?.titles;
+      if (!res.ok || !titles) return;
+      setConversations((now) => now?.map((c) => (titles[c.id] ? { ...c, title: titles[c.id], titled: true } : c)) ?? now);
+    } catch {
+      // Offline, or the request never landed: the next opening of the list asks again.
     }
   }
   function openList() {
