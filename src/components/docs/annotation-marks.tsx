@@ -22,7 +22,7 @@ import { keys } from "@/components/docs/keys";
 import { aroundPageStarts, FIGURE, findIndexed, posInBlock } from "@/components/docs/layer/anchor";
 import { PAGE_FLASH_EVENT } from "@/components/docs/layer/events";
 import { annotationKindColor, LINK_KIND_VAR } from "@/lib/annotations/kind";
-import { HOLD_TOLERANCE_PX, WORDS_HOLD_MS } from "@/lib/hold-drag";
+import { HOLD_TOLERANCE_PX } from "@/lib/hold-drag";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 import { MARK_SWEPT_EVENT, type MarkSweptDetail } from "@/lib/mark-sweep";
 
@@ -33,8 +33,9 @@ import { MARK_SWEPT_EVENT, type MarkSweptDetail } from "@/lib/mark-sweep";
 // data-anchor-skip widgets, and a press opens what it opens in the reader.
 
 /** `add`: paint these over the painted marks instead of in their place.
-    `editing`: the page is in Editing or Suggesting, where a click on marked
-    words places the caret and Ctrl+click (⌘ on a Mac) opens the mark. */
+    `editing`: the page is in Editing or Suggesting, where a click on a
+    note's words places the caret and Ctrl+click (⌘ on a Mac) opens the mark;
+    a click on an annotation's words places the caret and opens its card. */
 export type MarksMeta = { highlights: Record<string, Highlight[]>; t: TFunc; add?: boolean; editing?: boolean };
 
 export const annotationMarksKey = new PluginKey<DecorationSet>("docsAnnotationMarks");
@@ -141,11 +142,12 @@ function segmentAttrs(covering: Highlight[], blockId: string, t: TFunc, editing:
   const noteMark = !anchor?.annotation && anchor?.noteId && !leaving ? anchor.noteId : null;
   const extractMark = extract && !focusable && !noteMark ? extract : null;
   // A click on the words opens what the mark names; while the reader
-  // writes, a Ctrl+click (⌘ on a Mac) does, and a click places the caret.
+  // writes, a click on an annotation's words opens it too, and a note's
+  // words take a Ctrl+click (⌘ on a Mac): a click there places the caret.
   const mod = editing ? keys("Mod") : "";
   if (focusable) {
     attrs["data-docs-open"] = "annotation";
-    attrs["data-tip"] = editing ? t("docsLayer.modClickAnnotation", { keys: mod }) : t("panes.viewAnnotation");
+    attrs["data-tip"] = t("panes.viewAnnotation");
   } else if (noteMark) {
     attrs["data-docs-open"] = "note";
     attrs["data-note-id"] = noteMark;
@@ -648,11 +650,14 @@ export const AnnotationMarks = Extension.create({
             // marked words places the caret, and a Ctrl+click (⌘ on a Mac)
             // opens what the mark opens, before the browser or the page
             // takes the press for a selection. A chip opens it on a click.
+            // A plain press is remembered: its click opens an annotation's
+            // card when the pointer did not move (clickMark).
             mousedown(view, event) {
               if (view.editable && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
-                holdMark(event);
+                pressedAt = { x: event.clientX, y: event.clientY };
                 return false;
               }
+              pressedAt = null;
               if (!view.editable || event.button !== 0 || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) {
                 return false;
               }
@@ -678,7 +683,12 @@ export const AnnotationMarks = Extension.create({
                 openMarkAt(running, { x: event.clientX, y: event.clientY });
                 return false;
               }
-              if (view.editable) return tapMark(view, event);
+              if (view.editable) {
+                if (tapMark(view, event)) return true;
+                // The caret is placed all the same.
+                clickMark(event);
+                return false;
+              }
               if (!target?.closest("[data-docs-open]") || target.closest("[data-anchor-skip]")) return false;
               if (!(window.getSelection()?.isCollapsed ?? true)) return false;
               if (openMarkAt(target, { x: event.clientX, y: event.clientY })) event.stopPropagation();
@@ -693,30 +703,27 @@ export const AnnotationMarks = Extension.create({
   },
 });
 
-/** A hold on an annotation's words in Editing (SPEC.md §29): the press
-    places the caret as any press does, and the pointer held still on the
-    words for WORDS_HOLD_MS opens the annotation's card, as its chip does.
-    Letting go sooner, or a move (a drag selects words), opens nothing. */
-function holdMark(event: MouseEvent) {
+/** Where the last plain press in Editing landed, for clickMark. */
+let pressedAt: { x: number; y: number } | null = null;
+
+/** A click with a mouse on an annotation's words in Editing (SPEC.md §29):
+    the press places the caret as any press does, and the click opens the
+    annotation's card, as its chip does. A drag — the pointer moved between
+    the press and the release, or words are selected — opens nothing: it
+    selects words, from the mark, into it, or across it. A touch screen's
+    tap is tapMark's. Returns true when the click opened the card. */
+function clickMark(event: MouseEvent): boolean {
+  const from = pressedAt;
+  pressedAt = null;
+  if (!from || event.button !== 0 || event.detail > 1) return false;
+  if (window.matchMedia("(pointer: coarse)").matches) return false;
+  if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > HOLD_TOLERANCE_PX) return false;
+  if (!(window.getSelection()?.isCollapsed ?? true)) return false;
   const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest("[data-anchor-skip]")) return;
+  if (target?.closest("[data-anchor-skip]")) return false;
   const mark = target?.closest<HTMLElement>('[data-docs-open="annotation"]');
-  if (!mark) return;
-  const at = { x: event.clientX, y: event.clientY };
-  const end = () => {
-    window.clearTimeout(timer);
-    window.removeEventListener("mouseup", end, true);
-    window.removeEventListener("mousemove", onMove, true);
-  };
-  const onMove = (e: MouseEvent) => {
-    if (Math.hypot(e.clientX - at.x, e.clientY - at.y) > HOLD_TOLERANCE_PX) end();
-  };
-  const timer = window.setTimeout(() => {
-    end();
-    if (mark.isConnected) openMarkAt(mark, at);
-  }, WORDS_HOLD_MS);
-  window.addEventListener("mouseup", end, true);
-  window.addEventListener("mousemove", onMove, true);
+  if (!mark) return false;
+  return openMarkAt(mark, { x: event.clientX, y: event.clientY });
 }
 
 /** The mark the last tap in Editing opened: a second tap on it places the caret. */
