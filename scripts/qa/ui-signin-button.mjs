@@ -1,5 +1,5 @@
 // The Sign in button on the front door (/signin), on a phone, a tablet, and a
-// desktop, and on the beta notice that opens first. Sign-in must be on:
+// desktop. The beta notice that opens first has Continue alone. Sign-in must be on:
 //   SESSION_SECRET=x RESEND_API_KEY=x EMAIL_FROM=x@y.z EMAIL_ECHO=1 npm run dev -- --port 3311
 //   node scripts/qa/ui-signin-button.mjs [outDir]
 import { chromium } from "playwright-core";
@@ -24,11 +24,12 @@ for (const [name, options] of devices) {
   const page = await context.newPage();
   await page.goto(`${BASE}/signin`, { waitUntil: "networkidle", timeout: 120_000 });
 
-  // The beta notice opens first: it carries a Sign in button beside Continue.
+  // The beta notice opens first: Continue is its one button.
   const notice = page.locator('[role="dialog"]');
   await notice.waitFor({ timeout: 10_000 });
   const inNotice = notice.getByRole("link", { name: "Sign in" });
-  check(`${name}: the beta notice has a Sign in button`, (await inNotice.count()) === 1);
+  check(`${name}: the beta notice has no Sign in button`, (await inNotice.count()) === 0);
+  check(`${name}: Continue is the beta notice's one button`, (await notice.locator("button, a").count()) === 1);
   await page.screenshot({ path: `${OUT}/signin-${name}-notice.png` });
   await notice.getByRole("button", { name: "Continue" }).click();
   await notice.waitFor({ state: "detached" });
