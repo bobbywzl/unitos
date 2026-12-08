@@ -50,12 +50,18 @@ export const en = {
   // project, newest first; one opens on a click, and Delete removes one.
   conversations: "Conversations",
   conversationsTitle: "Your conversations in this project: open one, or start a new one",
-  conversationsBack: "Back",
-  conversationsBackTitle: "Back to the conversation",
+  new: "New",
+  conversationsPinned: "Pinned",
+  conversationsToday: "Today",
+  conversationsYesterday: "Yesterday",
+  conversationsWeek: "Last 7 days",
+  conversationsOlder: "Older",
+  conversationPin: "Pin",
+  conversationUnpin: "Unpin",
+  conversationPinFailed: "Not pinned. Try again.",
   conversationsLoading: "Loading conversations…",
   conversationsEmpty: "No conversations yet. Ask something to start one.",
   conversationOpenTitle: "Open this conversation",
-  conversationCurrent: "open",
   conversationDelete: "Delete this conversation",
   conversationDeleteFailed: "Not deleted. The conversation is back; try again.",
   // Clear conversation (SPEC.md §21): the one way a kept conversation goes.
@@ -156,6 +162,10 @@ export const en = {
   // Plan (SPEC.md §7, This page scope)
   proposedActions: "Proposed {n} action{s}",
   reviewPlan: "Review in the plan card",
+  // Extract from the assistant (SPEC.md §7): the card under the answer
+  extractAsk: "Run Extract?",
+  extractNo: "No",
+  extractOpen: "Open the new document",
   // The edit notice (SPEC.md §7): the changes outside the open document
   proposedEdits: "{n} edit{s} elsewhere",
   reviewEdits: "Review",

@@ -208,6 +208,7 @@ export const en = {
   offlineNeedsUltra: "Save for offline is Unitos Ultra.",
   salienceNoSpans: "Salience returned no resolvable spans",
   distillNoQuotes: "Extract returned no resolvable quotes",
+  extractionNotFound: "Extraction not found",
   distillRegenerateLimit: "This extraction ran again twice already, the most an extraction runs again",
   formalizeNoTopics: "Formalize returned no resolvable topics",
   askRequiresRangeAndQuestion: "ASK requires a time range and a question",

@@ -1,10 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { READING_LINE_PX } from "@/lib/reading-position";
 import { speakText } from "@/lib/voice/browser-voice";
 import { readVoiceChoice } from "@/lib/voice/choice";
 import { fetchSpeech, pcmRate, PcmVoice, voiceContext } from "@/lib/voice/pcm";
+import {
+  DEFAULT_SPEED,
+  readVoiceSpeed,
+  setAudioSpeed,
+  setVoiceSpeed,
+  speedLabel,
+  subscribeVoiceSpeed,
+  VOICE_SPEEDS,
+} from "@/lib/voice/speed";
 import {
   labeledSpeakers,
   speakersLikely,
@@ -33,8 +42,11 @@ import {
 const READ_TYPES = new Set(["PARAGRAPH", "HEADING", "LIST"]);
 /** /api/speech takes at most 4096 characters; a longer block is read in pieces. */
 const MAX_PIECE_CHARS = 3500;
-/** The blocks fetched ahead of the one playing. */
+/** The blocks fetched ahead of the one playing at 1x. A faster reading
+    fetches more ahead (prefetch), since the voice model reads a block at
+    about the pace it is spoken. */
 const PREFETCH = 2;
+const prefetch = () => Math.max(PREFETCH, Math.ceil(PREFETCH * readVoiceSpeed()));
 
 export type ReadPiece = {
   blockId: string;
@@ -277,7 +289,7 @@ export function useReadAloud({
       setBlockId(pieces.current[i].blockId);
       if (!paused.current && !ready.current.has(i)) setState("loading");
       const current = clipFor(i, signal);
-      for (let k = i + 1; k <= i + PREFETCH && k < pieces.current.length; k++) clipFor(k, signal);
+      for (let k = i + 1; k <= i + prefetch() && k < pieces.current.length; k++) clipFor(k, signal);
       let clip: Clip;
       try {
         clip = await current;
@@ -359,6 +371,7 @@ export function useReadAloud({
       };
       el.onerror = () => void fallBack();
       el.src = clip.url;
+      setAudioSpeed(el);
       playing.current = "audio";
       if (paused.current) return;
       try {
@@ -458,7 +471,58 @@ export function useReadAloud({
   // The document closes, or the pane goes: the reading stops.
   useEffect(() => stop, [stop]);
 
+  // A new speed holds at once for an audio file that plays. The voice
+  // model's stream follows within a second (PcmVoice); the browser voice
+  // from its next piece.
+  useEffect(
+    () =>
+      subscribeVoiceSpeed(() => {
+        if (audio.current && playing.current === "audio") setAudioSpeed(audio.current);
+      }),
+    [],
+  );
+
   return { state, blockId, start, pause, resume, stop };
+}
+
+/** The speed picked on this device (lib/voice/speed.ts); 1x on the server. */
+export function useVoiceSpeed() {
+  return useSyncExternalStore(subscribeVoiceSpeed, readVoiceSpeed, () => DEFAULT_SPEED);
+}
+
+/** The speed menu: the five speeds in a row under the Read aloud button,
+    shown while the pointer is on the button or the row, and while a key's
+    focus is in them. On a screen with no hover it shows while `open` (the
+    pick is on, or the reading runs). The picked speed is filled. */
+export function ReadAloudSpeed({ label, open, children }: { label: string; open: boolean; children: ReactNode }) {
+  const speed = useVoiceSpeed();
+  return (
+    <span className="group/speed relative flex" data-read-speed>
+      {children}
+      <span
+        className={`absolute top-full right-0 z-50 hidden pt-1.5 group-hover/speed:flex group-focus-within/speed:flex print:hidden${
+          open ? " [@media(hover:none)]:flex" : ""
+        }`}
+      >
+        <span role="radiogroup" aria-label={label} className="flex gap-0.5 rounded-full border border-sand-200 bg-card p-1 shadow-float">
+          {VOICE_SPEEDS.map((s) => (
+            <button
+              key={s}
+              role="radio"
+              aria-checked={s === speed}
+              onClick={() => setVoiceSpeed(s)}
+              data-track={`read-speed-${s}`}
+              className={`rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ${
+                s === speed ? "bg-ink text-paper" : "text-sand-600 hover:bg-sand-100 hover:text-clay-800"
+              }`}
+            >
+              {speedLabel(s)}
+            </button>
+          ))}
+        </span>
+      </span>
+    </span>
+  );
 }
 
 /** The block being read: a soft tint with a bar at its left, over the pane

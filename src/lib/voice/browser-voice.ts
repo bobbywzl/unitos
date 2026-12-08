@@ -1,6 +1,9 @@
 // The browser's own voice (speechSynthesis), which reads when /api/speech
 // cannot: the selection's Read aloud and the document's Read aloud both
-// fall back to it. Client only.
+// fall back to it. It reads at the picked speed (lib/voice/speed.ts).
+// Client only.
+
+import { readVoiceSpeed } from "@/lib/voice/speed";
 
 /** How long a reading waits for /api/speech before the browser voice reads
     instead: a server voice that takes longer holds the reader in silence. */
@@ -85,6 +88,7 @@ export function browserUtterances(text: string, voice: SpeechSynthesisVoice | nu
   return parts.map((part) => {
     const utterance = new SpeechSynthesisUtterance(part);
     utterance.lang = lang;
+    utterance.rate = readVoiceSpeed();
     if (voice) utterance.voice = voice;
     return utterance;
   });

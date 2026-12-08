@@ -22,14 +22,13 @@ page.on("console", (m) => m.type() === "error" && !/Failed to load resource/.tes
 page.on("pageerror", (e) => errors.push(String(e)));
 
 const tray = page.locator('[data-track-surface="tray"]');
-const rows = () => page.locator('[data-track="assistant-conversation-open"] span:first-child').allInnerTexts();
+const rows = () => page.locator('[data-track="assistant-conversation-open"]').allInnerTexts().then((all) => all.map((r) => r.trim()));
 
 try {
   // The title request fails: the list shows the first message's words.
   await page.route("**/api/assistant/conversation/title", (route) => route.abort());
   await page.goto(`${base}/n/${NB}?doc=${DOC}`, { waitUntil: "networkidle" });
   await page.locator('[data-track="assistant"]').first().click();
-  await page.locator('[data-track="assistant-conversations"]').click();
   await page.waitForSelector('[data-track="assistant-conversation-open"]');
   await page.waitForTimeout(800);
   const before = await rows();
@@ -38,7 +37,7 @@ try {
 
   // The list opened again: the conversations with an answer get a title.
   await page.unroute("**/api/assistant/conversation/title");
-  await page.locator('[data-track="assistant-conversations-back"]').click();
+  await page.locator('[data-track="assistant-new-conversation"]').first().click();
   await page.locator('[data-track="assistant-conversations"]').click();
   await page.waitForFunction(() => document.body.innerText.includes("Why people stay with Google"), null, { timeout: 15000 });
   const after = await rows();
