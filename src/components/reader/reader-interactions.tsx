@@ -130,7 +130,8 @@ import { type BlockData, type Highlight, ToolSymbol } from "@/components/reader/
 import { useUnderDocsHeader } from "@/components/reader/under-docs-header";
 import { FingerSelect } from "@/components/reader/finger-select";
 import { JottingLayer } from "@/components/reader/jotting-layer";
-import { fetchSpeakerVoices, hasReadableBlocks, ReadAloudMark, readPieces, useReadAloud } from "@/components/reader/read-aloud";
+import { fetchSpeakerVoices, hasReadableBlocks, ReadAloudMark, useReadAloud } from "@/components/reader/read-aloud";
+import { piecesFromWord, ReadAloudPick } from "@/components/reader/read-aloud-pick";
 import { ArticleErrors } from "@/components/reader/article-errors";
 import { Bibliography, referenceCard, setReferenceCards } from "@/components/reader/bibliography";
 import type { ConversionInfo } from "@/components/reader/conversion-strip";
@@ -5686,6 +5687,12 @@ export function ReaderInteractions({
   const stopReadAloud = readAloud.stop;
   // Another document in the pane: its reading stops.
   useEffect(() => stopReadAloud, [documentId, stopReadAloud]);
+  // The pick (read-aloud-pick.tsx): on, the next click on a word of the
+  // article starts the reading there.
+  // It is kept by document: another document in the pane has it off.
+  const [readPickDoc, setReadPickDoc] = useState<string | null>(null);
+  const readPick = readPickDoc === documentId;
+  const setReadPick = (on: boolean) => setReadPickDoc(on ? documentId : null);
   const [flippedBlocks, setFlippedBlocks] = useState<ReadonlySet<string>>(() => new Set());
   // Collapse on or off, or one block read whole or folded, draws other
   // words: a card about words no longer drawn closes, and its mark reopens
@@ -11076,29 +11083,29 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     </button>
   );
   // Read aloud (read-aloud.tsx): the button at the top right, before
-  // Collapse. Pressed, the document is read from the block at the reading
-  // position to the end (from the start when the reader is past the last
-  // words); pressed while reading, it pauses, then resumes; ✕ stops. With
-  // text highlighted, it reads the highlighted text and nothing else, as
-  // the toolbar's Read aloud does.
+  // Collapse. With text highlighted, a press reads the highlighted text and
+  // nothing else, as the toolbar's Read aloud does. With none, a press turns
+  // the pick on (read-aloud-pick.tsx): the pointer becomes the pick cursor,
+  // and a click on a word reads from that word to the document's end. A
+  // second press or Escape turns the pick off. While it reads, the button
+  // pauses, then resumes; ✕ stops.
   function startReadAloud() {
     readAloudNew.seen();
     if (popover && passageText(popover.anchor).trim()) {
       void speakSelection();
       return;
     }
+    setPopover(null);
+    setSubmenu(null);
+    setReadPick(!readPick);
+  }
+  function readFromWord(ids: string[], tail: string) {
+    if (piecesFromWord(blocks, ids, tail).length === 0) return;
+    setReadPick(false);
     // One voice at a time: the selection's reading stops.
     stopVoice();
-    const container = containerRef.current;
-    const position = container ? readReadingPosition(container, Date.now()) : null;
-    const at = position && "blockId" in position ? position.blockId : null;
     // A conversation is read in speaker voices (lib/voice/speakers.ts).
-    readAloud.start(
-      fetchSpeakerVoices(documentId, title, blocks).then((voices) => {
-        const fromHere = readPieces(blocks, at, voices);
-        return fromHere.length > 0 ? fromHere : readPieces(blocks, null, voices);
-      }),
-    );
+    readAloud.start(fetchSpeakerVoices(documentId, title, blocks).then((voices) => piecesFromWord(blocks, ids, tail, voices)));
   }
   const readAloudActive = readAloud.state !== "idle";
   const readAloudButton = !readable ? null : readAloudActive ? (
@@ -11134,14 +11141,15 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     <button
       onClick={startReadAloud}
       data-read-aloud
-      data-track="read-document"
-      data-tip={t("reader.readDocumentTitle")}
-      className={`flex items-center gap-1.5 rounded-full bg-sand-100 px-3.5 py-1.5 text-xs font-semibold text-sand-600 shadow-soft hover:text-clay-800 max-sm:gap-1 max-sm:px-3${
-        readAloudNew.isNew ? ` ${NEW_GLOW_CLASS}` : ""
-      }`}
+      data-track={readPick ? "read-document-pick-cancel" : "read-document"}
+      data-tip={t(readPick ? "common.cancel" : "reader.readDocumentTitle")}
+      aria-pressed={readPick}
+      className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold shadow-soft max-sm:gap-1 max-sm:px-3 ${
+        readPick ? "bg-clay text-clay-fg" : "bg-sand-100 text-sand-600 hover:text-clay-800"
+      }${readAloudNew.isNew ? ` ${NEW_GLOW_CLASS}` : ""}`}
     >
       <VolumeIcon size={13} />
-      <span className="max-[380px]:sr-only">{t("reader.readDocument")}</span>
+      <span className="max-[380px]:sr-only">{t(readPick ? "reader.readPick" : "reader.readDocument")}</span>
       {readAloudNew.isNew && <NewPill />}
     </button>
   );
@@ -11481,6 +11489,8 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
 
       {/* The block being read aloud (read-aloud.tsx). */}
       {readAloud.blockId && <ReadAloudMark container={containerRef} blockId={readAloud.blockId} />}
+      {/* The pick: a click on a word starts the reading there (read-aloud-pick.tsx). */}
+      {readPick && readable && <ReadAloudPick container={containerRef} onPick={readFromWord} onCancel={() => setReadPick(false)} />}
 
       {/* The drop line: where an image dropped on the text lands. */}
       {dropLine && (
