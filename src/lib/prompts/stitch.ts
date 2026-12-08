@@ -1,6 +1,6 @@
 import { STITCH_LINKS_MAX, STITCH_LINKS_PER_PASSAGE, STITCH_SOURCES_PER_PART } from "@/lib/graph/stitch-limits";
 import type { Lang } from "@/lib/i18n/config";
-import { languageName, profileLines, STYLE_RULE, type ReaderProfileCtx } from "@/lib/prompts/types";
+import { profileLines, STYLE_RULE, type ReaderProfileCtx, typedLanguageName } from "@/lib/prompts/types";
 
 // Stitch (SPEC.md §22): the assistant over the project's documents, from
 // the graph. Three prompts. The route pass reads the documents' gists and
@@ -128,7 +128,7 @@ export function stitchSelectPrompt(ctx: StitchSelectCtx): string {
 // command to extract, find, or list what the documents say is answered in
 // reply, in full, every point with its block.
 export function stitchPrompt(ctx: StitchCtx): string {
-  const name = languageName(ctx.lang);
+  const name = typedLanguageName(ctx.lang, "command");
   return [
     profileLines(ctx.profile),
     "",
