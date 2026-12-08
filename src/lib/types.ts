@@ -423,6 +423,11 @@ export type GraphEdgeLink = {
   /** The annotations and notes at each end. */
   fromNotes: LinkNote[];
   toNotes: LinkNote[];
+  /** The part of its document each end's quote sits in: the part's title and
+      the order of the block it starts at. Null before the first part, in a
+      document with no parts, and when the end is document-level. */
+  fromPart: { title: string; order: number } | null;
+  toPart: { title: string; order: number } | null;
   reason: string | null;
   recommended: boolean;
   /** A Stitch link (lib/links/stitch-link.ts). */

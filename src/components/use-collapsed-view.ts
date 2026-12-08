@@ -7,9 +7,12 @@ import { useCallback, useLayoutEffect, useState } from "react";
 // folds every card to its one-line header: the id and a summary of the
 // content. "expanded" shows every card whole, nothing clipped, nothing to
 // scroll inside. One button switches the view (collapsed-view-toggle.tsx); a
-// card's own chevron makes it the exception until the view switches again.
-// Per browser, keyed by the caller (one key per project and per list), so the
-// tray and the notes full page show the same.
+// card's own chevron, or a jump to the card, makes it the exception until the
+// view switches again or the page loads again. The view is kept per browser,
+// keyed by the caller (one key per project and per list), so the tray and the
+// notes full page show the same. The exceptions are not kept: a note that a
+// jump opened once stayed open on every later visit, in a view the reader
+// never chose.
 
 export type CollapsedView = "collapsed" | "expanded";
 
@@ -21,14 +24,11 @@ function readState(key: string): CollapsedState {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return DEFAULT_STATE;
-    const stored = JSON.parse(raw) as { view?: unknown; exceptions?: unknown };
+    // A state stored before the exceptions stopped being kept holds them
+    // still: they are not read.
+    const stored = JSON.parse(raw) as { view?: unknown };
     const view: CollapsedView = stored.view === "expanded" ? "expanded" : "collapsed";
-    const exceptions = new Set(
-      Array.isArray(stored.exceptions)
-        ? stored.exceptions.filter((id): id is string => typeof id === "string")
-        : [],
-    );
-    return { view, exceptions };
+    return { view, exceptions: new Set() };
   } catch {
     return DEFAULT_STATE;
   }
@@ -36,7 +36,7 @@ function readState(key: string): CollapsedState {
 
 function writeState(key: string, state: CollapsedState) {
   try {
-    localStorage.setItem(key, JSON.stringify({ view: state.view, exceptions: [...state.exceptions] }));
+    localStorage.setItem(key, JSON.stringify({ view: state.view }));
   } catch {
     // storage unavailable: the view lasts until the page reloads
   }
