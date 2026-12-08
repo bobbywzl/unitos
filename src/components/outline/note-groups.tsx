@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { isImeKey } from "@/lib/ime";
 import type { Lang } from "@/lib/i18n/config";
 import { noteTitle } from "@/lib/note-title";
+import { pinnedFirst } from "@/lib/notes/pinned";
 import type { NoteView, SectionView } from "@/lib/types";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, PlusIcon } from "@/components/icons";
 import { NEW_GLOW_CLASS, NewPill } from "@/components/new-feature";
@@ -124,6 +125,20 @@ const editedMs = (note: NoteView): number => {
     notes in them newest first; documents run in attach order, then the
     project; titles run A to Z. */
 export function groupNotes(
+  notes: NoteView[],
+  grouping: Exclude<NoteGrouping, "section">,
+  documents: { id: string; title: string }[],
+  lang: Lang,
+  labels: { project: string; untitled: string; weekOf: (date: string) => string },
+): NoteGroup[] {
+  // The pinned notes stand first in each group (lib/notes/pinned.ts).
+  return groupsOf(notes, grouping, documents, lang, labels).map((g) => {
+    const first = pinnedFirst(g.notes);
+    return first === g.notes ? g : { ...g, notes: first };
+  });
+}
+
+function groupsOf(
   notes: NoteView[],
   grouping: Exclude<NoteGrouping, "section">,
   documents: { id: string; title: string }[],

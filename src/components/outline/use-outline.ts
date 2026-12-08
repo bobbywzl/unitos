@@ -22,6 +22,7 @@ import {
 } from "@/lib/note-drafts";
 import { announceKept, saveNoteText } from "@/lib/notes/save-text";
 import { joinNoteContents } from "@/lib/notes/join";
+import { pinnedFirst } from "@/lib/notes/pinned";
 import { isEditingNote } from "@/components/outline/editing-notes";
 import { NOTE_BACK_EVENT, postUndoPill, usePostedUndo, type NoteBack, type UndoPillPost } from "@/lib/notes/undo-pill";
 import type { QuoteDrag } from "@/lib/quote-drag";
@@ -248,6 +249,15 @@ function updateSection(
   );
 }
 
+/** Every section's notes with the pinned first (lib/notes/pinned.ts). */
+function pinnedTree(sections: SectionView[]): SectionView[] {
+  return sections.map((s) => {
+    const notes = pinnedFirst(s.notes);
+    const children = pinnedTree(s.children);
+    return notes === s.notes && children.every((c, i) => c === s.children[i]) ? s : { ...s, notes, children };
+  });
+}
+
 // Every section in the tree through the same change.
 function mapSections(
   sections: SectionView[],
@@ -449,7 +459,8 @@ export function filterSections(sections: SectionView[], query: string): SectionV
 export function useOutline(notebook: NotebookView, canEdit = true, documentId: string | null = null, scopeToDocument = true) {
   const t = useT();
   const router = useRouter();
-  const [rawTree, setTree] = useState(notebook.sections);
+  // A pinned note stands first in its section (lib/notes/pinned.ts).
+  const [rawTree, setTree] = useState(() => pinnedTree(notebook.sections));
   const [prevSections, setPrevSections] = useState(notebook.sections);
   // Notes deleted in this tab (removeNotes): out of the list at once, while
   // the Undo pill shows and after, so a refresh that lands before the server
@@ -470,7 +481,7 @@ export function useOutline(notebook: NotebookView, canEdit = true, documentId: s
     for (const placed of backNotes.values()) shown = putBack(shown, placed);
     for (const placed of backSections.values()) shown = withSection(shown, placed);
     for (const id of goneSections) shown = withoutSection(shown, id).tree;
-    return shown;
+    return pinnedTree(shown);
   }, [rawTree, hidden, goneSections, backSections, backNotes]);
   // The tree as it is now, for the writes that read it from an event.
   const treeRef = useRef(tree);
@@ -539,7 +550,7 @@ export function useOutline(notebook: NotebookView, canEdit = true, documentId: s
   const [awaitedFloat, setAwaitedFloat] = useState<string | null>(null);
   if (prevSections !== notebook.sections) {
     setPrevSections(notebook.sections);
-    setTree(notebook.sections);
+    setTree(pinnedTree(notebook.sections));
     const restored = [...backSections.keys()].filter((id) => findSection(notebook.sections, id));
     if (restored.length > 0) setBackSections((prev) => withoutKeys(prev, restored));
     const notesIn = [...backNotes.keys()].filter((id) => placeOf(notebook.sections, id));
@@ -1649,7 +1660,8 @@ export function useOutline(notebook: NotebookView, canEdit = true, documentId: s
           return { ...s, notes, children: s.children.map(walk) };
         }),
       );
-      await api(`/api/notes/${id}`, "PATCH", { pinned });
+      // A refused pin goes back with the refresh.
+      await api(`/api/notes/${id}`, "PATCH", { pinned }).catch(() => {});
       refresh();
     },
     acceptNote,

@@ -22,7 +22,16 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = []; page.on("pageerror", (e) => errors.push(String(e)));
 const open = async (doc) => { await page.goto(`${base}/n/${NB}?doc=${doc}`, { waitUntil: "networkidle" }); await page.waitForTimeout(1500); await tray(); };
 const box = () => page.locator('textarea[placeholder^="Ask"]').first();
-const tray = async () => { if (!(await box().count())) { await page.locator('[data-track="assistant"]').first().click(); await page.waitForTimeout(1500); } };
+// The panel opens on the conversations list: go on to the document's newest
+// conversation, or to a new one when it has none.
+const onList = async () => !(await page.locator('[data-track="assistant-conversations"]').count()) && (await page.locator('[data-track="assistant-new-conversation"]').count()) > 0;
+const tray = async () => {
+  if (!(await box().count()) && !(await onList())) { await page.locator('[data-track="assistant"]').first().click(); await page.waitForTimeout(1500); }
+  if (!(await onList())) return;
+  const rows = page.locator('[data-track="assistant-conversation-open"]');
+  await ((await rows.count()) ? rows.first() : page.locator('[data-track="assistant-new-conversation"]')).click();
+  await page.waitForTimeout(1000);
+};
 async function ask(words, answer) {
   const b = box(); await b.click(); await b.fill(words); await page.keyboard.press("Enter");
   await page.getByText(answer, { exact: false }).first().waitFor({ timeout: 60000 });

@@ -20,7 +20,9 @@ const QUOTE_LINE = /^\s*>\s?(.*)$/;
 export async function writeAssistantDocument(input: {
   notebookId: string;
   userId: string | null;
-  fromDocumentId: string;
+  /** The document the new one lands beside, in its folder; null: the
+      project's own list. */
+  fromDocumentId: string | null;
   command: string;
   title: string;
   markdown: string;
@@ -57,10 +59,12 @@ export async function writeAssistantDocument(input: {
   }
   if (rows.length === 0) throw new Error("the new document has no words");
 
-  const folder = await db.notebookDocument.findUnique({
-    where: { notebookId_documentId: { notebookId: input.notebookId, documentId: input.fromDocumentId } },
-    select: { folderId: true },
-  });
+  const folder = input.fromDocumentId
+    ? await db.notebookDocument.findUnique({
+        where: { notebookId_documentId: { notebookId: input.notebookId, documentId: input.fromDocumentId } },
+        select: { folderId: true },
+      })
+    : null;
   let links = 0;
   const created = await db.$transaction(async (tx) => {
     const doc = await tx.document.create({

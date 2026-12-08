@@ -36,6 +36,8 @@ import { useCollapsedView } from "@/components/use-collapsed-view";
 import { inLayer, LayerSwitch, useAnnotationLayer } from "@/components/panels/layer-switch";
 import { stripSimplifyMarkers } from "@/lib/sentences";
 import { sectionOf } from "@/lib/annotations/sections";
+import { useAnnotationPins, withPins } from "@/lib/annotations/pins";
+import { pinnedFirst } from "@/lib/notes/pinned";
 import { useAnnotationSections } from "@/lib/annotations/sections-store";
 import { SectionTitle } from "@/components/panels/section-title";
 import { SectionPlus } from "@/components/panels/section-plus";
@@ -175,7 +177,10 @@ export function AnnotationsPanel({
   const { canEdit } = useCollab();
   // A deleted annotation's row goes at once, with its mark; Undo brings it back.
   const removed = useRemovedNotes();
-  const every = removed.size > 0 ? listed.filter((a) => !removed.has(a.id)) : listed;
+  // The pinned first in every group (lib/notes/pinned.ts): the groups below
+  // filter this list, so each keeps the order.
+  const pins = useAnnotationPins();
+  const every = pinnedFirst(withPins(removed.size > 0 ? listed.filter((a) => !removed.has(a.id)) : listed, pins));
   const view = useCollapsedView(`${ANNOTATIONS_VIEW_STORE}:${notebookId}`);
   // The New glow (SPEC.md §18) on the four arrows until they are pressed.
   const fullPageNew = useNewFeature("annotationsFullPage");
