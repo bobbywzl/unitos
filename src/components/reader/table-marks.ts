@@ -76,7 +76,7 @@ export function marksSignature(highlights: Highlight[]): string {
   return JSON.stringify(
     highlights
       .filter((h) => PAINTED.has(h.kind))
-      .map((h) => [h.kind, h.start, h.end, h.sourceId, h.color, h.fresh, h.leaving, h.noteId, h.annotation, h.comment, h.extractId, h.extractLabel, h.extractOrigin, h.definition, h.href, h.linkId, h.linkTitle, h.linkReason]),
+      .map((h) => [h.kind, h.start, h.end, h.sourceId, h.color, h.fresh, h.leaving, h.noteId, h.annotation, h.comment, h.extractId, h.extractLabel, h.extractOrigin, h.definition, h.href, h.linkId, h.linkTitle, h.linkReason, h.stitchLink]),
   );
 }
 
@@ -280,7 +280,7 @@ export function paintTableMarks(container: HTMLElement, blockId: string, text: s
       a.setAttribute(MARK, "");
       a.href = link.href ?? "";
       a.draggable = false;
-      a.className = "link-mark rounded-[4px]";
+      a.className = `link-mark${link.stitchLink ? " link-mark-stitch" : ""} rounded-[4px]`;
       if (link.linkId) a.dataset.linkId = link.linkId;
       if (tip) a.dataset.tip = tip;
       return a;

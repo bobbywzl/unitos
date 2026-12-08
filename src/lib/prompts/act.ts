@@ -8,7 +8,7 @@ import {
   openPartRule,
   CONNECTION_RULE,
   CORE_RULE,
-  languageName,
+  typedLanguageName,
   profileLines,
   readerNotesText,
   WEB_LINES,
@@ -105,7 +105,7 @@ export function actMaterial(ctx: Pick<ActCtx, "sections" | "otherDocuments" | "n
     or none), so it follows the document and is read from the cache; the
     message after it holds only what is new. */
 export function actRules(ctx: Pick<ActCtx, "profile" | "lang" | "hasSelection" | "edits" | "transcript" | "web">): string {
-  const language = languageName(ctx.lang);
+  const language = typedLanguageName(ctx.lang, "command");
   return [
     "Convert the reader's command into a plan of actions on this document and notebook. The reader approves the plan before anything runs.",
     "",

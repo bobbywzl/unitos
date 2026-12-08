@@ -322,22 +322,27 @@ function roomBeside(panelEl: HTMLElement): boolean {
   return !panelEl.closest("[data-document-flyout]") && panel.left - FLYOUT_WIDTH - 8 >= 0;
 }
 
-// The name box for a new folder or a rename. Enter keeps it, Escape drops
+// The name box for a new folder or a rename (a folder's, or a document's from
+// its row's actions: `maxLength` 200 there). Enter keeps it, Escape drops
 // it and gives the focus to `escapeTo` (New folder, or the folder's row),
 // and a blur keeps a name that was typed — a tap elsewhere on a phone is
 // how the box closes there.
-function FolderNameInput({
+export function FolderNameInput({
   initial,
   placeholder,
   onKeep,
   onDrop,
   escapeTo,
+  maxLength = 80,
+  label,
 }: {
   initial: string;
   placeholder: string;
   onKeep: (title: string) => void;
   onDrop: () => void;
   escapeTo: string;
+  maxLength?: number;
+  label?: string;
 }) {
   const ime = useImeGuard();
   const [value, setValue] = useState(initial);
@@ -359,7 +364,9 @@ function FolderNameInput({
       autoFocus
       value={value}
       placeholder={placeholder}
-      maxLength={80}
+      aria-label={label}
+      maxLength={maxLength}
+      onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setValue(e.target.value)}
       onBlur={keep}
       onKeyDown={(e) => {

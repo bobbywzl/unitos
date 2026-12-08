@@ -147,21 +147,33 @@ export type VideoInfo = {
 export const TRANSCRIBE_STALE_MS = 10 * 60 * 1000;
 
 // Stored transcription errors are language-neutral English diagnostics
-// (lib/video/transcribe.ts). The known classes have a UI string under
-// video.err*; the rest show as stored. The transcript pane and the Stitch
-// box describe a failed transcript through this one map.
+// (lib/video/transcribe.ts): one reason, or every rung's reason joined by
+// " · ". The reader never sees them as stored when they are long: a known
+// class has a UI string under video.err*, a ladder's whole list reads
+// Transcription failed, and only a short single reason shows as stored. The
+// transcript pane and the Stitch box describe a failed transcript through
+// this one map.
 export type TranscriptErrorKey =
+  | "video.errBlocked"
+  | "video.errFailed"
   | "video.errNoSpeech"
   | "video.errTooLarge"
   | "video.errCaptions"
   | "video.errNotConfigured";
 
+// A stored reason longer than this never shows as stored.
+const TRANSCRIPT_ERROR_MAX = 80;
+
 export function transcriptErrorKey(message: string): TranscriptErrorKey | null {
+  // YouTube's bot check: the reason most YouTube ladders fail with.
+  if (/not a bot|captcha/i.test(message)) return "video.errBlocked";
+  // Several rungs, several reasons: no one class names them.
+  if (message.includes(" · ")) return "video.errFailed";
   if (/no speech found/i.test(message)) return "video.errNoSpeech";
   if (/transcription cap/i.test(message)) return "video.errTooLarge";
   if (/caption/i.test(message)) return "video.errCaptions";
   if (/is not set/i.test(message)) return "video.errNotConfigured";
-  return null;
+  return message.length > TRANSCRIPT_ERROR_MAX ? "video.errFailed" : null;
 }
 
 export function transcriptIsStale(

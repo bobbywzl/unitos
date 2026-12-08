@@ -109,22 +109,27 @@ function replacesWholeDoc(tr: Transaction): boolean {
   });
 }
 
-// An import opens in Viewing and a blank document in Editing; the mode the
-// reader picks is kept per document in this browser, for both.
+// A blank document opens in Editing, in the mode the reader last chose for it
+// in this browser. An import opens in Viewing on every visit: the mode the
+// reader chose for it holds for the tab's visit (a reload keeps it), and the
+// next visit opens in Viewing again. A mode kept for an import before this
+// rule stays in the browser, unread.
 const modeKey = (documentId: string) => `unitos-docs-mode:${documentId}`;
 
-function storedMode(documentId: string, fallback: DocsMode): DocsMode {
+const modeStore = (imported: boolean): Storage => (imported ? sessionStorage : localStorage);
+
+function storedMode(documentId: string, imported: boolean, fallback: DocsMode): DocsMode {
   try {
-    const mode = localStorage.getItem(modeKey(documentId));
+    const mode = modeStore(imported).getItem(modeKey(documentId));
     return mode === "editing" || mode === "suggesting" || mode === "viewing" ? mode : fallback;
   } catch {
     return fallback;
   }
 }
 
-function storeMode(documentId: string, mode: DocsMode): void {
+function storeMode(documentId: string, imported: boolean, mode: DocsMode): void {
   try {
-    localStorage.setItem(modeKey(documentId), mode);
+    modeStore(imported).setItem(modeKey(documentId), mode);
   } catch {
     // Kept for this visit only.
   }
@@ -534,10 +539,11 @@ export function DocsEditor({
   // change their import too, so Editing and Suggesting are off.
   const locked = imported?.shared === true;
   const writable = canEdit && !locked;
-  // A blank document opens in Editing, an import in Viewing; either opens
-  // in the mode the reader last chose for it here.
+  // A blank document opens in Editing, or in the mode the reader last chose
+  // for it here; an import opens in Viewing, or in the mode the reader chose
+  // for it in this visit.
   const [openedIn] = useState<DocsMode>(() =>
-    !writable ? (imported ? "viewing" : "editing") : storedMode(documentId, imported ? "viewing" : "editing"),
+    !writable ? (imported ? "viewing" : "editing") : storedMode(documentId, isImport, imported ? "viewing" : "editing"),
   );
   const [chosenMode, setModeState] = useState<DocsMode>(openedIn);
   // An import that another account's project takes in while it is open
@@ -699,9 +705,9 @@ export function DocsEditor({
       } else if (!passing) collapseLeftRef.current = null;
       passingRef.current = passing;
       setModeState(next);
-      if (!passing) storeMode(documentId, next);
+      if (!passing) storeMode(documentId, isImport, next);
     },
-    [locked, editor, t, documentId],
+    [locked, editor, t, documentId, isImport],
   );
   // Collapse off: back to the mode Collapse left, the caret where it was.
   const collapseOn = collapse?.on ?? false;

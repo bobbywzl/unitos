@@ -295,10 +295,10 @@ function buildResponse(all) {
 
   // Recommended links (connect scan): one valid link from the new document to
   // the first other document, quotes copied verbatim from real blocks.
-  if (all.includes('"fromQuote"') && /\[document [^\]]+\] "/.test(all)) {
-    // The real document headers carry a quoted title — the instruction line's
-    // literal [document <id>] does not.
-    const header = all.match(/\[document ([^\]]+)\] "/);
+  if (all.includes('"fromQuote"') && /\[document [^\]<]+\]\n/.test(all)) {
+    // The real document headers end their line — the instruction line's
+    // literal [document <id>] does not. (The scan sends no titles.)
+    const header = all.match(/\[document ([^\]<]+)\]\n/);
     const docAt = header.index;
     const newPart = all.slice(0, docAt);
     const otherId = header[1];
@@ -520,6 +520,24 @@ function buildResponse(all) {
         { kind: "check my reading", ask: "Would you say my reading of the argument is right?" },
       ],
     });
+  }
+  // The conversation title (lib/prompts/conversation-title.ts): a title per
+  // listed conversation, by a key term of its first message, else the
+  // message's first four words.
+  if (all.includes('{"titles"') && all.includes("[conversation ")) {
+    const TITLES = [
+      [/quarterly|earnings call/i, "Quarterly call on search quality"],
+      [/extract all points/i, "Points about competition"],
+      [/only reason/i, "Why people stay with Google"],
+      [/default/i, "Google's default payments"],
+      [/tiktok/i, "TikTok's income streams"],
+    ];
+    const titles = [...all.matchAll(/\[conversation ([^\]]+)\]\nThe reader's first message:\n([^\n]*)/g)].map((m) => ({
+      id: m[1],
+      title: TITLES.find(([rx]) => rx.test(m[2]))?.[1] ?? m[2].split(/\s+/).slice(0, 4).join(" "),
+    }));
+    console.log("[mock conversation titles]", titles.length);
+    return JSON.stringify({ titles });
   }
   if (all.includes('"gists"')) {
     const gists = [...all.matchAll(/\[note ([^\]]+)\]\n([^\n]*)/g)].map((m) => ({

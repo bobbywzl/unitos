@@ -11,6 +11,7 @@ export const zh: Record<keyof typeof en, string> = {
   emptyTraySuffix: "添加一个。",
 
   addSection: "添加章节",
+  addSectionBtn: "章节",
   sectionTitle: "章节标题",
   renameSection: "重命名章节",
   reorderSection: "拖动以调整章节 {title} 的顺序",

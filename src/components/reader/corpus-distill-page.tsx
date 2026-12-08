@@ -16,7 +16,13 @@ import { deleteWithUndo, resumeDeletes } from "@/lib/deferred-delete";
 import { clearExtractDraft, useExtractDraft } from "@/components/reader/extract-draft";
 import { ExtractionList } from "@/components/reader/extraction-list";
 import { jumpUnlessSelecting as onQuoteClick, SelectionNotes } from "@/components/reader/selection-notes";
-import { ThinkingIndicator } from "@/components/thinking";
+import {
+  IngestProgress,
+  advanceIngestSteps,
+  initialIngestSteps,
+  type IngestStep,
+} from "@/components/reader/ingest-progress";
+import { readStaged } from "@/lib/derive/stages";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 
 type CorpusQuoteView = CorpusDistillationView["quotes"][number];
@@ -53,7 +59,7 @@ export function CorpusDistillPage({
   const draft = useExtractDraft(draftScope);
   const question = draft.text;
   const [currentId, setCurrentId] = useState<string | null>(shownId);
-  const [running, setRunning] = useState<{ question: string } | null>(null);
+  const [running, setRunning] = useState<{ question: string; steps: IngestStep[]; startedAt: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [local, setLocal] = useState<CorpusDistillationView[]>([]);
   // Deleted or replaced: gone from the list at once, before the page reloads.
@@ -92,7 +98,7 @@ export function CorpusDistillPage({
     const controller = new AbortController();
     abortRef.current = controller;
     draft.flush();
-    setRunning({ question: trimmed });
+    setRunning({ question: trimmed, steps: initialIngestSteps("extractProject"), startedAt: Date.now() });
     setError(null);
     setCurrentId(null);
     try {
@@ -104,7 +110,7 @@ export function CorpusDistillPage({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
-          body: JSON.stringify({ type: "DISTILL", scope: "corpus", notebookId, question: trimmed, replaceId }),
+          body: JSON.stringify({ type: "DISTILL", scope: "corpus", notebookId, question: trimmed, replaceId, progress: true }),
         },
         t,
       );
@@ -112,16 +118,12 @@ export function CorpusDistillPage({
         const detail = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(detail?.error ?? noReason(res, t));
       }
-      // Heartbeat spaces while the model works; the payload is the trailer —
+      // Heartbeat spaces while the model works, with the run's stages
+      // between them (lib/derive/stages.ts); the payload is the trailer —
       // the distillation JSON, or the in-band error.
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let raw = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        raw += decoder.decode(value, { stream: true });
-      }
+      const raw = await readStaged(res, (stage) =>
+        setRunning((run) => (run ? { ...run, steps: advanceIngestSteps(run.steps, stage) } : run)),
+      );
       const { text, error: streamError } = splitStreamError(raw);
       if (streamError) throw new Error(streamError);
       let payload: { distillation?: CorpusDistillation } | null = null;
@@ -331,14 +333,15 @@ export function CorpusDistillPage({
         {running ? (
           <div>
             <h1 className="font-display text-[26px] leading-snug text-ink">{running.question}</h1>
-            <p className="mt-5 text-sm">
-              <ThinkingIndicator
-                label={t("panes.scanningCorpus")}
+            <div className="mt-5">
+              <IngestProgress
+                inline
+                fileLabel=""
+                steps={running.steps}
+                startedAt={running.startedAt}
                 onStop={() => abortRef.current?.abort()}
-                stopLabel={t("common.cancel")}
-                stopTitle={t("panes.stopScan")}
               />
-            </p>
+            </div>
           </div>
         ) : shown ? (
           <div>

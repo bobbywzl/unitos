@@ -1,4 +1,5 @@
 import { splitStreamError } from "@/lib/derive/config";
+import { readStaged } from "@/lib/derive/stages";
 import { DEFAULT_LANG, isLang, LANG_COOKIE } from "@/lib/i18n/config";
 import { translate, type TKey, type TParams } from "@/lib/i18n/dictionaries";
 
@@ -22,10 +23,14 @@ export async function runDerivation<T extends object>(
 
 // The same read for any route that answers over the heartbeat stream:
 // Stitch (/api/notebooks/[notebookId]/stitch, SPEC.md §22) answers this way too.
+// onStage: the run's stages as they arrive (lib/derive/stages.ts); the body
+// asks for them with `progress: true`. A stream that goes silent throws the
+// line that says so.
 export async function runHeartbeat<T extends object>(
   path: string,
   body: Record<string, unknown>,
   signal?: AbortSignal,
+  onStage?: (stage: string) => void,
 ): Promise<T> {
   const res = await fetch(path, {
     method: "POST",
@@ -39,7 +44,7 @@ export async function runHeartbeat<T extends object>(
       detail?.error ?? clientT("common.requestFailedStatus", { status: res.status }),
     );
   }
-  const raw = await new Response(res.body).text();
+  const raw = await readStaged(res, onStage);
   const { text, error } = splitStreamError(raw);
   if (error) throw new Error(error);
   try {

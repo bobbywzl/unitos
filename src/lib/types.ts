@@ -251,6 +251,7 @@ export type LinkOut = {
   targetOrphaned: boolean; // the other end no longer resolves in the target text
   detached: boolean; // target document is not attached to this notebook
   recommended: boolean; // AI-proposed, awaiting Accept; paints nowhere until accepted
+  stitch: boolean; // a Stitch link (lib/links/stitch-link.ts)
   reason: string | null; // why the AI connected the two passages
   createdById: string | null;
   replies: ReplyView[];
@@ -264,6 +265,7 @@ export type LinkIn = {
   orphaned: boolean; // this document's end no longer resolves
   fromOrphaned: boolean; // the other end no longer resolves in its text
   recommended: boolean;
+  stitch: boolean; // a Stitch link (lib/links/stitch-link.ts)
   reason: string | null;
   createdById: string | null;
   replies: ReplyView[];
@@ -423,6 +425,8 @@ export type GraphEdgeLink = {
   toNotes: LinkNote[];
   reason: string | null;
   recommended: boolean;
+  /** A Stitch link (lib/links/stitch-link.ts). */
+  stitch: boolean;
 };
 
 /** One undirected pair of documents. Edge width and clay depth scale with
@@ -433,6 +437,9 @@ export type GraphEdge = {
   b: string; // document id; equal to a for a loop
   accepted: number;
   recommended: number;
+  /** How many of the accepted links are Stitch links. A pair they alone
+      connect draws a thin dotted curve. */
+  stitch: number;
   links: GraphEdgeLink[]; // accepted first, oldest first
 };
 
