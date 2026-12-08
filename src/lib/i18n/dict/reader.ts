@@ -65,7 +65,8 @@ export const en = {
   readAloud: "Read the selection aloud",
   stopReading: "Stop reading",
   readDocument: "Read aloud",
-  readDocumentTitle: "Read the document aloud, from where you are",
+  readDocumentTitle: "Read aloud from the word you click",
+  readPick: "Click a word",
   readPause: "Pause",
   readResume: "Resume",
   defineTitle:
