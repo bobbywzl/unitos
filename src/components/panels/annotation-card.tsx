@@ -17,7 +17,10 @@ import { ChevronDownIcon, ChevronRightIcon, ExpandIcon } from "@/components/icon
 import { AnnotationKindIcon } from "@/components/annotation-kind-icon";
 import { useT } from "@/components/lang-provider";
 import { Markdown } from "@/components/markdown";
+import { PinButton } from "@/components/pin-button";
 import { QuoteJump } from "@/components/quote-jump";
+import { setAnnotationPinned } from "@/lib/annotations/pins";
+import { refreshWhenOnline } from "@/lib/offline/queue";
 import { AnnotationGrip } from "@/components/outline/annotation-grip";
 import { NoteId } from "@/components/outline/note-id";
 import { WordLine } from "@/components/outline/word-line";
@@ -187,6 +190,7 @@ export function AnnotationCard({
 }) {
   const t = useT();
   const router = useRouter();
+  const { canEdit } = useCollab();
   // Somewhere to drop: a note of the tray, or the floating card over the
   // article (SPEC.md §6). The grip shows only then — with no note to drop on,
   // the gesture goes nowhere.
@@ -287,6 +291,21 @@ export function AnnotationCard({
                   : undefined
               }
               track="annotation-quote"
+            />
+          )}
+          {/* The pin (SPEC.md §6): a pinned annotation stands first in its list. */}
+          {!annotation.resolved && (
+            <PinButton
+              pinned={annotation.pinned}
+              canEdit={canEdit}
+              onChange={(pinned) =>
+                void setAnnotationPinned(annotation.id, pinned).then(
+                  () => refreshWhenOnline(router),
+                  () => {},
+                )
+              }
+              track="annotation"
+              size={13}
             />
           )}
           {menu}

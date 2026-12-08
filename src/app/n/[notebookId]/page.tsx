@@ -614,6 +614,7 @@ export default async function NotebookPage(props: {
             layer: null,
             createdById: n.createdById,
             resolved: false,
+            pinned: n.pinned,
             replies: toReplyViews(n.replies),
             conversation: conversationTurns(n),
           };
@@ -634,6 +635,7 @@ export default async function NotebookPage(props: {
           layer: source.layer === "core" ? "core" : null,
           createdById: n.createdById,
           resolved: n.resolvedById !== null,
+          pinned: n.pinned,
           replies: toReplyViews(n.replies),
           conversation: conversationTurns(n),
         };
