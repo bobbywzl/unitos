@@ -85,7 +85,8 @@ const TITLE_MAX = 80;
 /** The conversations list (SPEC.md §7): every sidebar conversation of this
     reader in the project, newest first — its title (the conversation
     title, stored as the note's gist, else the first message's words), when
-    it last changed, and its message count. titled: the conversation title
+    it last changed, its message count, and whether the reader pinned it
+    (`Note.pinned`). titled: the conversation title
     is written; the panel asks for the ones that are not
     (/api/assistant/conversation/title). */
 async function conversationList(notebookId: string, userId: string) {
@@ -94,7 +95,7 @@ async function conversationList(notebookId: string, userId: string) {
   const notes = await db.note.findMany({
     where: sidebarConversations(sectionId, userId),
     orderBy: { updatedAt: "desc" },
-    select: { id: true, content: true, gist: true, updatedAt: true },
+    select: { id: true, content: true, gist: true, updatedAt: true, pinned: true },
   });
   return notes.map((n) => {
     const turns = parseTranscript(n.content);
@@ -107,6 +108,7 @@ async function conversationList(notebookId: string, userId: string) {
       titled: Boolean(n.gist?.trim()),
       updatedAt: n.updatedAt.toISOString(),
       turns: turns.length,
+      pinned: n.pinned,
     };
   });
 }
