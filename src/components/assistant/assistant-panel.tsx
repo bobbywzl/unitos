@@ -162,7 +162,44 @@ type Thread = {
 // conversation title, else the first message's words), when it last
 // changed, and how many messages it holds. titled: the conversation title
 // is written.
-type ConversationEntry = { id: string; title: string; titled?: boolean; updatedAt: string; turns: number };
+// pinned: the reader pinned it; it lists under Pinned.
+type ConversationEntry = {
+  id: string;
+  title: string;
+  titled?: boolean;
+  updatedAt: string;
+  turns: number;
+  pinned?: boolean;
+};
+// The conversations list in groups (SPEC.md §7): Pinned, then by the day a
+// conversation last changed — Today, Yesterday, Last 7 days, Older — each
+// newest first, as the route sends them. An empty group is left out.
+const CONVERSATION_GROUPS = [
+  { id: "pinned", labelKey: "assistant.conversationsPinned" },
+  { id: "today", labelKey: "assistant.conversationsToday" },
+  { id: "yesterday", labelKey: "assistant.conversationsYesterday" },
+  { id: "week", labelKey: "assistant.conversationsWeek" },
+  { id: "older", labelKey: "assistant.conversationsOlder" },
+] as const satisfies readonly { id: string; labelKey: TKey }[];
+type ConversationGroupId = (typeof CONVERSATION_GROUPS)[number]["id"];
+function conversationGroup(c: ConversationEntry, now: Date): ConversationGroupId {
+  if (c.pinned) return "pinned";
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const at = new Date(c.updatedAt).getTime();
+  const day = 24 * 60 * 60 * 1000;
+  if (at >= today) return "today";
+  if (at >= today - day) return "yesterday";
+  if (at >= today - 7 * day) return "week";
+  return "older";
+}
+function PinIcon({ size = 14, filled = false }: { size?: number; filled?: boolean }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M12 17v5" fill="none" />
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z" />
+    </svg>
+  );
+}
 // The most conversations one request titles (the title route's cap).
 const TITLE_ASK_MAX = 40;
 
@@ -237,6 +274,10 @@ type SharedThread = Thread & {
   // Counts the conversations shown (showConversation): a save started on
   // one never lands on the next.
   shown: number;
+  // The conversations list is on screen. The panel opens on it (SPEC.md
+  // §7); once the reader opened a conversation or started one, the panel
+  // comes back to that thread for the page's life.
+  list: boolean;
 };
 const threads = new Map<string, SharedThread>();
 function sharedThread(notebookId: string, documentId: string | null): SharedThread {
@@ -254,6 +295,7 @@ function sharedThread(notebookId: string, documentId: string | null): SharedThre
       listeners: new Set(),
       saving: Promise.resolve(),
       shown: 0,
+      list: true,
     };
     threads.set(key, thread);
   }
@@ -555,7 +597,11 @@ function AssistantPanelBody({
   const [hydrated, setHydrated] = useState(() => shared.loaded);
   // The conversations list (SPEC.md §7): this reader's conversations of the
   // project, read when the list opens; null until then.
-  const [listOpen, setListOpen] = useState(false);
+  const [listOpen, setListOpenState] = useState(() => shared.list);
+  function setListOpen(open: boolean) {
+    shared.list = open;
+    setListOpenState(open);
+  }
   const [conversations, setConversations] = useState<ConversationEntry[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   // The thread as the running send() reads it: state is stale inside its own
@@ -931,6 +977,34 @@ function AssistantPanelBody({
   function openList() {
     setListOpen(true);
     void loadConversations();
+  }
+  // The panel opens on the list: read it then too.
+  const loadConversationsRef = useRef(loadConversations);
+  useEffect(() => {
+    loadConversationsRef.current = loadConversations;
+  });
+  useEffect(() => {
+    if (shared.list) void loadConversationsRef.current();
+  }, [shared]);
+
+  // Pin a conversation, or unpin it (SPEC.md §7): the row moves at once,
+  // and moves back when the server refuses.
+  async function pinConversation(id: string, pinned: boolean) {
+    setListError(null);
+    const set = (value: boolean) =>
+      setConversations((all) => all?.map((c) => (c.id === id ? { ...c, pinned: value } : c)) ?? all);
+    set(pinned);
+    try {
+      const res = await fetch("/api/assistant/conversation/pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notebookId, conversationNoteId: id, pinned }),
+      });
+      if (!res.ok) throw new Error();
+    } catch {
+      set(!pinned);
+      setListError(t("assistant.conversationPinFailed"));
+    }
   }
 
   // Open a conversation from the list: its turns and side chats take the
@@ -1792,8 +1866,8 @@ function AssistantPanelBody({
   // The New glow (SPEC.md §18) on Conversations until it is pressed.
   const conversationsNew = useNewFeature("conversations");
 
-  // The panel's head (SPEC.md §7): Conversations opens the list of this
-  // reader's conversations of the project; New conversation (+) starts an
+  // The panel's head (SPEC.md §7): Conversations goes back to the list of
+  // this reader's conversations; New starts an
   // empty one and keeps the one on screen in the list. Both stand in the
   // tray's head row, beside the title and ✕ (TOOL13-08), so nothing floats
   // over the turns and the turns get the row; a panel outside the tray
@@ -1813,11 +1887,11 @@ function AssistantPanelBody({
         }}
         data-track="assistant-conversations"
         data-tip={t("assistant.conversationsTitle")}
-        className={`flex items-center gap-1.5 rounded-full bg-card px-3 py-1 text-xs font-semibold text-sand-600 shadow-soft hover:text-clay-800${
+        className={`flex h-9 items-center gap-1 rounded-full bg-card pr-3.5 pl-2 text-[14px] font-semibold text-sand-700 shadow-soft hover:text-clay-800 pointer-coarse:h-10${
           conversationsNew.isNew ? ` ${NEW_GLOW_CLASS}` : ""
         }`}
       >
-        <HistoryIcon size={13} />
+        <ChevronLeftIcon size={16} />
         {t("assistant.conversations")}
         {conversationsNew.isNew && <NewPill />}
       </button>
@@ -1827,9 +1901,10 @@ function AssistantPanelBody({
           data-track="assistant-new-conversation"
           aria-label={t("assistant.newConversation")}
           data-tip={t("assistant.newConversationTitle")}
-          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-card text-sand-600 shadow-soft hover:text-clay-800 pointer-coarse:size-9"
+          className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-clay pr-3.5 pl-2.5 text-[14px] font-semibold text-clay-fg shadow-soft hover:bg-clay-600 pointer-coarse:h-10"
         >
-          <PlusIcon size={13} />
+          <PlusIcon size={15} />
+          {t("assistant.new")}
         </button>
       )}
     </>
@@ -1854,7 +1929,7 @@ function AssistantPanelBody({
           // disabled, and says why.
           disabled={s.id === "document" && !documentId}
           data-tip={t(s.id === "document" && !documentId ? "assistant.scopeDocumentNoDocument" : s.hintKey)}
-          className={`rounded-full px-3 py-1 text-xs font-semibold disabled:opacity-40 ${
+          className={`rounded-full px-2.5 py-1.5 text-[13px] font-semibold disabled:opacity-40 ${
             scope === s.id
               ? "bg-ink text-paper"
               : "bg-card text-sand-600 shadow-soft hover:text-clay-800"
@@ -1919,7 +1994,7 @@ function AssistantPanelBody({
                   data-track="assistant-attachment-remove"
                   aria-label={t("assistant.removeAttachment", { name: a.name })}
                   data-tip={t("assistant.removeAttachment", { name: a.name })}
-                  className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-ink text-[11px] text-paper"
+                  className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-ink text-xs text-paper"
                 >
                   ✕
                 </button>
@@ -1927,7 +2002,7 @@ function AssistantPanelBody({
             ) : (
               <span
                 key={a.key}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-sand-100 px-2.5 py-0.5 text-xs text-sand-700"
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-sand-100 px-2.5 py-0.5 text-[13px] text-sand-700"
               >
                 {a.kind === "pending" && <LoadingDots label={t("assistant.reading", { name: a.name })} />}
                 <span className="truncate">{a.name}</span>
@@ -2055,94 +2130,115 @@ function AssistantPanelBody({
   if (!hydrated) {
     return (
       <div className="flex h-32 items-center justify-center">
-        <ThinkingIndicator className="text-xs" label={t("assistant.loadingConversation")} />
+        <ThinkingIndicator className="text-[13px]" label={t("assistant.loadingConversation")} />
       </div>
     );
   }
 
   // The conversations list (SPEC.md §7), in the thread's place: every
-  // conversation of this reader in the project, newest first — its title,
-  // when, how many messages; the open one marked. A click opens one; the
-  // bin deletes one; Back returns to the thread. History, under the list,
+  // conversation of this reader in the project — one line each, its title
+  // alone — under Pinned, then by date, newest first; the open one marked.
+  // New, the one big button at the top, starts a conversation. A click
+  // opens one; the pin pins one; the bin deletes one. History, under the list,
   // is the page with every conversation of the project, whoever had it.
   if (listOpen) {
+    // A thread on screen that the list does not hold yet (its first answer
+    // is not saved): a row of its own, so the list leads back to it.
+    const unsaved =
+      turns.length > 0 && !conversations?.some((c) => c.id === conversationNoteId)
+        ? (turns.find((turn) => turn.role === "user")?.content ?? "").replace(/\s+/g, " ").trim()
+        : null;
+    const now = new Date();
+    const groups = CONVERSATION_GROUPS.map((g) => ({
+      ...g,
+      rows: (conversations ?? []).filter((c) => conversationGroup(c, now) === g.id),
+    })).filter((g) => g.rows.length > 0);
+    const rowClass = (current: boolean) =>
+      `group/conversation flex items-center gap-1 rounded-xl pr-1.5 pl-3.5 ${
+        current ? "bg-clay-100 text-clay-800" : "text-sand-800 hover:bg-card"
+      }`;
+    const actionClass =
+      "hidden size-8 shrink-0 items-center justify-center rounded-full text-sand-500 group-focus-within/conversation:flex group-hover/conversation:flex hover:bg-clay-200 hover:text-clay-800 pointer-coarse:flex pointer-coarse:size-10";
     return (
-      <div className="flex h-full flex-col gap-3">
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setListOpen(false)}
-            data-track="assistant-conversations-back"
-            data-tip={t("assistant.conversationsBackTitle")}
-            className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-sand-600 hover:bg-clay-100 hover:text-clay-800"
-          >
-            <ChevronLeftIcon size={14} />
-            {t("assistant.conversationsBack")}
-          </button>
-          <button
-            onClick={newConversation}
-            data-track="assistant-new-conversation"
-            data-tip={t("assistant.newConversationTitle")}
-            className="ml-auto flex items-center gap-1 rounded-full bg-card px-3 py-1 text-xs font-semibold text-sand-600 shadow-soft hover:text-clay-800"
-          >
-            <PlusIcon size={13} />
-            {t("assistant.newConversation")}
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {listError && <p className="mb-2 text-sm text-red-600">{listError}</p>}
+      <div className="flex h-full flex-col gap-4">
+        <button
+          onClick={newConversation}
+          data-track="assistant-new-conversation"
+          data-tip={t("assistant.newConversationTitle")}
+          className="flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-clay text-[16px] font-semibold text-clay-fg shadow-soft transition-colors hover:bg-clay-600"
+        >
+          <PlusIcon size={18} />
+          {t("assistant.new")}
+        </button>
+        <div className="-mx-1.5 min-h-0 flex-1 overflow-y-auto px-1.5">
+          {listError && <p className="mb-2 text-[15px] text-red-600">{listError}</p>}
           {conversations === null && !listError && (
-            <ThinkingIndicator className="text-xs" label={t("assistant.conversationsLoading")} />
+            <ThinkingIndicator className="text-[13px]" label={t("assistant.conversationsLoading")} />
           )}
-          {conversations && conversations.length === 0 && (
-            <p className="text-[13px] text-sand-600">{t("assistant.conversationsEmpty")}</p>
+          {conversations && conversations.length === 0 && unsaved === null && (
+            <p className="text-[15px] text-sand-600">{t("assistant.conversationsEmpty")}</p>
           )}
-          {conversations && conversations.length > 0 && (
-            <ul className="flex flex-col gap-1.5">
-              {conversations.map((c) => {
-                const current = c.id === conversationNoteId;
-                return (
-                  <li
-                    key={c.id}
-                    className={`group/conversation flex items-start gap-2 rounded-2xl px-3.5 py-2.5 shadow-soft ${
-                      current ? "bg-clay-100" : "bg-card hover:bg-clay-100/60"
-                    }`}
-                  >
-                    <button
-                      onClick={() => void openConversation(c.id)}
-                      data-track="assistant-conversation-open"
-                      data-tip={t("assistant.conversationOpenTitle")}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <span className="block truncate text-[13px] font-semibold text-sand-800">
+          {unsaved !== null && (
+            <div className={`mb-3 ${rowClass(true)}`}>
+              <button
+                onClick={() => setListOpen(false)}
+                data-track="assistant-conversation-open"
+                data-tip={t("assistant.conversationOpenTitle")}
+                className="min-w-0 flex-1 truncate py-2.5 text-left text-[16px]"
+              >
+                {unsaved || t("assistant.newConversation")}
+              </button>
+            </div>
+          )}
+          {groups.map((g) => (
+            <section key={g.id} className="mb-4" data-conversation-group={g.id}>
+              <p className="mb-1 px-3.5 text-[13px] font-semibold text-sand-500">{t(g.labelKey)}</p>
+              <ul className="flex flex-col gap-0.5">
+                {g.rows.map((c) => {
+                  const current = c.id === conversationNoteId;
+                  return (
+                    <li key={c.id} className={rowClass(current)}>
+                      <button
+                        onClick={() => void openConversation(c.id)}
+                        data-track="assistant-conversation-open"
+                        title={formatWhen(c.updatedAt)}
+                        className="min-w-0 flex-1 truncate py-2.5 text-left text-[16px]"
+                      >
                         {c.title || t("assistant.newConversation")}
-                      </span>
-                      <span className="mt-0.5 block text-[11px] text-sand-500">
-                        {formatWhen(c.updatedAt)} · {t("assistant.historyTurns", { n: String(c.turns) })}
-                        {current ? ` · ${t("assistant.conversationCurrent")}` : ""}
-                      </span>
-                    </button>
-                    <button
-                      onClick={() => deleteConversation(c.id)}
-                      data-track="assistant-conversation-delete"
-                      aria-label={t("assistant.conversationDelete")}
-                      data-tip={t("assistant.conversationDelete")}
-                      className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-sand-400 opacity-0 transition-opacity group-hover/conversation:opacity-100 hover:bg-clay-200 hover:text-clay-800 focus-visible:opacity-100 pointer-coarse:size-9 pointer-coarse:opacity-100"
-                    >
-                      <TrashIcon size={12} />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                      </button>
+                      <button
+                        onClick={() => void pinConversation(c.id, !c.pinned)}
+                        data-track={c.pinned ? "assistant-conversation-unpin" : "assistant-conversation-pin"}
+                        aria-label={t(c.pinned ? "assistant.conversationUnpin" : "assistant.conversationPin")}
+                        aria-pressed={Boolean(c.pinned)}
+                        data-tip={t(c.pinned ? "assistant.conversationUnpin" : "assistant.conversationPin")}
+                        className={actionClass}
+                      >
+                        <PinIcon size={15} filled={Boolean(c.pinned)} />
+                      </button>
+                      <button
+                        onClick={() => deleteConversation(c.id)}
+                        data-track="assistant-conversation-delete"
+                        aria-label={t("assistant.conversationDelete")}
+                        data-tip={t("assistant.conversationDelete")}
+                        className={actionClass}
+                      >
+                        <TrashIcon size={15} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
         </div>
         <Link
           href={`/n/${notebookId}/assistant`}
           data-track="assistant-history"
           data-tip={t("assistant.historyTitle")}
-          className="flex shrink-0 items-center gap-1.5 text-[12px] text-sand-600 hover:text-clay-800"
+          className="flex h-10 shrink-0 items-center gap-2 self-start rounded-full bg-card px-4 text-[14px] font-semibold text-sand-700 shadow-soft hover:text-clay-800"
         >
-          <HistoryIcon size={13} />
+          <HistoryIcon size={15} />
           {t("assistant.history")}
         </Link>
       </div>
@@ -2184,7 +2280,7 @@ function AssistantPanelBody({
                     {turn.files.map((f, j) => (
                       <span
                         key={j}
-                        className="inline-flex max-w-full items-center gap-1 rounded-full bg-sand-100 px-2.5 py-0.5 text-xs text-sand-700"
+                        className="inline-flex max-w-full items-center gap-1 rounded-full bg-sand-100 px-2.5 py-0.5 text-[13px] text-sand-700"
                       >
                         <PaperclipIcon size={11} />
                         <span className="truncate">{f.name}</span>
@@ -2193,7 +2289,7 @@ function AssistantPanelBody({
                   </div>
                 )}
                 {turn.content && (
-                  <p className="rounded-2xl bg-clay-100 px-3.5 py-2 text-[13.5px] whitespace-pre-wrap text-clay-800">
+                  <p className="rounded-2xl bg-clay-100 px-3.5 py-2 text-[15px] whitespace-pre-wrap text-clay-800">
                     {turn.content}
                   </p>
                 )}
@@ -2204,7 +2300,8 @@ function AssistantPanelBody({
                 // An older answer shows its rating row on hover or focus; a
                 // tap focuses the answer on a touch screen.
                 tabIndex={-1}
-                className="group/answer rounded-2xl bg-card p-4 text-sm shadow-soft outline-none"
+                // The answer reads at 15px: Markdown's own size is 14px.
+                className="group/answer rounded-2xl bg-card p-4 text-[15px] shadow-soft outline-none [&_.prose]:text-[15px] [&_.prose]:leading-6"
               >
                 {turn.content ? (
                   <>
@@ -2218,7 +2315,7 @@ function AssistantPanelBody({
                     {/* The plan the answer came with: the count, and the way
                         back to the plan card once it was closed. */}
                     {turn.plan && turn.plan.actions.length > 0 && (
-                      <div className="mt-2 flex items-center gap-2 text-[12px] text-sand-600">
+                      <div className="mt-2 flex items-center gap-2 text-[13px] text-sand-600">
                         <span>
                           {t("assistant.proposedActions", {
                             n: turn.plan.actions.length,
@@ -2235,7 +2332,7 @@ function AssistantPanelBody({
                       </div>
                     )}
                     {turn.plan?.elsewhere?.length ? (
-                      <div className="mt-2 flex items-center gap-2 text-[12px] text-sand-600">
+                      <div className="mt-2 flex items-center gap-2 text-[13px] text-sand-600">
                         <span>
                           {t("assistant.proposedEdits", {
                             n: elsewhereCount(turn.plan),
@@ -2255,7 +2352,7 @@ function AssistantPanelBody({
                     {turn.plan && turn.plan.warnings.length > 0 && (
                       <ul className="mt-2 flex flex-col gap-1 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2">
                         {turn.plan.warnings.map((w, j) => (
-                          <li key={j} className="text-[11.5px] font-medium text-amber-700 dark:text-amber-400">
+                          <li key={j} className="text-[13px] font-medium text-amber-700 dark:text-amber-400">
                             ⚠ {w}
                           </li>
                         ))}
@@ -2295,14 +2392,14 @@ function AssistantPanelBody({
                     )}
                   </>
                 ) : (
-                  <ThinkingIndicator className="text-xs" onStop={stopRun} />
+                  <ThinkingIndicator className="text-[13px]" onStop={stopRun} />
                 )}
               </div>
             ),
           )}
           {queue.length > 0 && (
             <div className="flex flex-col items-end gap-1.5">
-              <span className="text-[11px] font-bold tracking-[0.08em] text-sand-500 uppercase">
+              <span className="text-xs font-bold tracking-[0.08em] text-sand-500 uppercase">
                 {t("assistant.queued", { n: String(queue.length) })}
               </span>
               {queue.map((m) => (
@@ -2311,12 +2408,12 @@ function AssistantPanelBody({
                     {(m.images.length > 0 || m.files.length > 0) && (
                       <div className="flex flex-wrap justify-end gap-1">
                         {m.images.map((img) => (
-                          <span key={img.id} className="rounded-full bg-sand-100 px-2.5 py-0.5 text-xs text-sand-700">
+                          <span key={img.id} className="rounded-full bg-sand-100 px-2.5 py-0.5 text-[13px] text-sand-700">
                             {img.name}
                           </span>
                         ))}
                         {m.files.map((f, j) => (
-                          <span key={j} className="inline-flex items-center gap-1 rounded-full bg-sand-100 px-2.5 py-0.5 text-xs text-sand-700">
+                          <span key={j} className="inline-flex items-center gap-1 rounded-full bg-sand-100 px-2.5 py-0.5 text-[13px] text-sand-700">
                             <PaperclipIcon size={11} />
                             {f.name}
                           </span>
@@ -2324,7 +2421,7 @@ function AssistantPanelBody({
                       </div>
                     )}
                     {m.content && (
-                      <p className="rounded-2xl bg-clay-100 px-3.5 py-2 text-[13.5px] whitespace-pre-wrap text-clay-800">
+                      <p className="rounded-2xl bg-clay-100 px-3.5 py-2 text-[15px] whitespace-pre-wrap text-clay-800">
                         {m.content}
                       </p>
                     )}
@@ -2374,7 +2471,7 @@ function AssistantPanelBody({
         {/* Why the last message (or comment) did not go, under the box that
             sent it; its words are back in the box (SPEC.md §7). */}
         {error && (
-          <p role="alert" className="-mt-1.5 px-1 text-[12px] font-medium text-red-600">
+          <p role="alert" className="-mt-1.5 px-1 text-[13px] font-medium text-red-600">
             {error}
           </p>
         )}
@@ -2403,7 +2500,7 @@ function AssistantPanelBody({
       {head}
       {documentId && (
         <div className="space-y-2">
-          <span className="text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase">
+          <span className="text-xs font-bold tracking-[0.08em] text-sand-600 uppercase">
             {t("assistant.recommended")}
           </span>
           <div className="flex flex-col gap-1.5">
@@ -2420,19 +2517,19 @@ function AssistantPanelBody({
                     : "bg-card text-sand-800 hover:bg-clay-100 hover:text-clay-800"
                 }`}
               >
-                <span className="flex items-center gap-2 text-[13px] font-semibold">
+                <span className="flex items-center gap-2 text-[15px] font-semibold">
                   {t(r.labelKey)}
                   {recBusy === r.depth && <LoadingDots />}
                 </span>
-                <span className="mt-0.5 block text-xs text-sand-500">{t(r.hintKey)}</span>
+                <span className="mt-0.5 block text-[13px] text-sand-500">{t(r.hintKey)}</span>
               </button>
             ))}
           </div>
           {habits.length > 0 && (
             <div className="space-y-1.5" data-track="assistant-habits">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase">{t("assistant.habits")}</span>
-                <button type="button" onClick={hideHabits} className="text-xs text-sand-500 hover:text-sand-800">
+                <span className="text-xs font-bold tracking-[0.08em] text-sand-600 uppercase">{t("assistant.habits")}</span>
+                <button type="button" onClick={hideHabits} className="text-[13px] text-sand-500 hover:text-sand-800">
                   {t("assistant.habitsHide")}
                 </button>
               </div>
@@ -2457,7 +2554,7 @@ function AssistantPanelBody({
                     disabled={busy}
                     title={`${h.text}\n${h.count > 0 ? t("assistant.habitsHint", { n: h.count }) : t("assistant.habitsWrittenHint")}`}
                     data-track="assistant-habit"
-                    className="block w-full truncate rounded-xl bg-card px-3 py-1.5 text-left text-xs text-sand-800 shadow-soft hover:bg-clay-100 hover:text-clay-800 disabled:opacity-60"
+                    className="block w-full truncate rounded-xl bg-card px-3 py-1.5 text-left text-[13px] text-sand-800 shadow-soft hover:bg-clay-100 hover:text-clay-800 disabled:opacity-60"
                   >
                     {h.text}
                   </button>
@@ -2469,7 +2566,7 @@ function AssistantPanelBody({
                   onClick={() => setHabitsOpen((v) => !v)}
                   data-track={habitsOpen ? "assistant-habits-fewer" : "assistant-habits-more"}
                   aria-expanded={habitsOpen}
-                  className="px-1 text-xs text-sand-500 hover:text-clay-800"
+                  className="px-1 text-[13px] text-sand-500 hover:text-clay-800"
                 >
                   {habitsOpen ? t("assistant.habitsFewer") : t("assistant.habitsMore", { n: habits.length - HABITS_SHOWN })}
                 </button>
@@ -2479,7 +2576,7 @@ function AssistantPanelBody({
           {recDepth && (recommendedShown || recError || recBusy === recDepth) && (
             <div className="rounded-2xl bg-card p-4 shadow-soft">
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-[11px] font-bold tracking-[0.08em] text-clay-800 uppercase">
+                <span className="text-xs font-bold tracking-[0.08em] text-clay-800 uppercase">
                   {recommendedLabel}
                 </span>
                 {/* While the summary streams, Stop stands where Regenerate
@@ -2490,7 +2587,7 @@ function AssistantPanelBody({
                     onClick={stopRecommended}
                     data-track="assistant-recommended-stop"
                     data-tip={t("assistant.summaryStopTitle")}
-                    className="flex items-center gap-1 text-xs text-sand-500 hover:text-clay-700"
+                    className="flex items-center gap-1 text-[13px] text-sand-500 hover:text-clay-700"
                   >
                     <StopIcon size={10} />
                     {t("common.stop")}
@@ -2501,21 +2598,21 @@ function AssistantPanelBody({
                     data-track="assistant-regenerate"
                     data-tip={t("assistant.regenerateTitle")}
                     disabled={recBusy !== null}
-                    className="text-xs text-sand-500 hover:text-clay-700 disabled:opacity-40"
+                    className="text-[13px] text-sand-500 hover:text-clay-700 disabled:opacity-40"
                   >
                     {t("common.regenerate")}
                   </button>
                 )}
               </div>
               {recError ? (
-                <p className="text-sm text-red-600">{recError}</p>
+                <p className="text-[15px] text-red-600">{recError}</p>
               ) : recommendedShown ? (
-                <div className="text-sm">
+                <div className="text-[15px] [&_.prose]:text-[15px] [&_.prose]:leading-6">
                   <Markdown>{recommendedShown}</Markdown>
                 </div>
               ) : (
                 <ThinkingIndicator
-                  className="text-xs"
+                  className="text-[13px]"
                   onStop={stopRecommended}
                   stopTitle={t("assistant.summaryStopTitle")}
                 />
@@ -2538,7 +2635,7 @@ function AssistantPanelBody({
               data-track={`assistant-task:${task}`}
               data-tip={t(TASK_TITLE[task])}
               disabled={busy}
-              className="rounded-full border border-line px-3 py-1 text-xs text-sand-700 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40"
+              className="rounded-full border border-line px-3 py-1 text-[13px] text-sand-700 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40"
             >
               {t(TASK_LABEL[task])}
             </button>
@@ -2546,13 +2643,13 @@ function AssistantPanelBody({
         </div>
       )}
 
-      {busy && taskRun && <ThinkingIndicator className="text-xs" onStop={stopRun} />}
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {busy && taskRun && <ThinkingIndicator className="text-[13px]" onStop={stopRun} />}
+      {error && <p className="text-[15px] text-red-600">{error}</p>}
 
       {issues && (
         <div className="space-y-2">
           {issues.length === 0 && (
-            <p className="text-sm text-sand-600">
+            <p className="text-[15px] text-sand-600">
               {t("assistant.noTaskFound", { task: taskRun ? t(TASK_NOUN[taskRun]) : "" })}
             </p>
           )}
@@ -2561,8 +2658,8 @@ function AssistantPanelBody({
               key={i}
               className="rounded-2xl bg-card p-3.5 shadow-soft outline-2 outline-clay-300"
             >
-              <p className="text-sm font-semibold text-clay-800">{issue.issue}</p>
-              <p className="mt-1 text-xs text-sand-600">{issue.explanation}</p>
+              <p className="text-[15px] font-semibold text-clay-800">{issue.issue}</p>
+              <p className="mt-1 text-[13px] text-sand-600">{issue.explanation}</p>
               {issue.noteIds.length > 0 && (
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {issue.noteIds.map((id) => (
@@ -2571,7 +2668,7 @@ function AssistantPanelBody({
                       onClick={() => showNote(id)}
                       data-track="assistant-note-chip"
                       data-tip={t("assistant.showNoteTitle")}
-                      className="rounded-full bg-clay-100 px-2.5 py-0.5 text-xs font-semibold text-clay-800 hover:bg-clay-200"
+                      className="rounded-full bg-clay-100 px-2.5 py-0.5 text-[13px] font-semibold text-clay-800 hover:bg-clay-200"
                     >
                       {t("assistant.noteChip", { id: id.slice(-6) })}
                     </button>
