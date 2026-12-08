@@ -162,6 +162,10 @@ export const en = {
   // Plan (SPEC.md §7, This page scope)
   proposedActions: "Proposed {n} action{s}",
   reviewPlan: "Review in the plan card",
+  // Extract from the assistant (SPEC.md §7): the card under the answer
+  extractAsk: "Run Extract?",
+  extractNo: "No",
+  extractOpen: "Open the new document",
   // The edit notice (SPEC.md §7): the changes outside the open document
   proposedEdits: "{n} edit{s} elsewhere",
   reviewEdits: "Review",

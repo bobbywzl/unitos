@@ -23,7 +23,7 @@ import { pickDriveFiles } from "@/lib/drive/picker-client";
 import { DRIVE_ASSISTANT_MIME_TYPES, type DrivePickedFile } from "@/lib/drive/types";
 import { useImeGuard } from "@/lib/ime";
 import { imageUrl, refuseImage, uploadImage } from "@/lib/images";
-import type { AssistantAction, PlanGroup, SummaryDepth, SummaryLevels } from "@/lib/types";
+import type { AssistantAction, ExtractAsk, PlanGroup, SummaryDepth, SummaryLevels } from "@/lib/types";
 import { UPLOAD_CHUNK_BYTES } from "@/lib/video/types";
 import {
   ANSWER_MARK,
@@ -75,6 +75,7 @@ import { callFailure, callLine, failureLine, modelFetch, noReason } from "@/comp
 import { SEND_CLASS } from "@/components/assistant/decision-classes";
 import { KeptTextarea } from "@/components/kept-field";
 import { AnswerMarkdown } from "@/components/assistant/answer-markdown";
+import { ExtractAskCard } from "@/components/assistant/extract-ask";
 
 type Scope = "document" | "notebook";
 type Task = "contradictions" | "gaps" | "unsourced";
@@ -120,6 +121,9 @@ type Turn = {
   // The run of the assistant's suggestions the answer asked for (SPEC.md
   // §29), by its key: the row under the answer follows it. Not saved.
   suggest?: string;
+  // The Extract the answer offers to run (SPEC.md §7), with the key its run
+  // goes by: the card under the answer asks first. Not saved.
+  extract?: ExtractAsk & { key: string };
 };
 const plural = (n: number) => (n === 1 ? "" : "s");
 // How many changes an answer proposed outside the open document.
@@ -132,6 +136,7 @@ const withProposed = (turn: Turn): string => {
     ...(turn.plan?.actions.map((a) => a.description) ?? []),
     ...(turn.plan?.elsewhere?.flatMap((g) => g.actions.map((a) => `${a.description} (in ${g.title})`)) ?? []),
     ...(turn.suggest ? ["suggestions on the page"] : []),
+    ...(turn.extract ? [`run Extract on ${turn.extract.scope === "project" ? "the project" : "the open document"} with the question "${turn.extract.question}"`] : []),
   ].filter(Boolean);
   return proposed.length > 0 ? `${turn.content}\n\nProposed actions: ${proposed.join("; ")}` : turn.content;
 };
@@ -568,7 +573,7 @@ function AssistantPanelBody({
   const router = useRouter();
   const t = useT();
   const ime = useImeGuard();
-  const { premium } = useCollab();
+  const { premium, canEdit } = useCollab();
   // This page while a document is open, else Project: the panel remounts on
   // every document switch, so the default follows the open document.
   const [scope, setScope] = useState<Scope>(documentId ? "document" : "notebook");
@@ -1632,11 +1637,11 @@ function AssistantPanelBody({
       putBack(notebookId, message);
     };
     let soFar = "";
-    const setAnswer = (content: string, plan?: Turn["plan"], suggest?: string) =>
+    const setAnswer = (content: string, plan?: Turn["plan"], suggest?: string, extract?: Turn["extract"]) =>
       setTurns((prev) => {
         const last = prev[prev.length - 1];
         if (!last || last.role !== "assistant") return prev;
-        return [...prev.slice(0, -1), { ...last, content, plan, suggest }];
+        return [...prev.slice(0, -1), { ...last, content, plan, suggest, extract }];
       });
     const controller = new AbortController();
     runAbortRef.current = controller;
@@ -1683,12 +1688,12 @@ function AssistantPanelBody({
       const { text: written, plan } = splitStreamPlan(answered);
       const elsewhere = plan?.elsewhere ?? [];
       const proposed = [...(plan?.actions ?? []), ...elsewhere.flatMap((g) => g.actions)];
-      if (streamError || (!written.trim() && proposed.length === 0)) {
+      if (streamError || (!written.trim() && proposed.length === 0 && !plan?.extract)) {
         setAnswer("");
         throw new Error(streamError ?? t("assistant.emptyResponse"));
       }
       // An answer that is its actions alone reads as what they do.
-      const text = written.trim() ? written : proposed.map((a) => a.description).filter(Boolean).join(" ");
+      const text = written.trim() ? written : proposed.map((a) => a.description).filter(Boolean).join(" ") || t("assistant.extractAsk");
       // The assistant's suggestions go to the open page (SPEC.md §29); the
       // other actions go to the reader's plan card (SPEC.md §7), where they
       // wait for approval, and Undo follows them.
@@ -1705,7 +1710,9 @@ function AssistantPanelBody({
           .map((turn) => ({ role: turn.role, content: turn.content.slice(0, 8000) })),
       };
       const shown = plan ? { actions, warnings: plan.warnings, elsewhere, command } : undefined;
-      setAnswer(text, shown, suggest && requestSuggestions(suggest, q, text, history));
+      // The Extract the answer offers: the card under it asks first.
+      const extract = plan?.extract ? { ...plan.extract, key: `extract-${message.key}` } : undefined;
+      setAnswer(text, shown, suggest && requestSuggestions(suggest, q, text, history), extract);
       if (shown && actions.length > 0) proposePlan(shown);
       proposeEdits(notebookId, elsewhere, command);
       void saveConversation(() => savedWith(text), sideChatKey).then(
@@ -2331,6 +2338,7 @@ function AssistantPanelBody({
                         </button>
                       </div>
                     )}
+                    {turn.extract && <ExtractAskCard askKey={turn.extract.key} notebookId={notebookId} ask={turn.extract} canEdit={canEdit} />}
                     {turn.plan?.elsewhere?.length ? (
                       <div className="mt-2 flex items-center gap-2 text-[13px] text-sand-600">
                         <span>

@@ -12,6 +12,7 @@ import { ReplyThread } from "@/components/collab/reply-thread";
 import { Highlight } from "@/components/highlight";
 import { ChevronDownIcon, ChevronRightIcon, LocateIcon, PencilIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
+import { PinButton } from "@/components/pin-button";
 import { Markdown } from "@/components/markdown";
 import { clipWords, markdownPreview } from "@/lib/markdown-preview";
 import { useWrittenGist } from "@/lib/gist-client";
@@ -67,15 +68,6 @@ const PADDING: Record<Variant, string> = {
   pane: "px-5 py-4",
 };
 const ROW_PADDING = "px-3.5 py-2";
-
-function PinIcon({ size = 12 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 17v5" fill="none" strokeWidth="2" />
-      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z" />
-    </svg>
-  );
-}
 
 function TickIcon({ size = 10 }: { size?: number }) {
   return (
@@ -949,16 +941,17 @@ const NoteCardBody = memo(function NoteCardBody({
             <LocateIcon size={11} />
           </button>
         )}
-        {note.pinned && !merging && (
-          <button
-            onClick={() => canEdit && void commands.setPinned(note.id, false)}
-            data-track="note-unpin"
-            data-tip={canEdit ? t("outline.unpin") : t("outline.pinnedLabel")}
-            aria-label={canEdit ? t("outline.unpin") : t("outline.pinnedLabel")}
-            className="text-clay hover:text-clay-600"
-          >
-            <PinIcon />
-          </button>
+        {/* The pin (SPEC.md §6): on every accepted note; a pinned note
+            stands first in its section. */}
+        {!pending && !merging && !editing && !note.queued && (
+          <PinButton
+            pinned={note.pinned}
+            canEdit={canEdit}
+            onChange={(pinned) => void commands.setPinned(note.id, pinned)}
+            track="note"
+            size={13}
+            className={TOUCH_HIT}
+          />
         )}
         {/* A pending note's Accept and Reject sit in its header row (SPEC.md
             §6); Enter and Backspace do the same from the keyboard queue. */}

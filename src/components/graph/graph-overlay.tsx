@@ -408,7 +408,6 @@ export function GraphOverlay({
             edges={edges}
             adding={adding}
             onAddingChange={setAdding}
-            onSelect={select}
             onClose={() => select(null)}
             onOpenDocument={onClose}
             initialOpenId={initial?.linkId}

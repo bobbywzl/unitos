@@ -22,6 +22,9 @@ import { stripSimplifyMarkers } from "@/lib/sentences";
 import { CollabProvider, type CollabState } from "@/components/collab/collab-context";
 import { SyncRefresh } from "@/components/collab/sync-refresh";
 import { PlusIcon, SparkleIcon, TrashIcon } from "@/components/icons";
+import { PinButton } from "@/components/pin-button";
+import { setAnnotationPinned, useAnnotationPins, withPins } from "@/lib/annotations/pins";
+import { pinnedFirst } from "@/lib/notes/pinned";
 import { useT } from "@/components/lang-provider";
 import { AnnotationMenu } from "@/components/panels/annotation-menu";
 import { LinkHere } from "@/components/links/link-here";
@@ -68,6 +71,8 @@ export type ProjectView = {
 
 type Tile = {
   item: AnnotationItem;
+  /** The item's pin: the pinned tiles stand first in their box. */
+  pinned: boolean;
   project: ProjectView;
   documentId: string | null;
   documentTitle: string;
@@ -155,11 +160,16 @@ export function AnnotationsFullPage({
 
   // A deleted annotation's tile goes at once; Undo brings it back.
   const removed = useRemovedNotes();
-  const every: Tile[] = projects.flatMap((project) =>
-    project.groups.flatMap((g) =>
-      g.items
-        .filter((a) => !removed.has(a.id))
-        .map((item) => ({ item, project, documentId: g.documentId, documentTitle: g.title })),
+  // The pinned first in every box (lib/notes/pinned.ts): the boxes below
+  // filter this list, so each keeps the order.
+  const pins = useAnnotationPins();
+  const every: Tile[] = pinnedFirst(
+    projects.flatMap((project) =>
+      project.groups.flatMap((g) =>
+        withPins(g.items, pins)
+          .filter((a) => !removed.has(a.id))
+          .map((item) => ({ item, pinned: item.pinned, project, documentId: g.documentId, documentTitle: g.title })),
+      ),
     ),
   );
   const counts = {
@@ -294,6 +304,16 @@ export function AnnotationsFullPage({
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
+  }
+
+  async function pin(id: string, pinned: boolean) {
+    setErrorText(null);
+    try {
+      await setAnnotationPinned(id, pinned);
+      refreshWhenOnline(router);
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : t("common.requestFailed"));
+    }
   }
 
   async function newSection() {
@@ -509,6 +529,7 @@ export function AnnotationsFullPage({
                       lifted={dragging === x.item.id}
                       onPointerDown={(e) => startDrag(e, x)}
                       onOpen={() => setOpenId(x.item.id)}
+                      onPin={(pinned) => void pin(x.item.id, pinned)}
                     />
                   ))}
                 </div>
@@ -571,6 +592,7 @@ function AnnotationTile({
   lifted,
   onPointerDown,
   onOpen,
+  onPin,
 }: {
   tile: Tile;
   showProject: boolean;
@@ -578,6 +600,7 @@ function AnnotationTile({
   lifted: boolean;
   onPointerDown: (e: React.PointerEvent<HTMLElement>) => void;
   onOpen: () => void;
+  onPin: (pinned: boolean) => void;
 }) {
   const t = useT();
   const { item } = tile;
@@ -605,6 +628,16 @@ function AnnotationTile({
           {item.kind === "highlight" ? <ColorDot color={item.color} /> : <AnnotationKindIcon kind={item.kind} size={12} />}
         </span>
         {item.resolved ? t("panels.resolved") : t(ANNOTATION_KIND_KEY[item.kind])}
+        {!item.resolved && !lifted && (
+          <PinButton
+            pinned={item.pinned}
+            canEdit={tile.project.collab.canEdit}
+            onChange={onPin}
+            track="annotation"
+            size={13}
+            className="-my-1 -mr-1 ml-auto"
+          />
+        )}
       </span>
       <span className="line-clamp-4 text-[12.5px] leading-snug break-words text-sand-900">
         {item.gist || annotationSummary(item)}

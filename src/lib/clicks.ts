@@ -137,6 +137,7 @@ const CLICK_FUNCTIONS: Record<ClickGroup, readonly string[]> = {
     "note-source",
     "note-jump",
     "notes-pin",
+    "note-pin",
     "note-unpin",
     "notes-merge",
     "notes-delete",
@@ -165,6 +166,8 @@ const CLICK_FUNCTIONS: Record<ClickGroup, readonly string[]> = {
     "annotation-save",
     "annotation-delete",
     "annotation-collapse",
+    "annotation-pin",
+    "annotation-unpin",
     "annotations-view:", // the annotations view switched: annotations-view:expanded, annotations-view:collapsed
     "close-link", // the second end of a link: the link is made
     "link-accept", // a recommended link accepted

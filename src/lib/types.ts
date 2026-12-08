@@ -227,6 +227,8 @@ export type AnnotationItem = {
   createdById: string | null;
   // A resolved comment (SPEC.md §29): it paints no mark and lists under Resolved.
   resolved: boolean;
+  // Pinned: first in every list it is in (lib/notes/pinned.ts).
+  pinned: boolean;
   replies: ReplyView[];
   // Set when the anchor sits on a figure, table, or equation block: the label
   // ("A1", "A2", …) shown at the block in the reader and on this card.
@@ -423,6 +425,11 @@ export type GraphEdgeLink = {
   /** The annotations and notes at each end. */
   fromNotes: LinkNote[];
   toNotes: LinkNote[];
+  /** The part of its document each end's quote sits in: the part's title and
+      the order of the block it starts at. Null before the first part, in a
+      document with no parts, and when the end is document-level. */
+  fromPart: { title: string; order: number } | null;
+  toPart: { title: string; order: number } | null;
   reason: string | null;
   recommended: boolean;
   /** A Stitch link (lib/links/stitch-link.ts). */
@@ -542,7 +549,12 @@ export type PlanGroup = { documentId: string; title: string; actions: AssistantA
 
 /** The plan as the sidebar assistant's route sends it: the open document's
     actions and the other documents'. */
-export type ProjectPlan = { actions: AssistantAction[]; warnings: string[]; elsewhere?: PlanGroup[] };
+/** The Extract the sidebar assistant offers to run (SPEC.md §7): the
+    question, and the open document (scope document) or every document of
+    the project (scope project). Nothing runs before the reader's yes. */
+export type ExtractAsk = { question: string; scope: "document" | "project"; documentId?: string };
+
+export type ProjectPlan = { actions: AssistantAction[]; warnings: string[]; elsewhere?: PlanGroup[]; extract?: ExtractAsk };
 
 export type AssistantPlan = {
   reply: string | null;
