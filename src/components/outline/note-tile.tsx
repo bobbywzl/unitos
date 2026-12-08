@@ -6,6 +6,7 @@ import { useCollab } from "@/components/collab/collab-context";
 import { PersonBadge } from "@/components/collab/person-badge";
 import { CommentIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
+import { PinButton } from "@/components/pin-button";
 import { Markdown } from "@/components/markdown";
 import { useIsMergeTarget, type HandleProps } from "@/components/sortable";
 import { markdownPreview } from "@/lib/markdown-preview";
@@ -180,7 +181,16 @@ export function NoteTile({
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          {note.pinned && <span className="text-[10px] font-semibold text-clay">{t("outline.pinnedLabel")}</span>}
+          {!pending && !lifted && (
+            <PinButton
+              pinned={note.pinned}
+              canEdit={canEdit}
+              onChange={(pinned) => void actions.setPinned(note.id, pinned)}
+              track="note"
+              size={13}
+              className="-my-1"
+            />
+          )}
           {selectable && (
             <button
               onClick={(e) => {

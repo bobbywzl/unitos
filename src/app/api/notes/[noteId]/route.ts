@@ -6,6 +6,7 @@ import { MAX_SEGMENTS, passageSources, resolvePassage } from "@/lib/anchors/pass
 import { layerBlocks } from "@/lib/anchors/layer";
 import { bumpNotebook, noteAccess, notebookAccess } from "@/lib/collab";
 import { db } from "@/lib/db";
+import { pinnedFirst } from "@/lib/notes/pinned";
 import { serverT } from "@/lib/i18n/server";
 import { reconcileNoteText } from "@/lib/notes/conflict";
 import { goneHome, keepGoneWords } from "@/lib/notes/gone";
@@ -326,18 +327,25 @@ async function writeNote(noteId: string, data: PatchData, t: T, keptAs?: string)
     return NextResponse.json({ error: t("api.noteChanged"), current: written.current }, { status: 409 });
   }
 
-  // Pinning moves the note to the top of its section; unpinning leaves it in place.
+  // Pinning moves the note to the top of its section; unpinning leaves it in
+  // place. The pinned notes stand first (lib/notes/pinned.ts): the place is
+  // counted in that list, as the client counts it. An annotation has no
+  // place to move to: the lists it is in put the pinned first themselves.
   const targetOrder = data.order ?? (data.pinned === true ? 0 : undefined);
   if (targetOrder !== undefined) {
-    const current = await db.note.findUnique({ where: { id: noteId } });
-    if (current) {
-      const siblings = await db.note.findMany({
-        where: { sectionId: current.sectionId },
-        orderBy: { order: "asc" },
-        select: { id: true },
-      });
+    const current = await db.note.findUnique({ where: { id: noteId }, include: { section: { select: { hidden: true } } } });
+    if (current && !(data.order === undefined && current.section.hidden)) {
+      const siblings = pinnedFirst(
+        await db.note.findMany({
+          where: { sectionId: current.sectionId },
+          orderBy: { order: "asc" },
+          select: { id: true, pinned: true },
+        }),
+      );
+      const pinned = new Map(siblings.map((n) => [n.id, n.pinned]));
+      const moved = movedOrder(siblings.map((n) => n.id), noteId, targetOrder).map((id) => ({ id, pinned: pinned.get(id) ?? false }));
       // The notes' places change, not their times (lib/notes/order-writes.ts).
-      await writeNoteOrders(movedOrder(siblings.map((n) => n.id), noteId, targetOrder));
+      await writeNoteOrders(pinnedFirst(moved).map((n) => n.id));
     }
   }
 
