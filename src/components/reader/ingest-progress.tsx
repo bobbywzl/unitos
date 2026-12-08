@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckIcon, SpinnerIcon } from "@/components/icons";
+import { CheckIcon, SpinnerIcon, StopIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
 
@@ -12,7 +12,17 @@ export type IngestStep = { key: string; labelKey: TKey; detail?: string; status:
 // Ordered step templates, one per source. Keys match the stage events the server
 // sends (see /api/documents); the first step is active from the moment the
 // request leaves, before any event arrives.
-export type IngestKind = "pdf" | "url" | "video" | "youtube" | "media" | "drive" | "reparse";
+export type IngestKind =
+  | "pdf"
+  | "url"
+  | "video"
+  | "youtube"
+  | "media"
+  | "drive"
+  | "reparse"
+  | "stitch"
+  | "extract"
+  | "extractProject";
 
 const STEP_TEMPLATES: Record<
   IngestKind,
@@ -51,6 +61,27 @@ const STEP_TEMPLATES: Record<
   // parses the bytes it keeps. A web page's re-parse fetches it again (url).
   reparse: [
     { key: "parse", labelKey: "panes.stepParsing" },
+    { key: "save", labelKey: "panes.stepSaving" },
+  ],
+  // The runs that answer over the heartbeat stream say their stage in-band
+  // (lib/derive/stages.ts). Stitch (SPEC.md §22): the documents load, the
+  // reading passes find the blocks (skipped for short documents), the
+  // answer pass writes, and the links or the page store.
+  stitch: [
+    { key: "read", labelKey: "panes.stepReadingDocuments" },
+    { key: "select", labelKey: "panes.stepFindingPassages" },
+    { key: "answer", labelKey: "panes.stepWriting" },
+    { key: "save", labelKey: "panes.stepSaving" },
+  ],
+  // Extract (SPEC.md §4): the model finds the quotes, the check reads them
+  // against the rubric, the extraction stores. A project's has no check.
+  extract: [
+    { key: "read", labelKey: "panes.stepFindingQuotes" },
+    { key: "check", labelKey: "panes.stepCheckingQuotes" },
+    { key: "save", labelKey: "panes.stepSaving" },
+  ],
+  extractProject: [
+    { key: "read", labelKey: "panes.stepFindingQuotes" },
     { key: "save", labelKey: "panes.stepSaving" },
   ],
   // A direct video or audio file link: the server downloads and stores it.
@@ -164,7 +195,7 @@ function detailText(t: TFunc, detail: string): string {
 
 // The time since the work started, ticking once a second while it runs and
 // standing once it is done.
-function useElapsed(startedAt: number, running: boolean): number {
+export function useElapsed(startedAt: number, running: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
@@ -223,16 +254,21 @@ function DancingCat({ done }: { done: boolean }) {
 // simulated timer. The cat runs laps around the card border to ease the wait —
 // gait randomized per run, paused when done or when reduced motion is set.
 // Floats fixed at top center by default; inline renders it in flow (the
-// add-document dialog shows it inside its upload space).
+// add-document dialog shows it inside its upload space). Stitch and Extract
+// show the same card for their runs, with Stop on it (SPEC.md §6).
 export function IngestProgress({
   fileLabel,
   steps,
   inline = false,
   startedAt,
+  onStop,
 }: {
+  // What the work is on; empty where the page already says it.
   fileLabel: string;
   steps: IngestStep[];
   inline?: boolean;
+  // Stop the run: the card carries the Stop pill.
+  onStop?: () => void;
   // When the work started, for the elapsed time beside the step count; absent,
   // the card's own mount.
   startedAt?: number;
@@ -255,6 +291,7 @@ export function IngestProgress({
 
   return (
     <div
+      role="status"
       className={`${
         inline
           ? "relative w-[380px] max-w-full"
@@ -275,11 +312,23 @@ export function IngestProgress({
           <p className="truncate text-[13px] font-semibold text-sand-800">
             {complete ? t("common.done") : `${t(current.labelKey)}…`}
           </p>
-          <p className="truncate text-xs text-sand-500">{fileLabel}</p>
+          {fileLabel && <p className="truncate text-xs text-sand-500">{fileLabel}</p>}
         </div>
         <span className="shrink-0 text-xs tabular-nums text-sand-500">
           {position}/{steps.length} · {formatElapsed(elapsed)}
         </span>
+        {onStop && !complete && (
+          <button
+            type="button"
+            onClick={onStop}
+            data-track="run-stop"
+            data-tip={t("reader.stopRunTitle")}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+          >
+            <StopIcon size={9} />
+            {t("common.stop")}
+          </button>
+        )}
       </div>
 
       <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-sand-200">

@@ -209,10 +209,9 @@ export async function buildConnections(
     usage: { userId, feature: "connect", model: connectCall.modelId },
     abortSignal: signal,
   });
-  if (!result.ok) {
-    console.warn("[connect] scan failed:", result.error);
-    return 0;
-  }
+  // A scan that did not answer throws: the run tells a failed scan from a
+  // scan that found no link (scanProject).
+  if (!result.ok) throw new Error(`scan failed: ${result.error}`);
 
   // Resolve every quote against the real block text; drop what does not
   // resolve; drop repeats of links that already exist between the same spans.
@@ -336,8 +335,16 @@ export async function buildConnections(
 
 /** How many runs an account gets in a calendar month. The scan reads every
     document of a project whole against every other, so the quota is the
-    ceiling on what one account can spend on it. */
+    ceiling on what one account can spend on it. A run counts only when it
+    proposed a link: a run that found none, failed, or was stopped before
+    its first link costs the reader nothing. */
 export const LINK_SCAN_RUNS_PER_MONTH = 3;
+/** Runs an account may start in 24 hours, whatever they proposed: the
+    ceiling on runs that count for nothing. */
+export const LINK_SCAN_STARTS_PER_DAY = 10;
+// A run with no end after this long is taken as ended: the route allows
+// 300 seconds, and a function the host ended wrote no end.
+const RUN_ENDS_BY_MS = 330_000;
 // Documents scanned in one run. Each is one scan call plus up to a few check
 // calls, so a run over a large project is capped rather than unbounded; the
 // deadline below usually ends it first.
@@ -351,13 +358,33 @@ export function monthStart(now = new Date()): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 }
 
-/** Runs this account has left this calendar month. */
+/** Runs this account has left this calendar month: the quota less the runs
+    that proposed a link. A run's linkCount rises as each document's links
+    are stored, so a stopped run that proposed links counts at once. */
 export async function linkScanRunsLeft(userId: string | null): Promise<number> {
   if (!userId) return LINK_SCAN_RUNS_PER_MONTH;
   const used = await db.linkScanRun.count({
-    where: { userId, createdAt: { gte: monthStart() } },
+    where: { userId, createdAt: { gte: monthStart() }, linkCount: { gt: 0 } },
   });
   return Math.max(0, LINK_SCAN_RUNS_PER_MONTH - used);
+}
+
+/** Why this account cannot start a run now, or null: one of its runs is
+    still going ("running"), or it started LINK_SCAN_STARTS_PER_DAY runs in
+    the last 24 hours ("day"). */
+export async function linkScanHeld(userId: string, now = Date.now()): Promise<"running" | "day" | null> {
+  const [running, today] = await Promise.all([
+    db.linkScanRun.count({
+      where: { userId, endedAt: null, createdAt: { gte: new Date(now - RUN_ENDS_BY_MS) } },
+    }),
+    db.linkScanRun.count({ where: { userId, createdAt: { gte: new Date(now - 86_400_000) } } }),
+  ]);
+  return running > 0 ? "running" : today >= LINK_SCAN_STARTS_PER_DAY ? "day" : null;
+}
+
+/** The documents one run reads: the project's, up to the run's cap. */
+export function linkScanReads(documents: number): number {
+  return Math.min(documents, MAX_DOCUMENTS_PER_RUN);
 }
 
 /** One press of Recommend links: every document of the project scanned
@@ -367,8 +394,15 @@ export async function linkScanRunsLeft(userId: string | null): Promise<number> {
 export async function scanProject(
   notebookId: string,
   userId: string | null,
-  opts: { lang?: Lang; signal?: AbortSignal } = {},
-): Promise<{ linkCount: number; documentsScanned: number; documentsLeft: number }> {
+  opts: {
+    lang?: Lang;
+    signal?: AbortSignal;
+    // A document's scan starts: its place among the documents the run reads.
+    onDocument?: (index: number, total: number) => void;
+    // A document's links are stored: how many.
+    onLinks?: (count: number) => Promise<void>;
+  } = {},
+): Promise<{ linkCount: number; documentsScanned: number; documentsLeft: number; documentsFailed: number }> {
   // Oldest document first: the attachment row carries no time of its own,
   // and a run that stops short should have read the project's settled
   // documents rather than whatever the database returned first.
@@ -378,18 +412,24 @@ export async function scanProject(
     select: { documentId: true },
   });
   if (attachments.length < 2) {
-    return { linkCount: 0, documentsScanned: 0, documentsLeft: 0 };
+    return { linkCount: 0, documentsScanned: 0, documentsLeft: 0, documentsFailed: 0 };
   }
   const deadline = Date.now() + RUN_BUDGET_MS;
   let linkCount = 0;
   let scanned = 0;
+  let failed = 0;
   for (const { documentId } of attachments) {
     if (scanned >= MAX_DOCUMENTS_PER_RUN) break;
     if (Date.now() > deadline) break;
     if (opts.signal?.aborted) break;
+    opts.onDocument?.(scanned + 1, linkScanReads(attachments.length));
     try {
-      linkCount += await buildConnections(notebookId, documentId, userId, opts.lang, opts.signal);
+      const created = await buildConnections(notebookId, documentId, userId, opts.lang, opts.signal);
+      linkCount += created;
+      if (created > 0) await opts.onLinks?.(created);
     } catch (err) {
+      // A stopped run's cut call is not a failed scan.
+      if (!opts.signal?.aborted) failed++;
       console.warn("[connect] a document's scan failed:", err instanceof Error ? err.message : err);
     }
     scanned++;
@@ -399,5 +439,6 @@ export async function scanProject(
     linkCount,
     documentsScanned: scanned,
     documentsLeft: Math.max(0, attachments.length - scanned),
+    documentsFailed: failed,
   };
 }

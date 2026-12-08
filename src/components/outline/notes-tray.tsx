@@ -27,7 +27,8 @@ import { VoiceNoteButton } from "@/components/outline/voice-note";
 import { Collapse } from "@/components/presence";
 import { SelectionBar } from "@/components/outline/selection-bar";
 import { NoteGroups, NotesViewMenu, useNoteGrouping, type NoteScope } from "@/components/outline/note-groups";
-import { shownSectionTitle } from "@/lib/section-title";
+import { isDefaultSectionTitle, shownSectionTitle } from "@/lib/section-title";
+import { AddSection } from "@/components/outline/add-section";
 import {
   filterSections,
   findSection,
@@ -131,6 +132,31 @@ export function NotesTray({
   const lastSection = tree.length > 0 ? tree[tree.length - 1].id : null;
   const [quoteOver, setQuoteOver] = useState<{ sectionId: string; top: boolean } | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
+  // The big + Note under the search (SPEC.md §6): a new note in the default
+  // section — the first section that carries the default title. A project
+  // with no such section gets one, at the end; no section is renamed or
+  // moved. The search clears and the sections show, so the composer is seen.
+  const defaultSection = tree.find((s) => isDefaultSectionTitle(s.title))?.id ?? null;
+  const [composeDefault, setComposeDefault] = useState(false);
+  const [addingNote, setAddingNote] = useState(false);
+  async function addNoteToDefault() {
+    if (addingNote) return;
+    setDropError(null);
+    setQuery("");
+    if (grouping !== "section") setGrouping("section");
+    setComposeDefault(true);
+    if (defaultSection) return;
+    setAddingNote(true);
+    try {
+      await actions.addSection(null, t("reader.defaultSectionTitle"));
+    } catch (err) {
+      setComposeDefault(false);
+      setDropError(err instanceof Error ? err.message : t("common.requestFailed"));
+    } finally {
+      setAddingNote(false);
+    }
+  }
+
   function quoteTarget(target: EventTarget | null): { sectionId: string; top: boolean } | null {
     const el = target instanceof Element ? target : null;
     // A note, a composer, or an open editor takes the quote itself.
@@ -325,6 +351,21 @@ export function NotesTray({
         </div>
       )}
 
+      {canEdit && (
+        <button
+          type="button"
+          onClick={() => void addNoteToDefault()}
+          disabled={addingNote}
+          data-track="tray-add-note"
+          data-tray-add-note
+          className="flex w-full shrink-0 items-center justify-center gap-2 rounded-full bg-clay py-2.5 text-[14px] font-semibold text-clay-fg shadow-soft transition-colors hover:bg-clay-600 disabled:opacity-60"
+        >
+          <PlusIcon size={16} />
+          {t("outline.addNoteBtn")}
+        </button>
+      )}
+      {dropError && grouping !== "section" && <p className="text-xs text-red-500">{dropError}</p>}
+
       {!leadInList && pendingLead}
 
       {/* One drag across the tray (SPEC.md §6): a hold anywhere on a note
@@ -372,6 +413,8 @@ export function NotesTray({
                 reveal={reveal}
                 quoteAt={quoteAt}
                 onCardDrop={(sectionId, top, end) => void takeCardDrop(sectionId, top, end)}
+                composeNow={composeDefault && section.id === defaultSection}
+                onComposeNow={() => setComposeDefault(false)}
               />
             ))}
           </div>
@@ -382,6 +425,11 @@ export function NotesTray({
         <p className="text-[13px] text-sand-600">
           {t("outline.noNotesMatch", { query: needle })}
         </p>
+      )}
+
+      {/* A new section, as on the notes full page (SPEC.md §6). */}
+      {!needle && canEdit && grouping === "section" && (
+        <AddSection fill onAdd={(title) => actions.addSection(null, title)} />
       )}
 
       {tree.length === 0 && (
@@ -416,6 +464,8 @@ function TraySection({
   reveal,
   quoteAt,
   onCardDrop,
+  composeNow,
+  onComposeNow,
 }: {
   section: SectionView;
   actions: OutlineActions;
@@ -435,6 +485,10 @@ function TraySection({
   quoteAt: { sectionId: string; top: boolean } | null;
   /** A highlight or an annotation let go on a section (lib/card-drag.ts). */
   onCardDrop: (sectionId: string, top: boolean, end: CardDragEndDetail) => void;
+  /** The tray's + Note was pressed and this is the default section: its
+      composer opens, in view. */
+  composeNow?: boolean;
+  onComposeNow?: () => void;
 }) {
   const t = useT();
   const { canEdit } = useCollab();
@@ -464,6 +518,23 @@ function TraySection({
     setRevealed(reveal);
     if (collapsed) setCollapsed(false);
   }
+
+  // Read at the press, not at every draw: open is made anew each draw.
+  const composeRef = useRef(compose);
+  useEffect(() => {
+    composeRef.current = compose;
+  });
+  if (composeNow && collapsed) setCollapsed(false);
+  useEffect(() => {
+    if (!composeNow) return;
+    onComposeNow?.();
+    if (!composeRef.current.composing) composeRef.current.open();
+    // After the composer is drawn: in view, with the caret in it.
+    setTimeout(() => {
+      rootRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      focusComposer(rootRef.current);
+    }, 60);
+  }, [composeNow, onComposeNow]);
 
   return (
     <div

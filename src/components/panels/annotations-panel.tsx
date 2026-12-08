@@ -41,7 +41,8 @@ import { SectionTitle } from "@/components/panels/section-title";
 import { SectionPlus } from "@/components/panels/section-plus";
 import { createAnnotationSection } from "@/lib/annotations/sections-store";
 import { isImeKey } from "@/lib/ime";
-import { PlusIcon } from "@/components/icons";
+import { ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeOffIcon, PlusIcon } from "@/components/icons";
+import { setStitchLinksShown, useStitchLinksShown } from "@/lib/links/stitch-links-shown";
 
 // A link's card carries the link kind color (lib/annotations/kind.ts).
 // A link's card: the kind box's frame in the link's color (globals.css .kind-box).
@@ -223,6 +224,15 @@ export function AnnotationsPanel({
   // here, with the whole text's annotations: a link joins the texts.
   const acceptedOut = layer === "whole" ? linksOut.filter((l) => !l.recommended) : [];
   const acceptedIn = layer === "whole" ? linksIn.filter((l) => !l.recommended) : [];
+  // Stitch links list apart, folded: a generated document makes many, and
+  // they would bury the reader's own links (lib/links/stitch-link.ts).
+  const ownOut = acceptedOut.filter((l) => !l.stitch);
+  const ownIn = acceptedIn.filter((l) => !l.stitch);
+  const stitchOut = acceptedOut.filter((l) => l.stitch);
+  const stitchIn = acceptedIn.filter((l) => l.stitch);
+  const stitchCount = stitchOut.length + stitchIn.length;
+  const [stitchOpen, setStitchOpen] = useState(false);
+  const stitchShown = useStitchLinksShown();
   const comments = annotations.filter((a) => a.kind === "comment" && !a.resolved);
   const resolved = annotations.filter((a) => a.resolved);
   const explanations = annotations.filter((a) => a.kind === "explain");
@@ -265,6 +275,94 @@ export function AnnotationsPanel({
   }
 
   const empty = inThisLayer.length === 0 && acceptedOut.length === 0 && acceptedIn.length === 0;
+
+  // One link's card: this document's end, the other end under it, what the
+  // link is about, and where it goes.
+  const outCard = (l: LinkOut) => (
+            <div key={l.id} className={card} style={{ "--kind": LINK_KIND_VAR } as React.CSSProperties}>
+              <p className="line-clamp-2 text-[13px]">{l.quotedText}</p>
+              {l.targetQuotedText && (
+                <p className="mt-1.5 line-clamp-2 border-l-2 border-sand-300 pl-2 text-xs text-sand-500">
+                  {l.targetQuotedText}
+                </p>
+              )}
+              <LinkAbout linkId={l.id} reason={l.reason} busy={busyId === l.id} onSave={describeLink} />
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                {l.detached ? (
+                  <span className="rounded-full bg-sand-200 px-2.5 py-0.5 text-[11px] font-semibold text-sand-600">
+                    ⇄ {l.toTitle} · {t("panels.notAttached")}
+                  </span>
+                ) : (
+                  <Link
+                    href={`/n/${notebookId}?doc=${l.toDocumentId}${l.targetQuotedText ? `&link=${l.id}` : ""}`}
+                    className={chip}
+                  >
+                    ⇄ {l.toTitle}
+                  </Link>
+                )}
+                {l.orphaned && (
+                  <span className="text-[11px] font-semibold text-red-500">
+                    {t("panels.anchorUnresolved")}
+                  </span>
+                )}
+                {l.targetOrphaned && (
+                  <span className="text-[11px] font-semibold text-red-500">
+                    {t("panels.otherEndUnresolved")}
+                  </span>
+                )}
+                <AuthorChip createdById={l.createdById} nameless />
+                {canEdit && (
+                  <button
+                    onClick={() => void removeLink(l.id)}
+                    data-track="link-remove"
+                    data-tip={t("panels.removeLinkTitle")}
+                    className="text-xs text-red-500 hover:text-red-700"
+                  >
+                    {t("common.remove")}
+                  </button>
+                )}
+              </div>
+              <ReplyThread target={{ docLinkId: l.id }} replies={l.replies} />
+            </div>
+  );
+  const inCard = (l: LinkIn) => (
+            <div key={l.id} className={card} style={{ "--kind": LINK_KIND_VAR } as React.CSSProperties}>
+              <p className="line-clamp-2 text-[13px]">{l.hereQuotedText ?? l.quotedText}</p>
+              {l.hereQuotedText && (
+                <p className="mt-1.5 line-clamp-2 border-l-2 border-sand-300 pl-2 text-xs text-sand-500">
+                  {l.quotedText}
+                </p>
+              )}
+              <LinkAbout linkId={l.id} reason={l.reason} busy={busyId === l.id} onSave={describeLink} />
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <Link href={`/n/${notebookId}?doc=${l.fromDocumentId}&link=${l.id}`} className={chip}>
+                  ⇄ {l.fromTitle}
+                </Link>
+                {l.orphaned && (
+                  <span className="text-[11px] font-semibold text-red-500">
+                    {t("panels.anchorUnresolved")}
+                  </span>
+                )}
+                {l.fromOrphaned && (
+                  <span className="text-[11px] font-semibold text-red-500">
+                    {t("panels.otherEndUnresolved")}
+                  </span>
+                )}
+                <AuthorChip createdById={l.createdById} nameless />
+                {canEdit && (
+                  <button
+                    onClick={() => void removeLink(l.id)}
+                    data-track="link-remove"
+                    data-tip={t("panels.removeLinkTitle")}
+                    className="text-xs text-red-500 hover:text-red-700"
+                  >
+                    {t("common.remove")}
+                  </button>
+                )}
+              </div>
+              <ReplyThread target={{ docLinkId: l.id }} replies={l.replies} />
+            </div>
+  );
 
   // The three-dots menu at the right of every card's header: New note, Add
   // to a note, Jump, Delete — in reach while the card is collapsed too.
@@ -379,9 +477,10 @@ export function AnnotationsPanel({
           data-new-section
           aria-label={t("panels.newSection")}
           data-tip={t("panels.newSection")}
-          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-card text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800"
+          className="flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full bg-card px-3.5 text-[12.5px] font-semibold text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800"
         >
-          <PlusIcon size={15} />
+          <PlusIcon size={14} />
+          {t("panels.sectionBtn")}
         </button>
         {fullPageNew.isNew && <NewPill />}
         {fullPageLink}
@@ -452,94 +551,44 @@ export function AnnotationsPanel({
           ),
       )}
 
-      {(acceptedOut.length > 0 || acceptedIn.length > 0) && (
+      {(ownOut.length > 0 || ownIn.length > 0) && (
         <div className="flex flex-col gap-2">
           <GroupLabel icon={<LinkIcon size={12} />}>{t("panels.links")}</GroupLabel>
-          {acceptedOut.map((l) => (
-            <div key={l.id} className={card} style={{ "--kind": LINK_KIND_VAR } as React.CSSProperties}>
-              <p className="line-clamp-2 text-[13px]">{l.quotedText}</p>
-              {l.targetQuotedText && (
-                <p className="mt-1.5 line-clamp-2 border-l-2 border-sand-300 pl-2 text-xs text-sand-500">
-                  {l.targetQuotedText}
-                </p>
-              )}
-              <LinkAbout linkId={l.id} reason={l.reason} busy={busyId === l.id} onSave={describeLink} />
-              <div className="mt-2 flex flex-wrap items-center gap-3">
-                {l.detached ? (
-                  <span className="rounded-full bg-sand-200 px-2.5 py-0.5 text-[11px] font-semibold text-sand-600">
-                    ⇄ {l.toTitle} · {t("panels.notAttached")}
-                  </span>
-                ) : (
-                  <Link
-                    href={`/n/${notebookId}?doc=${l.toDocumentId}${l.targetQuotedText ? `&link=${l.id}` : ""}`}
-                    className={chip}
-                  >
-                    ⇄ {l.toTitle}
-                  </Link>
-                )}
-                {l.orphaned && (
-                  <span className="text-[11px] font-semibold text-red-500">
-                    {t("panels.anchorUnresolved")}
-                  </span>
-                )}
-                {l.targetOrphaned && (
-                  <span className="text-[11px] font-semibold text-red-500">
-                    {t("panels.otherEndUnresolved")}
-                  </span>
-                )}
-                <AuthorChip createdById={l.createdById} nameless />
-                {canEdit && (
-                  <button
-                    onClick={() => void removeLink(l.id)}
-                    data-track="link-remove"
-                    data-tip={t("panels.removeLinkTitle")}
-                    className="text-xs text-red-500 hover:text-red-700"
-                  >
-                    {t("common.remove")}
-                  </button>
-                )}
-              </div>
-              <ReplyThread target={{ docLinkId: l.id }} replies={l.replies} />
-            </div>
-          ))}
-          {acceptedIn.map((l) => (
-            <div key={l.id} className={card} style={{ "--kind": LINK_KIND_VAR } as React.CSSProperties}>
-              <p className="line-clamp-2 text-[13px]">{l.hereQuotedText ?? l.quotedText}</p>
-              {l.hereQuotedText && (
-                <p className="mt-1.5 line-clamp-2 border-l-2 border-sand-300 pl-2 text-xs text-sand-500">
-                  {l.quotedText}
-                </p>
-              )}
-              <LinkAbout linkId={l.id} reason={l.reason} busy={busyId === l.id} onSave={describeLink} />
-              <div className="mt-2 flex flex-wrap items-center gap-3">
-                <Link href={`/n/${notebookId}?doc=${l.fromDocumentId}&link=${l.id}`} className={chip}>
-                  ⇄ {l.fromTitle}
-                </Link>
-                {l.orphaned && (
-                  <span className="text-[11px] font-semibold text-red-500">
-                    {t("panels.anchorUnresolved")}
-                  </span>
-                )}
-                {l.fromOrphaned && (
-                  <span className="text-[11px] font-semibold text-red-500">
-                    {t("panels.otherEndUnresolved")}
-                  </span>
-                )}
-                <AuthorChip createdById={l.createdById} nameless />
-                {canEdit && (
-                  <button
-                    onClick={() => void removeLink(l.id)}
-                    data-track="link-remove"
-                    data-tip={t("panels.removeLinkTitle")}
-                    className="text-xs text-red-500 hover:text-red-700"
-                  >
-                    {t("common.remove")}
-                  </button>
-                )}
-              </div>
-              <ReplyThread target={{ docLinkId: l.id }} replies={l.replies} />
-            </div>
-          ))}
+          {ownOut.map(outCard)}
+          {ownIn.map(inCard)}
+        </div>
+      )}
+
+      {/* Stitch links (lib/links/stitch-link.ts): folded, under the reader's
+          own annotations and links. The eye hides their marks in the text. */}
+      {stitchCount > 0 && (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setStitchOpen((v) => !v)}
+              data-track="stitch-links-fold"
+              aria-expanded={stitchOpen}
+              className="flex min-w-0 items-center gap-1 text-sand-600 hover:text-clay-800"
+            >
+              {stitchOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+              <GroupLabel>{t("panels.stitchLinks")}</GroupLabel>
+              <span className="text-[11px] font-semibold tabular-nums text-sand-500">{stitchCount}</span>
+            </button>
+            {stitchIn.length > 0 && (
+              <button
+                onClick={() => setStitchLinksShown(!stitchShown)}
+                data-track={stitchShown ? "stitch-links-hide" : "stitch-links-show"}
+                aria-pressed={!stitchShown}
+                aria-label={t(stitchShown ? "panels.stitchLinksHide" : "panels.stitchLinksShow")}
+                data-tip={t(stitchShown ? "panels.stitchLinksHide" : "panels.stitchLinksShow")}
+                className="ml-auto flex size-6 items-center justify-center rounded-full text-sand-600 hover:bg-clay-100 hover:text-clay-800"
+              >
+                {stitchShown ? <EyeIcon size={14} /> : <EyeOffIcon size={14} />}
+              </button>
+            )}
+          </div>
+          {stitchOpen && stitchOut.map(outCard)}
+          {stitchOpen && stitchIn.map(inCard)}
         </div>
       )}
     </div>

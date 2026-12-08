@@ -91,12 +91,20 @@ async function geminiModels(): Promise<string[]> {
 
 export async function geminiCall<T>(
   parts: unknown[],
-  opts: { json?: boolean; maxOutputTokens: number; lowResolution?: boolean; usage?: GeminiUsageMeta },
+  opts: {
+    json?: boolean;
+    maxOutputTokens: number;
+    lowResolution?: boolean;
+    usage?: GeminiUsageMeta;
+    /** Call Gemini whenever its key is set, GEMINI_ROUTING off too: the
+        transcription of a YouTube video by URL (lib/video/transcribe.ts). */
+    always?: boolean;
+  },
   parse: (text: string) => T,
 ): Promise<T> {
   // Gemini off: a text pass runs on Claude Haiku 5.5; a pass that reads the
   // media itself cannot run (its callers check geminiConfigured first).
-  if (!geminiConfigured()) {
+  if (!geminiConfigured() && !(opts.always && providerConfigured("gemini"))) {
     const prompt = textOnly(parts);
     if (prompt !== null && claudeConfigured()) return claudeTextCall(prompt, opts, parse);
     throw new Error("Gemini is off (GEMINI_ROUTING)");

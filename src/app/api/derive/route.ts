@@ -11,6 +11,7 @@ import {
   DERIVATION_EFFORT,
   MAX_OUTPUT_TOKENS,
   STREAM_ERROR_TOKEN,
+  DISTILL_DEADLINE_MS,
   STREAM_NOTE_TOKEN,
   VISUALIZE_CHECK,
   VISUALIZE_CHECK_MAX_SVG,
@@ -18,6 +19,7 @@ import {
   VISUALIZE_DEADLINE_MARGIN_MS,
   VISUALIZE_EFFORT,
 } from "@/lib/derive/config";
+import { stageToken } from "@/lib/derive/stages";
 import { derivationFeature, fallbackCall, featureCall, featureConfigured, featureModelId } from "@/lib/feature-models";
 import type { ModelCall } from "@/lib/model-call";
 import { modelErrorMessage } from "@/lib/derive/json-call";
@@ -160,6 +162,9 @@ const deriveSchema = z
   // stored, and the new one counts the runs; at DISTILL_REGENERATE_MAX the
   // run is refused (SPEC.md §4).
   replaceId: z.string().min(1).optional(),
+  // DISTILL: the page shows the run's stages (lib/derive/stages.ts); the
+  // stream carries them only when asked.
+  progress: z.boolean().optional(),
   // EXPLAIN, SIMPLIFY, ANALYZE, VISUALIZE: Regenerate on an annotation with a
   // tool conversation (SPEC.md §4, §21). The annotation this run replaces:
   // its turns go on under the new output, copied onto the new annotation.
@@ -445,6 +450,9 @@ async function handle(req: Request, t: TFunc) {
         };
         corpusHeartbeat = setInterval(() => send(" "), 5_000);
         const fail = (message: string) => send(`${STREAM_ERROR_TOKEN}${message}`);
+        // The run's clock (DISTILL_DEADLINE_MS): past it the reader is told
+        // so, never left with a stream that ended empty.
+        const deadline = AbortSignal.timeout(DISTILL_DEADLINE_MS);
         try {
           const distillCall = await featureCall("distill", DERIVATION_EFFORT.DISTILL);
           const result = await callForJson({
@@ -455,11 +463,11 @@ async function handle(req: Request, t: TFunc) {
             schema: distillOutputSchema,
             label: "DISTILL:corpus",
             usage: usageMeta,
-            abortSignal: req.signal,
+            abortSignal: AbortSignal.any([req.signal, deadline]),
           });
           if (corpusCancelled || req.signal.aborted) return;
           if (!result.ok) {
-            fail(failureLine(t, result.error, "derive DISTILL"));
+            fail(deadline.aborted ? t("api.distillTimedOut") : failureLine(t, result.error, "derive DISTILL"));
             return;
           }
           const quotes = result.data.quotes
@@ -501,6 +509,7 @@ async function handle(req: Request, t: TFunc) {
             })),
           };
           if (corpusCancelled || req.signal.aborted) return;
+          if (data.progress) send(stageToken("save"));
           const notebookRow = await db.notebook.findUnique({
             where: { id: data.notebookId },
             select: { distillations: true },
@@ -522,7 +531,7 @@ async function handle(req: Request, t: TFunc) {
         } catch (err) {
           if (!corpusCancelled && !req.signal.aborted) {
             console.error("[derive] DISTILL:corpus failed:", err);
-            fail(failureLine(t, err, "derive DISTILL"));
+            fail(deadline.aborted ? t("api.distillTimedOut") : failureLine(t, err, "derive DISTILL"));
           }
         } finally {
           if (corpusHeartbeat) clearInterval(corpusHeartbeat);
@@ -1760,6 +1769,13 @@ async function handle(req: Request, t: TFunc) {
       };
       heartbeat = setInterval(() => send(" "), 5_000);
       const fail = (message: string) => send(`${STREAM_ERROR_TOKEN}${message}`);
+      const stage = (key: string) => {
+        if (data.progress) send(stageToken(key));
+      };
+      // The run's clock (DISTILL_DEADLINE_MS): past it the reader is told
+      // so, never left with a stream that ended empty. A second attempt the
+      // clock cuts keeps the first attempt's quotes.
+      const deadline = AbortSignal.timeout(DISTILL_DEADLINE_MS);
       try {
         // The check (SPEC.md §25): the quotes against Extract's rubric on
         // Jev. A run that fails DISTILL_RETRY_FAILS criteria or more runs
@@ -1771,6 +1787,7 @@ async function handle(req: Request, t: TFunc) {
         const lang = await currentLang();
         let best: { quotes: ResolvedQuote[]; failed: string[] } | null = null;
         for (let attempt = 0; attempt < DISTILL_CHECK_ATTEMPTS; attempt++) {
+          if (attempt > 0) stage("read");
           const result = await callForJson({
             model,
             messages,
@@ -1779,12 +1796,12 @@ async function handle(req: Request, t: TFunc) {
             schema: distillOutputSchema,
             label: "DISTILL",
             usage: usageMeta,
-            abortSignal: req.signal,
+            abortSignal: AbortSignal.any([req.signal, deadline]),
           });
           if (cancelled || req.signal.aborted) return;
           if (!result.ok) {
             if (best) break;
-            fail(failureLine(t, result.error, "derive DISTILL"));
+            fail(deadline.aborted ? t("api.distillTimedOut") : failureLine(t, result.error, "derive DISTILL"));
             return;
           }
           const resolved: ResolvedQuote[] = result.data.quotes
@@ -1807,6 +1824,7 @@ async function handle(req: Request, t: TFunc) {
             fail(t("api.distillNoQuotes"));
             return;
           }
+          stage("check");
           const check = await checkOutput({
             tool: "distill",
             input: question,
@@ -1851,6 +1869,7 @@ async function handle(req: Request, t: TFunc) {
           })),
         };
         if (cancelled || req.signal.aborted) return;
+        stage("save");
         if (replaced) distillation.regenerations = (replaced.regenerations ?? 0) + 1;
         await db.notebookDocument.update({
           where: {
@@ -1870,7 +1889,7 @@ async function handle(req: Request, t: TFunc) {
       } catch (err) {
         if (!cancelled && !req.signal.aborted) {
           console.error("[derive] DISTILL failed:", err);
-          fail(failureLine(t, err, "derive DISTILL"));
+          fail(deadline.aborted ? t("api.distillTimedOut") : failureLine(t, err, "derive DISTILL"));
         }
       } finally {
         if (heartbeat) clearInterval(heartbeat);

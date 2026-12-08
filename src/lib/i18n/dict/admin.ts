@@ -262,6 +262,7 @@ export const en = {
   featNoteAssistant: "The note's assistant",
   featSuggest: "The assistant's suggestions",
   featStarter: "The assistant bar's starter",
+  featConversationTitle: "Conversation title",
   featFind: "Find in a video",
   featAsk: "Ask about a time range",
   featFormalize: "Formalize a transcript",

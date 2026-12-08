@@ -12,6 +12,7 @@ export const en = {
   // Annotation sections (SPEC.md §6).
   addToSection: "Add to section",
   newSection: "New section",
+  sectionBtn: "Section",
   sectionName: "Name",
   noSection: "No section",
   sectionsLabel: "Sections",
@@ -45,6 +46,9 @@ export const en = {
   assistant: "Assistant",
   simplified: "Simplified",
   links: "Links",
+  stitchLinks: "Stitch links",
+  stitchLinksHide: "Hide Stitch links",
+  stitchLinksShow: "Show Stitch links",
   jumpToAnchor: "Jump to the anchor in the reader",
   openAndJumpTitle: "Open this annotation and jump to it in the text",
   anchorUnresolved: "Anchor unresolved",

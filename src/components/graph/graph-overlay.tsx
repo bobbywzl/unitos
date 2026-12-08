@@ -8,10 +8,14 @@ import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
 import { AuthorChip } from "@/components/collab/person-badge";
 import { ReplyThread } from "@/components/collab/reply-thread";
-import { ArrowLeftIcon, PageIcon, SparkleIcon, UnlinkIcon } from "@/components/icons";
+import { ArrowLeftIcon, EyeIcon, EyeOffIcon, PageIcon, SparkleIcon, UnlinkIcon } from "@/components/icons";
+import { setStitchLinksShown, useStitchLinksShown } from "@/lib/links/stitch-links-shown";
 import { useT } from "@/components/lang-provider";
 import { Presence } from "@/components/presence";
 import { StopPill } from "@/components/thinking";
+import { formatElapsed, useElapsed } from "@/components/reader/ingest-progress";
+import { guardStall } from "@/lib/derive/stages";
+import { readNdjson } from "@/lib/ndjson";
 import { GeneratedList } from "@/components/graph/generated-list";
 import { LinkDetail } from "@/components/graph/link-detail";
 import { createLink, LinkPanel, PANEL_BUTTON, PANEL_SHELL, PanelHead, type LinkSelection } from "@/components/graph/link-panel";
@@ -47,7 +51,7 @@ export function GraphOverlay({
   notebookId,
   activeDocumentId,
   nodes,
-  edges,
+  edges: everyEdge,
   recommended,
   generated,
   linkScansLeft,
@@ -90,6 +94,22 @@ export function GraphOverlay({
   }, [canEdit, notebookId, router]);
   const list = typeof side === "string" ? side : null;
   const listOpen = list === "recommended";
+  // Stitch links (lib/links/stitch-link.ts) draw thin and dotted, and the
+  // reader can hide them: the curves, the counts, and the links panel then
+  // hold the other links alone. Hiding removes no link.
+  const stitchShown = useStitchLinksShown();
+  const stitchCount = everyEdge.reduce((sum, e) => sum + e.stitch, 0);
+  const edges = useMemo(
+    () =>
+      stitchShown || stitchCount === 0
+        ? everyEdge
+        : everyEdge.flatMap((e) => {
+            if (e.stitch === 0) return [e];
+            const links = e.links.filter((l) => !l.stitch);
+            return links.length > 0 ? [{ ...e, accepted: e.accepted - e.stitch, stitch: 0, links }] : [];
+          }),
+    [everyEdge, stitchShown, stitchCount],
+  );
   const stored = side !== null && typeof side !== "string" ? side : null;
   // A selection whose document left the graph closes with it.
   const selection = useMemo(() => {
@@ -154,10 +174,12 @@ export function GraphOverlay({
   // Recommend links (SPEC.md §13): the scan the reader asks for. It reads
   // every document of the project whole against the others, so it runs only
   // here and only a few times a month; the button says how many are left.
-  // While it runs the button reads Stop: a press ends the scan, the links it
-  // already proposed stay, and the run still counts (it was recorded before
-  // the scan started). Closing the graph lets the scan finish.
+  // A run counts only when it proposed a link. While it runs the button
+  // says which document it reads, of how many, and the time, with Stop: a
+  // press ends the scan and the links it already proposed stay. Closing the
+  // graph lets the scan finish.
   const [scanning, setScanning] = useState(false);
+  const [scanAt, setScanAt] = useState<{ done: number; total: number; startedAt: number } | null>(null);
   const [scanLeft, setScanLeft] = useState(linkScansLeft);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
   const scanAbort = useRef<AbortController | null>(null);
@@ -170,42 +192,66 @@ export function GraphOverlay({
     if (scanLeft <= 0) return;
     setScanning(true);
     setScanNotice(null);
+    setScanAt({ done: 0, total: 0, startedAt: Date.now() });
     const controller = new AbortController();
     scanAbort.current = controller;
+    type ScanResult = { linkCount: number; documentsLeft: number; documentsFailed?: number; runsLeft: number };
     try {
-      const result = await api<{ linkCount: number; documentsLeft: number; runsLeft: number }>(
-        `/api/notebooks/${notebookId}/connect`,
-        "POST",
-        {},
-        { signal: controller.signal },
-      );
-      setScanLeft(result.runsLeft);
+      const res = await fetch(`/api/notebooks/${notebookId}/connect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ progress: true }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const detail = (await res.json().catch(() => null)) as { error?: string; runsLeft?: number } | null;
+        if (typeof detail?.runsLeft === "number") setScanLeft(detail.runsLeft);
+        throw new Error(detail?.error ?? t("common.requestFailed"));
+      }
+      let result: ScanResult | null = null;
+      // One line as each document's scan starts, then the result; a stream
+      // that goes silent ends with the line that says so.
+      for await (const event of readNdjson<{ done: number; total: number } | ScanResult | { error: string }>(guardStall(res))) {
+        if ("error" in event) throw new Error(event.error);
+        if ("done" in event) setScanAt((at) => (at ? { ...at, done: event.done, total: event.total } : at));
+        else result = event;
+      }
+      if (!result) throw new Error(t("common.streamIncomplete"));
+      const done: ScanResult = result;
+      setScanLeft(done.runsLeft);
       setScanNotice(
-        result.linkCount === 0
-          ? t("panes.recommendScanNone")
-          : result.documentsLeft > 0
+        done.linkCount === 0
+          ? // No link because the scans did not answer is a failure, not an
+            // answer that the documents hold none.
+            t((done.documentsFailed ?? 0) > 0 ? "panes.recommendScanFailed" : "panes.recommendScanNone")
+          : done.documentsLeft > 0
             ? t("panes.recommendScanPartial", {
-                links: countLinks(t, result.linkCount),
-                docs: countDocs(t, result.documentsLeft),
+                links: countLinks(t, done.linkCount),
+                docs: countDocs(t, done.documentsLeft),
               })
-            : t("panes.recommendScanDone", { links: countLinks(t, result.linkCount) }),
+            : t("panes.recommendScanDone", { links: countLinks(t, done.linkCount) }),
       );
-      if (result.linkCount > 0) {
+      if (done.linkCount > 0) {
         setSide("recommended");
         router.refresh();
       }
     } catch (err) {
-      if (controller.signal.aborted) {
-        // Stopped: the run counts, and the links it proposed before the
-        // stop are on the page after a refresh.
-        setScanLeft((n) => Math.max(0, n - 1));
-        router.refresh();
-      } else {
-        setScanNotice(err instanceof Error ? err.message : t("common.requestFailed"));
+      if (!controller.signal.aborted) {
+        setScanNotice(err instanceof Error && err.name !== "TypeError" ? err.message : t("common.requestFailed"));
       }
+      // Stopped or failed: the links proposed before it are on the page
+      // after a refresh, and the run counts only if it proposed one.
+      router.refresh();
+      void fetch(`/api/notebooks/${notebookId}/connect`)
+        .then((res) => (res.ok ? (res.json() as Promise<{ runsLeft?: number }>) : null))
+        .then((left) => {
+          if (typeof left?.runsLeft === "number") setScanLeft(left.runsLeft);
+        })
+        .catch(() => {});
     } finally {
       if (scanAbort.current === controller) scanAbort.current = null;
       setScanning(false);
+      setScanAt(null);
     }
   }
 
@@ -276,8 +322,8 @@ export function GraphOverlay({
             className={PILL_OFF}
           >
             <SparkleIcon size={13} />
-            {scanning ? t("panes.recommendScanRunning") : t("panes.recommendScan")}
-            {scanning ? <StopPill /> : <span className={COUNT}>{scanLeft}</span>}
+            {scanning ? <ScanRunning at={scanAt} /> : t("panes.recommendScan")}
+            {scanning ? <StopPill /> : <span className={COUNT}>{t("panes.recommendScanLeft", { n: scanLeft })}</span>}
           </button>
         )}
         <button
@@ -291,6 +337,19 @@ export function GraphOverlay({
           {t("panes.recommendedLinks")}
           <span className={COUNT}>{recommended.length}</span>
         </button>
+        {stitchCount > 0 && (
+          <button
+            onClick={() => setStitchLinksShown(!stitchShown)}
+            data-track={stitchShown ? "stitch-links-hide" : "stitch-links-show"}
+            aria-pressed={!stitchShown}
+            data-tip={t(stitchShown ? "panels.stitchLinksHide" : "panels.stitchLinksShow")}
+            className={`${PILL_OFF}${stitchShown ? "" : " opacity-60"}`}
+          >
+            {stitchShown ? <EyeIcon size={13} /> : <EyeOffIcon size={13} />}
+            {t("panels.stitchLinks")}
+            <span className={COUNT}>{stitchCount}</span>
+          </button>
+        )}
         <button
           onClick={() => setSide((v) => (v === "generated" ? null : "generated"))}
           data-track="graph-generated"
@@ -377,6 +436,23 @@ export function GraphOverlay({
         </Presence>
       </div>
     </div>
+  );
+}
+
+/** The running scan on its button: the document it reads, of how many,
+    and the time. "Reading 2/5 · 0:14". */
+function ScanRunning({ at }: { at: { done: number; total: number; startedAt: number } | null }) {
+  const t = useT();
+  const [mountedAt] = useState(() => Date.now());
+  const elapsed = useElapsed(at?.startedAt ?? mountedAt, true);
+  return (
+    <span className="tabular-nums">
+      {at && at.total > 0
+        ? t("panes.recommendScanReading", { done: at.done, total: at.total })
+        : t("panes.recommendScanRunning")}
+      {" · "}
+      {formatElapsed(elapsed)}
+    </span>
   );
 }
 

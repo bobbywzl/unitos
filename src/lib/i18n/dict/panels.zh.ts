@@ -9,6 +9,7 @@ export const zh: Record<keyof typeof en, string> = {
   // 批注章节
   addToSection: "加入章节",
   newSection: "新建章节",
+  sectionBtn: "章节",
   sectionName: "名称",
   noSection: "不放入章节",
   sectionsLabel: "章节",
@@ -41,6 +42,9 @@ export const zh: Record<keyof typeof en, string> = {
   assistant: "助手",
   simplified: "简化",
   links: "链接",
+  stitchLinks: "缝合链接",
+  stitchLinksHide: "隐藏缝合链接",
+  stitchLinksShow: "显示缝合链接",
   jumpToAnchor: "跳转到阅读器中的锚点",
   openAndJumpTitle: "打开此批注并跳转到正文中的位置",
   anchorUnresolved: "锚点无法定位",
