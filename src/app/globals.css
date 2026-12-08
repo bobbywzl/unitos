@@ -3875,3 +3875,14 @@ button.kind-box-name:hover {
     animation: none;
   }
 }
+
+/* Read aloud's pick (components/reader/read-aloud-pick.tsx): while the
+   reader picks the word the reading starts at, the pointer over the article
+   is an arrow with a speaker. */
+[data-read-pick],
+[data-read-pick] * {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' viewBox='0 0 36 36'%3E%3Cpath d='M2 2v15l4.2-3.6 2.9 6.4 2.7-1.2-2.9-6.3H15z' fill='%23111' stroke='%23fff' stroke-width='1.5' stroke-linejoin='round'/%3E%3Ccircle cx='24' cy='24' r='10.5' fill='%23ae6332' stroke='%23fff' stroke-width='1.5'/%3E%3Cpath d='M18.5 21.8h2.8l3.7-3v10.4l-3.7-3h-2.8z' fill='%23fff'/%3E%3Cpath d='M27.3 20.8a4.4 4.4 0 0 1 0 6.4' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E")
+      2 2,
+    crosshair !important;
+}
