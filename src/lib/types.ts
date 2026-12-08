@@ -547,7 +547,12 @@ export type PlanGroup = { documentId: string; title: string; actions: AssistantA
 
 /** The plan as the sidebar assistant's route sends it: the open document's
     actions and the other documents'. */
-export type ProjectPlan = { actions: AssistantAction[]; warnings: string[]; elsewhere?: PlanGroup[] };
+/** The Extract the sidebar assistant offers to run (SPEC.md §7): the
+    question, and the open document (scope document) or every document of
+    the project (scope project). Nothing runs before the reader's yes. */
+export type ExtractAsk = { question: string; scope: "document" | "project"; documentId?: string };
+
+export type ProjectPlan = { actions: AssistantAction[]; warnings: string[]; elsewhere?: PlanGroup[]; extract?: ExtractAsk };
 
 export type AssistantPlan = {
   reply: string | null;

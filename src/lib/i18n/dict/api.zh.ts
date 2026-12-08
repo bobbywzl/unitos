@@ -188,6 +188,7 @@ export const zh: Record<keyof typeof en, string> = {
   offlineNeedsUltra: "离线保存是 Unitos Ultra 功能。",
   salienceNoSpans: "要点识别未返回可定位的片段",
   distillNoQuotes: "提取未返回可定位的引文",
+  extractionNotFound: "未找到这次提取",
   distillRegenerateLimit: "这条提取已重新生成两次，达到上限",
   formalizeNoTopics: "整理未返回可用的主题",
   askRequiresRangeAndQuestion: "提问需要时间区间和问题",
