@@ -1942,8 +1942,8 @@ function AssistantPanelBody({
     </div>
   );
 
-  // Before the first message the box is the lower part of the panel: it
-  // fills the room under Recommended, and a click anywhere on it types. A
+  // Before the first message the box is 45% of the panel's height, the
+  // summary bubbles right under it, and a click anywhere on it types. A
   // task's findings take that room once a task ran. Below md the panel is a
   // bottom sheet and the box keeps its own height.
   const boxFills = !inConversation && !issues && !taskRun;
@@ -1977,7 +1977,7 @@ function AssistantPanelBody({
       }}
       data-assistant-box
       className={`cursor-text rounded-2xl bg-card p-2 shadow-soft ${
-        boxFills ? "max-md:shrink-0 md:flex md:min-h-56 md:flex-1 md:flex-col" : "shrink-0"
+        boxFills ? "max-md:shrink-0 md:flex md:h-[45%] md:min-h-56 md:shrink-0 md:flex-col" : "shrink-0"
       } ${over ? "outline-2 outline-clay-300" : ""}`}
     >
       {attachments.length > 0 && (
