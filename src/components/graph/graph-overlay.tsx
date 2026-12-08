@@ -8,7 +8,8 @@ import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
 import { AuthorChip } from "@/components/collab/person-badge";
 import { ReplyThread } from "@/components/collab/reply-thread";
-import { ArrowLeftIcon, PageIcon, SparkleIcon, UnlinkIcon } from "@/components/icons";
+import { ArrowLeftIcon, EyeIcon, EyeOffIcon, PageIcon, SparkleIcon, UnlinkIcon } from "@/components/icons";
+import { setStitchLinksShown, useStitchLinksShown } from "@/lib/links/stitch-links-shown";
 import { useT } from "@/components/lang-provider";
 import { Presence } from "@/components/presence";
 import { StopPill } from "@/components/thinking";
@@ -47,7 +48,7 @@ export function GraphOverlay({
   notebookId,
   activeDocumentId,
   nodes,
-  edges,
+  edges: everyEdge,
   recommended,
   generated,
   linkScansLeft,
@@ -90,6 +91,22 @@ export function GraphOverlay({
   }, [canEdit, notebookId, router]);
   const list = typeof side === "string" ? side : null;
   const listOpen = list === "recommended";
+  // Stitch links (lib/links/stitch-link.ts) draw thin and dotted, and the
+  // reader can hide them: the curves, the counts, and the links panel then
+  // hold the other links alone. Hiding removes no link.
+  const stitchShown = useStitchLinksShown();
+  const stitchCount = everyEdge.reduce((sum, e) => sum + e.stitch, 0);
+  const edges = useMemo(
+    () =>
+      stitchShown || stitchCount === 0
+        ? everyEdge
+        : everyEdge.flatMap((e) => {
+            if (e.stitch === 0) return [e];
+            const links = e.links.filter((l) => !l.stitch);
+            return links.length > 0 ? [{ ...e, accepted: e.accepted - e.stitch, stitch: 0, links }] : [];
+          }),
+    [everyEdge, stitchShown, stitchCount],
+  );
   const stored = side !== null && typeof side !== "string" ? side : null;
   // A selection whose document left the graph closes with it.
   const selection = useMemo(() => {
@@ -291,6 +308,19 @@ export function GraphOverlay({
           {t("panes.recommendedLinks")}
           <span className={COUNT}>{recommended.length}</span>
         </button>
+        {stitchCount > 0 && (
+          <button
+            onClick={() => setStitchLinksShown(!stitchShown)}
+            data-track={stitchShown ? "stitch-links-hide" : "stitch-links-show"}
+            aria-pressed={!stitchShown}
+            data-tip={t(stitchShown ? "panels.stitchLinksHide" : "panels.stitchLinksShow")}
+            className={`${PILL_OFF}${stitchShown ? "" : " opacity-60"}`}
+          >
+            {stitchShown ? <EyeIcon size={13} /> : <EyeOffIcon size={13} />}
+            {t("panels.stitchLinks")}
+            <span className={COUNT}>{stitchCount}</span>
+          </button>
+        )}
         <button
           onClick={() => setSide((v) => (v === "generated" ? null : "generated"))}
           data-track="graph-generated"
