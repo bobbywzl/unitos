@@ -14,6 +14,7 @@ import {
   hasWords,
   storedPictureIds,
 } from "@/lib/export/document";
+import { hasNotes, loadNotesAppendix, notesHtml, notesMarkdown, notesRichNodes, notesText, withNotesHtml } from "@/lib/export/notes";
 import { figureCropSize, CROP_PAD, CROP_PAGE_WIDTH, WHOLE_PAGE_WIDTH } from "@/lib/figure-crop";
 import { currentLang, serverT } from "@/lib/i18n/server";
 import type { ParsedBlock } from "@/lib/parse/types";
@@ -32,12 +33,18 @@ export const maxDuration = 60;
 //             these in the browser from the page (docs/page/download.ts).
 //   original  the stored file as it was added: a PDF, a Word file, slides,
 //             sheets, a Markdown or text file, a picture of a page.
-// A download is a read: viewers download too. No download holds the
-// reader's notes, annotations, comments, or replies: they stay in Unitos.
+//   notes     the document's annotations and notes alone, as the part a file
+//             ends with (`as`: md, txt, or html): the page editor adds it to
+//             the files it makes in the browser.
+// A download is a read: viewers download too. With `notes=<project id>`, a
+// download ends with the document's annotations and the project's notes on
+// it (lib/export/notes.ts), for an account with a role in that project;
+// without it, the document alone. Replies stay in Unitos, and the file as it
+// was added never changes.
 // A recording's download is its transcript; its video or audio file is
 // never served here (the file is not Document.fileData).
 
-const FORMATS = ["docx", "html", "md", "txt", "original"] as const;
+const FORMATS = ["docx", "html", "md", "txt", "original", "notes"] as const;
 type Format = (typeof FORMATS)[number];
 
 /** How long the web page's PDF figure crops may take, together. */
@@ -93,6 +100,16 @@ export async function GET(req: Request, ctx: { params: Promise<{ documentId: str
       ? null
       : ((await db.document.findUnique({ where: { id: documentId }, select: { fileData: true } }))?.fileData ?? null);
 
+  // The reader's annotations and notes on the document, when asked for.
+  const notesOf = url.searchParams.get("notes");
+  const loaded = notesOf && format !== "original" ? await loadNotesAppendix(documentId, notesOf, access.user, t) : null;
+  const notes = hasNotes(loaded) ? loaded : null;
+  if (format === "notes") {
+    const as = url.searchParams.get("as");
+    const part = !notes ? "" : as === "html" ? notesHtml(notes) : as === "txt" ? notesText(notes) : notesMarkdown(notes);
+    return NextResponse.json({ part }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
   if (format === "original") {
     const bytes = await storedFile();
     if (!bytes) return NextResponse.json({ error: t("api.documentExportNoFile") }, { status: 404 });
@@ -104,13 +121,14 @@ export async function GET(req: Request, ctx: { params: Promise<{ documentId: str
   // formats are the browser's.
   if (document.richText) {
     if (format !== "docx") return NextResponse.json({ error: t("api.documentExportFormatInvalid") }, { status: 400 });
-    const richText = document.richText as unknown as RichNode;
+    const stored = document.richText as unknown as RichNode;
+    const richText = notes ? ensureBlockIds({ ...stored, content: [...(stored.content ?? []), ...notesRichNodes(notes)] }) : stored;
     const setup = readPageSetup(document.pageSetup);
     const media = (await figureMedia(documentId, richText, setup)) ?? {};
     // A PDF figure is the crop of its page: the PDF is read only when one is there.
     const crops = Object.values(media).some((m) => m.html === null && m.page !== null);
     const file = crops ? await storedFile() : null;
-    // No comment goes into the file: annotations stay in Unitos.
+    // No Word comment goes into the file: the annotations are its last part.
     const docx = await richTextDocx(document.title, richText, setup, url.origin, [], {
       media,
       pdf: file ? new Uint8Array(file) : null,
@@ -132,12 +150,18 @@ export async function GET(req: Request, ctx: { params: Promise<{ documentId: str
     { title: document.title, sourceUrl: document.sourceUrl, speakers: video?.speakers ?? null, rows },
     { slide: (n) => t("api.exportSlide", { n }), page: (n) => t("api.exportPage", { n }) },
   );
-  if (!hasWords(blocks)) return NextResponse.json({ error: t("api.documentExportEmpty") }, { status: 404 });
+  if (!hasWords(blocks) && !notes) return NextResponse.json({ error: t("api.documentExportEmpty") }, { status: 404 });
   const pageUrl = document.sourceUrl && /^https?:/i.test(document.sourceUrl) ? document.sourceUrl : null;
 
-  if (format === "txt") return attachment(documentText(document.title, blocks), "text/plain; charset=utf-8", fileName(document.title, "txt"));
+  if (format === "txt") {
+    return attachment(documentText(document.title, blocks) + (notes ? notesText(notes) : ""), "text/plain; charset=utf-8", fileName(document.title, "txt"));
+  }
   if (format === "md") {
-    return attachment(documentMarkdown(document.title, blocks, pageUrl), "text/markdown; charset=utf-8", fileName(document.title, "md"));
+    return attachment(
+      documentMarkdown(document.title, blocks, pageUrl) + (notes ? notesMarkdown(notes) : ""),
+      "text/markdown; charset=utf-8",
+      fileName(document.title, "md"),
+    );
   }
 
   const crops = blocks.some((b) => b.type === "FIGURE" && !b.html && b.page !== undefined);
@@ -173,7 +197,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ documentId: str
         }
       }
     }
-    const html = documentHtml(document.title, blocks, { pageUrl, pictures, lang: await currentLang() });
+    const page = documentHtml(document.title, blocks, { pageUrl, pictures, lang: await currentLang() });
+    const html = notes ? withNotesHtml(page, notes) : page;
     // inline: the page's PDF download prints this page in a frame.
     if (url.searchParams.get("inline") === "1") {
       return new NextResponse(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" } });
@@ -197,7 +222,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ documentId: str
       return [f.mediaId, { html: f.html, caption: f.caption, page: f.page, region: f.region, src: null, size: crop ? figureCropSize(f.region, converted.pageSetup) : null }];
     }),
   );
-  const docx = await richTextDocx(document.title, hasBlockIds(clean) ? clean : ensureBlockIds(clean), converted.pageSetup, url.origin, [], {
+  const whole = notes ? { ...clean, content: [...(clean.content ?? []), ...notesRichNodes(notes)] } : clean;
+  const docx = await richTextDocx(document.title, hasBlockIds(whole) ? whole : ensureBlockIds(whole), converted.pageSetup, url.origin, [], {
     media,
     pdf,
     pageUrl,

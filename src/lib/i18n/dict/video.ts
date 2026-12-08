@@ -107,11 +107,11 @@ export const en = {
   openNote: "Open note",
   openNoteTitle: "Open the note on this moment",
   transcribingLong:
-    "Transcribing… takes a minute or two. Read along, click a line to seek, and search the video once it lands.",
+    "Transcribing… a minute or two.",
   transcribingLongAudio:
-    "Transcribing… takes a minute or two. Read along, click a line to seek, and search the audio once it lands.",
-  transcriptFailedBody: "The transcription did not land. It powers read-along, click-to-seek, and Find.",
-  triedSoFar: "Tried so far: {list}. Now on the next provider.",
+    "Transcribing… a minute or two.",
+  transcriptFailedBody: "No transcription yet.",
+  triedSoFar: "Tried: {list}",
   transcriptionFailed: "Transcription failed",
   lastRunUnfinished: "The last run did not finish.",
   pasteTranscript: "Paste transcription",
@@ -121,7 +121,10 @@ export const en = {
   pasteHelpFile: "Paste a timed transcription: a time on one line and its words on the next, or an SRT or WebVTT file.",
   pastePlaceholder: "0:33\nfirst line\n0:35\nnext line",
   savePastedTranscript: "Save transcription",
-  // Known transcription failure classes; unknown ones show the raw diagnostic.
+  // Transcription failure classes. A short unknown reason shows as stored;
+  // a long one reads errFailed.
+  errBlocked: "YouTube blocked this video.",
+  errFailed: "Transcription failed.",
   errNoSpeech: "No speech was found in the recording.",
   errTooLarge: "The file is larger than the transcription cap. Try a smaller file.",
   errCaptions: "The video's captions could not be read.",

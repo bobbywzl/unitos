@@ -51,7 +51,7 @@
 //   phrase(语音输入中两次停顿之间说的话) 一句话 ·
 //   quote(笔记格式，> 行) 引用 · notes full page 整页笔记 ·
 //   conversation 对话 · attachment 附件 · file 文件 ·
-//   stitch 缝合 · generated document 生成文档 · pick(为缝合选中节点) 选取 ·
+//   stitch 缝合 · generated document 生成文档 · Stitch link 缝合链接 · pick(为缝合选中节点) 选取 ·
 //   contents(文章的目录) 目录 · part(目录的一项) 部分 · merge(两条笔记合为一条) 合并 ·
 //   Merge with AI 用 AI 合并 · Join text 拼接文本 ·
 //   hold ring(合并进度环) 合并环 · drop line(落位线) 落位线 ·

@@ -7,6 +7,7 @@ import { useT } from "@/components/lang-provider";
 import { BOTTOM_STATUS } from "@/components/progress-bar";
 import type { AttachedDocument } from "@/components/reader/document-bar";
 import { useEscapeLayer } from "@/lib/escape-layers";
+import { downloadWithNotes, setDownloadWithNotes } from "@/lib/export/notes-choice";
 import type { TKey } from "@/lib/i18n/dictionaries";
 
 // Download (SPEC.md §15): the open document as a file, as File > Download
@@ -20,9 +21,12 @@ import type { TKey } from "@/lib/i18n/dictionaries";
 // (/api/documents/[documentId]/export), made from its blocks; its PDF is
 // the web page printed, with the browser's Save as PDF.
 //
-// A download is the document alone: no note, annotation, comment, or reply
-// goes into any file. A recording downloads as its transcript, never as its
-// video or audio.
+// With notes on (the menu's one choice, kept per browser:
+// lib/export/notes-choice.ts) a file ends with the document's annotations
+// and the project's notes on it (lib/export/notes.ts); off, it is the
+// document alone. Replies stay in Unitos. The file as it was added never
+// changes. A recording
+// downloads as its transcript, never as its video or audio.
 
 /** Opens the menu from outside the header: the phone's More menu. */
 export const DOWNLOAD_OPEN_EVENT = "dissect:open-download";
@@ -96,16 +100,25 @@ function printPage(html: string): Promise<void> {
   });
 }
 
-export function DownloadMenu({ document: doc }: { document: AttachedDocument | null }) {
+export function DownloadMenu({ document: doc, notebookId }: { document: AttachedDocument | null; notebookId: string }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  // On until the reader turns it off; read when the menu opens.
+  const [withNotes, setWithNotes] = useState(true);
+  const openMenu = () => {
+    setWithNotes(downloadWithNotes());
+    setOpen(true);
+  };
   const [busy, setBusy] = useState<Format | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useEscapeLayer(open, () => setOpen(false));
 
   useEffect(() => {
-    const onOpen = () => setOpen(true);
+    const onOpen = () => {
+      setWithNotes(downloadWithNotes());
+      setOpen(true);
+    };
     window.addEventListener(DOWNLOAD_OPEN_EVENT, onOpen);
     return () => window.removeEventListener(DOWNLOAD_OPEN_EVENT, onOpen);
   }, []);
@@ -126,6 +139,7 @@ export function DownloadMenu({ document: doc }: { document: AttachedDocument | n
 
   if (!doc) return null;
   const base = `/api/documents/${encodeURIComponent(doc.id)}/export`;
+  const notes = withNotes ? `&notes=${encodeURIComponent(notebookId)}` : "";
 
   async function download(format: Format) {
     if (!doc || busy) return;
@@ -140,13 +154,13 @@ export function DownloadMenu({ document: doc }: { document: AttachedDocument | n
         return;
       }
       if (format === "pdf") {
-        const res = await fetch(`${base}?format=html&inline=1`);
+        const res = await fetch(`${base}?format=html&inline=1${notes}`);
         if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "");
         setStatus(t("docsPage.choosePdf"));
         await printPage(await res.text());
         return;
       }
-      const res = await fetch(`${base}?format=${format}`);
+      const res = await fetch(`${base}?format=${format}${format === "original" ? "" : notes}`);
       if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "");
       save(await res.blob(), sentName(res, doc.title));
     } catch (err) {
@@ -160,7 +174,7 @@ export function DownloadMenu({ document: doc }: { document: AttachedDocument | n
   return (
     <div ref={ref} className="relative">
       <button
-        onClick={() => setOpen(!open)}
+        onClick={() => (open ? setOpen(false) : openMenu())}
         disabled={busy !== null}
         data-track="download"
         aria-expanded={open}
@@ -201,7 +215,19 @@ export function DownloadMenu({ document: doc }: { document: AttachedDocument | n
               </button>
             </div>
           )}
-          <p className="px-3 pt-1.5 pb-1.5 text-[11px] leading-snug text-sand-500">{t("panes.downloadAlone")}</p>
+          <label className="mt-1 flex cursor-pointer items-center gap-2 border-t border-line px-3 pt-2.5 pb-2 text-[12.5px] text-sand-700">
+            <input
+              type="checkbox"
+              checked={withNotes}
+              onChange={(e) => {
+                setWithNotes(e.target.checked);
+                setDownloadWithNotes(e.target.checked);
+              }}
+              data-track="download:with-notes"
+              className="size-3.5 accent-clay"
+            />
+            {t("panes.downloadWithNotes")}
+          </label>
         </div>
       )}
       {(busy || status) && (

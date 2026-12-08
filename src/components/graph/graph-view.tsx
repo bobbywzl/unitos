@@ -65,7 +65,7 @@ type DocumentNodeData = {
   picked: boolean; // picked for Stitch (SPEC.md §22)
 };
 
-type LinkEdgeData = { count: number; recommendedOnly: boolean };
+type LinkEdgeData = { count: number; recommendedOnly: boolean; stitchOnly: boolean };
 
 function DocumentNode({ id, data }: NodeProps<DocumentNodeData>) {
   const t = useT();
@@ -112,6 +112,10 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
   const { hoverId, litIds, selection } = useContext(CanvasContext);
   const count = data?.count ?? 1;
   const recommendedOnly = data?.recommendedOnly ?? false;
+  // A pair that only Stitch links connect (lib/links/stitch-link.ts): a thin
+  // dotted curve in the link's slate, the same at any count, so a generated
+  // document's many links never outweigh the reader's own.
+  const stitchOnly = data?.stitchOnly ?? false;
   const selected =
     selection !== null &&
     ("nodeId" in selection
@@ -127,14 +131,22 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
     ? `M ${sourceX} ${sourceY} C ${sourceX - LOOP_HALF_WIDTH} ${sourceY - LOOP_HEIGHT}, ${sourceX + LOOP_HALF_WIDTH} ${sourceY - LOOP_HEIGHT}, ${sourceX} ${sourceY}`
     : `M ${sourceX} ${sourceY} Q ${(sourceX + targetX) / 2 + bow} ${midY} ${targetX} ${targetY}`;
   const depth = Math.min(1, Math.max(0, count - 1) / 7);
-  const width = 2.5 + depth * 6 + (lit ? 1.2 : 0);
+  const width = stitchOnly ? 1.5 + (lit ? 1 : 0) : 2.5 + depth * 6 + (lit ? 1.2 : 0);
   return (
     <g data-graph-edge={id} style={{ opacity: dim ? 0.12 : 1, transition: "opacity 0.2s ease", cursor: "pointer" }}>
       <path
         d={path}
         fill="none"
-        stroke={recommendedOnly ? "var(--sand-400)" : edgeTone(lit ? Math.max(depth, 0.5) : depth)}
+        stroke={
+          stitchOnly
+            ? "var(--kind-link)"
+            : recommendedOnly
+              ? "var(--sand-400)"
+              : edgeTone(lit ? Math.max(depth, 0.5) : depth)
+        }
         strokeLinecap="round"
+        strokeDasharray={stitchOnly ? "1 6" : undefined}
+        opacity={stitchOnly && !lit ? 0.7 : undefined}
         style={{ strokeWidth: width, transition: "stroke-width 0.2s ease" }}
       />
       {/* A wide invisible twin, so the curve is easy to press. */}
@@ -145,8 +157,8 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
         <EdgeLabelRenderer>
           <span
             className={`pointer-events-none absolute flex h-6 min-w-7 items-center justify-center rounded-full px-2 text-[12px] font-bold shadow-soft transition-opacity duration-200 ${
-              lit ? "bg-clay text-clay-fg" : "bg-card text-sand-700"
-            }`}
+              lit ? "bg-clay text-clay-fg" : stitchOnly ? "bg-card text-sand-500" : "bg-card text-sand-700"
+            }${stitchOnly && !lit ? " !h-5 !min-w-6 !px-1.5 !text-[11px] !font-semibold !shadow-none" : ""}`}
             style={{ transform: `translate(-50%, -50%) translate(${midX}px, ${midY}px)`, opacity: dim ? 0.12 : 1 }}
           >
             {count}
@@ -356,7 +368,7 @@ function GraphCanvas({
         source: e.a,
         target: e.b,
         type: "link",
-        data: { count: e.links.length, recommendedOnly: e.accepted === 0 },
+        data: { count: e.links.length, recommendedOnly: e.accepted === 0, stitchOnly: e.stitch > 0 && e.stitch === e.links.length },
       })),
     [edges],
   );

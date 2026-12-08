@@ -521,6 +521,24 @@ function buildResponse(all) {
       ],
     });
   }
+  // The conversation title (lib/prompts/conversation-title.ts): a title per
+  // listed conversation, by a key term of its first message, else the
+  // message's first four words.
+  if (all.includes('{"titles"') && all.includes("[conversation ")) {
+    const TITLES = [
+      [/quarterly|earnings call/i, "Quarterly call on search quality"],
+      [/extract all points/i, "Points about competition"],
+      [/only reason/i, "Why people stay with Google"],
+      [/default/i, "Google's default payments"],
+      [/tiktok/i, "TikTok's income streams"],
+    ];
+    const titles = [...all.matchAll(/\[conversation ([^\]]+)\]\nThe reader's first message:\n([^\n]*)/g)].map((m) => ({
+      id: m[1],
+      title: TITLES.find(([rx]) => rx.test(m[2]))?.[1] ?? m[2].split(/\s+/).slice(0, 4).join(" "),
+    }));
+    console.log("[mock conversation titles]", titles.length);
+    return JSON.stringify({ titles });
+  }
   if (all.includes('"gists"')) {
     const gists = [...all.matchAll(/\[note ([^\]]+)\]\n([^\n]*)/g)].map((m) => ({
       id: m[1],

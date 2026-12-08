@@ -7,6 +7,7 @@ import { createPortal, flushSync } from "react-dom";
 import { api } from "@/lib/api";
 import { formatKind, type BlockKind, type FormatKind } from "@/lib/block-kind";
 import { defineKey, defineWord, definableSelection } from "@/lib/define";
+import { useStitchLinksShown } from "@/lib/links/stitch-links-shown";
 import { MARK_SWEPT_EVENT, type MarkSweptDetail } from "@/lib/mark-sweep";
 import {
   ACCOUNT_SAVE_MAX_MS,
@@ -717,6 +718,9 @@ function measureSideCards(container: HTMLElement | null, excludeKind?: string) {
   return { rects, articleLeft, articleRight, wordsLeft, wordsRight, cw };
 }
 
+// The toolbox's height at rest, about: what a side must have clear of cards.
+const TOOLBOX_ESTIMATE = 280;
+
 /** The toolbox's side for words whose first line starts at `top` (container
     coords), in the block reader (SPEC.md §6): right of the words when that
     side is clear, else left, else directly below them. A side takes the
@@ -728,7 +732,7 @@ function measureSideCards(container: HTMLElement | null, excludeKind?: string) {
 function toolboxSide(container: HTMLElement, top: number): "right" | "left" | "below" {
   const { rects, articleLeft, articleRight, wordsLeft, wordsRight, cw } = measureSideCards(container);
   const articleMid = (articleLeft + articleRight) / 2;
-  const POPOVER_ESTIMATE = 280;
+  const POPOVER_ESTIMATE = TOOLBOX_ESTIMATE;
   const TOOLBOX_EDGE = 176 + 6;
   const SLIVER = 40;
   const roomRight = wordsRight - (cw - TOOLBOX_EDGE) <= SLIVER;
@@ -1451,6 +1455,7 @@ export function ReaderInteractions({
       reason: string | null; // what the link is about, typed after Link here
       origin?: true; // the passage a quote of a generated document copied (lib/link-origin.ts)
       note?: LinkEndNote; // the annotation or the note at this end (lib/links/end-note.ts)
+      stitch?: "page" | "passage"; // a Stitch link's end (lib/links/stitch-link.ts)
     }[]
   >;
   editedByBlock: Record<string, { start: number; end: number }[]>;
@@ -2012,6 +2017,9 @@ export function ReaderInteractions({
   // Links made in this session paint the moment they close; the server's
   // copy replaces each once the refresh lands.
   const [localLinks, setLocalLinks] = useState<LocalLink[]>([]);
+  // Stitch links draw lighter, and the reader can hide the ones on the
+  // passages a generated document came from (lib/links/stitch-links-shown.ts).
+  const stitchLinksShown = useStitchLinksShown();
   // What a link is about, as typed in the link card: shown in the mark's tip
   // from the save on, until the server's copy carries it.
   const [linkReasons, setLinkReasons] = useState<Record<string, string>>({});
@@ -2962,13 +2970,18 @@ export function ReaderInteractions({
     // The rail's side follows the tool blocks nearby and the room beside
     // the words (toolboxSide). The page editor (SPEC.md §29): beside the
     // page's right edge, else over its margin, else under the words.
-    const { articleRight, cw } = measureSideCards(container);
+    const { rects: cardRects, articleRight, cw } = measureSideCards(container);
     const shift = docsShiftRef.current;
     const pageGeo = pageEditor ? pageGeometry(container, shift) : null;
+    // An open card beside the page where the toolbox would stand: that side
+    // is not clear, as in the block reader (toolboxSide), and the toolbox
+    // goes under the words.
+    const cardBesidePage =
+      pageGeo !== null && cardRects.some((r) => r.left > rawX && r.top < yTop + TOOLBOX_ESTIMATE && r.bottom > yTop - 40);
     const side = window.matchMedia("(pointer: coarse)").matches
       ? ("below" as const)
       : pageGeo
-        ? toolbarLeft(pageGeo, shift, 176) === null && toolbarShift(pageGeo, shift, 176) === null
+        ? cardBesidePage || (toolbarLeft(pageGeo, shift, 176) === null && toolbarShift(pageGeo, shift, 176) === null)
           ? ("below" as const)
           : ("right" as const)
         : toolboxSide(container, yTop);
@@ -10069,16 +10082,19 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     const existing = highlightsByBlock[blockId] ?? [];
     highlightsByBlock[blockId] = [
       ...existing,
-      ...list.map((l) => ({
-        sourceId: null,
-        start: l.start,
-        end: l.end,
-        kind: "link" as const,
-        href: l.href,
-        linkTitle: l.title,
-        linkId: l.linkId,
-        linkReason: linkReasons[l.linkId] ?? l.reason,
-      })),
+      ...list
+        .filter((l) => stitchLinksShown || l.stitch !== "passage")
+        .map((l) => ({
+          sourceId: null,
+          start: l.start,
+          end: l.end,
+          kind: "link" as const,
+          href: l.href,
+          linkTitle: l.title,
+          linkId: l.linkId,
+          linkReason: linkReasons[l.linkId] ?? l.reason,
+          ...(l.stitch ? { stitchLink: true } : {}),
+        })),
     ];
   }
   // Links closed in this session, until the server's copy lands.

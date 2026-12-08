@@ -35,6 +35,7 @@ import {
   LIST_ROWS,
   tipWhenCut,
   type DocumentFolderView,
+  FolderNameInput,
 } from "@/components/reader/document-folders";
 import { DocumentsSort, useDocumentSort } from "@/components/reader/document-organize";
 import {
@@ -316,6 +317,10 @@ export function DocumentBar({
   // folder opens its picker under them.
   const [pillMenu, setPillMenu] = useState<string | null>(null);
   const [moveChoice, setMoveChoice] = useState<string | null>(null);
+  // Rename, from a row's actions: the row's title becomes a name box. A new
+  // title shows until the refreshed list carries it.
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renamed, setRenamed] = useState<Record<string, string>>({});
   // Re-parse on an import edited since it was imported asks first (SPEC.md
   // §29): the row folds open to the question, with the shape a PDF's choice
   // picked.
@@ -1315,6 +1320,24 @@ export function DocumentBar({
     }
   }
 
+  // The document's title (SPEC.md §6): the same save as a click on the
+  // title in the reader. A failed save puts the old title back and says why.
+  async function renameDocument(d: AttachedDocument, title: string) {
+    setError(null);
+    setRenamed((prev) => ({ ...prev, [d.id]: title }));
+    try {
+      await api(`/api/documents/${d.id}`, "PATCH", { title });
+      router.refresh();
+    } catch (err) {
+      setRenamed((prev) => {
+        const next = { ...prev };
+        delete next[d.id];
+        return next;
+      });
+      setError(err instanceof Error ? err.message : t("common.requestFailed"));
+    }
+  }
+
   const attachedIds = new Set(documents.map((d) => d.id));
   const rowAction =
     "px-4 py-1.5 text-left text-[12.5px] text-sand-600 hover:bg-clay-100 hover:text-clay-800";
@@ -1328,9 +1351,29 @@ export function DocumentBar({
 
   // One document's row and its actions. The tree (document-folders.tsx)
   // places it under its folder.
-  const renderDocumentRow = (d: AttachedDocument) => (
+  const renderDocumentRow = (listed: AttachedDocument) => {
+    // The title a rename just saved, until the list carries it.
+    const kept = renamed[listed.id];
+    const d = kept !== undefined && kept !== listed.title ? { ...listed, title: kept } : listed;
+    return (
     <div className="flex flex-col">
       <div className="flex items-center">
+        {renaming === d.id ? (
+          <div className="flex min-w-0 flex-1 flex-col" data-no-drag>
+            <FolderNameInput
+              initial={d.title}
+              placeholder={t("panes.documentNamePlaceholder")}
+              label={t("panes.renameDocument")}
+              maxLength={200}
+              onKeep={(title) => {
+                setRenaming(null);
+                void renameDocument(d, title);
+              }}
+              onDrop={() => setRenaming(null)}
+              escapeTo={`[data-doc-row="${d.id}"]`}
+            />
+          </div>
+        ) : (
         <button
           onClick={() => {
             closeList();
@@ -1359,6 +1402,7 @@ export function DocumentBar({
             )}
           </span>
         </button>
+        )}
         <button
           onClick={(e) => {
             setMoveChoice(null);
@@ -1385,6 +1429,18 @@ export function DocumentBar({
           onKeyDown={menuKeys}
           className="mx-2 mb-1.5 flex flex-col rounded-xl bg-sand-100 py-1"
         >
+          {canEdit && (
+            <button
+              onClick={() => {
+                setPillMenu(null);
+                setRenaming(d.id);
+              }}
+              data-track="document-rename"
+              className={rowAction}
+            >
+              {t("panes.renameDocument")}
+            </button>
+          )}
           {/* A row's actions list only what can run on this document. Re-parse:
               a video or audio document transcribes again, a handwritten one
               re-makes its pages and converts again, a text one parses its
@@ -1554,7 +1610,8 @@ export function DocumentBar({
       )}
       </Collapse>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="flex min-w-0 items-center gap-2">
