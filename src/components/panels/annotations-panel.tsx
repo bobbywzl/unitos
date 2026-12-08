@@ -477,9 +477,10 @@ export function AnnotationsPanel({
           data-new-section
           aria-label={t("panels.newSection")}
           data-tip={t("panels.newSection")}
-          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-card text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800"
+          className="flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full bg-card px-3.5 text-[12.5px] font-semibold text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800"
         >
-          <PlusIcon size={15} />
+          <PlusIcon size={14} />
+          {t("panels.sectionBtn")}
         </button>
         {fullPageNew.isNew && <NewPill />}
         {fullPageLink}

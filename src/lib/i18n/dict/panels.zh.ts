@@ -9,6 +9,7 @@ export const zh: Record<keyof typeof en, string> = {
   // 批注章节
   addToSection: "加入章节",
   newSection: "新建章节",
+  sectionBtn: "章节",
   sectionName: "名称",
   noSection: "不放入章节",
   sectionsLabel: "章节",

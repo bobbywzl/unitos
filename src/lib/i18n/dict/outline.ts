@@ -15,6 +15,7 @@ export const en = {
 
   // Sections
   addSection: "Add section",
+  addSectionBtn: "Section",
   sectionTitle: "Section title",
   renameSection: "Rename section",
   reorderSection: "Drag to reorder section {title}",

@@ -12,6 +12,7 @@ export const en = {
   // Annotation sections (SPEC.md §6).
   addToSection: "Add to section",
   newSection: "New section",
+  sectionBtn: "Section",
   sectionName: "Name",
   noSection: "No section",
   sectionsLabel: "Sections",
