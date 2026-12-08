@@ -130,7 +130,8 @@ import { type BlockData, type Highlight, ToolSymbol } from "@/components/reader/
 import { useUnderDocsHeader } from "@/components/reader/under-docs-header";
 import { FingerSelect } from "@/components/reader/finger-select";
 import { JottingLayer } from "@/components/reader/jotting-layer";
-import { fetchSpeakerVoices, hasReadableBlocks, ReadAloudMark, useReadAloud } from "@/components/reader/read-aloud";
+import { fetchSpeakerVoices, hasReadableBlocks, ReadAloudMark, ReadAloudSpeed, useReadAloud } from "@/components/reader/read-aloud";
+import { setAudioSpeed, subscribeVoiceSpeed } from "@/lib/voice/speed";
 import { piecesFromWord, ReadAloudPick } from "@/components/reader/read-aloud-pick";
 import { ArticleErrors } from "@/components/reader/article-errors";
 import { Bibliography, referenceCard, setReferenceCards } from "@/components/reader/bibliography";
@@ -1915,6 +1916,14 @@ export function ReaderInteractions({
   // control shows while it plays without a selection.
   const [voice, setVoice] = useState<"idle" | "loading" | "playing">("idle");
   const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  // A new speed holds at once for the selection's audio file (lib/voice/speed.ts).
+  useEffect(
+    () =>
+      subscribeVoiceSpeed(() => {
+        if (voiceAudioRef.current) setAudioSpeed(voiceAudioRef.current);
+      }),
+    [],
+  );
   // The voice model's stream, while it reads the selection, and what ends it.
   const voiceAbortRef = useRef<AbortController | null>(null);
   const voicePcmRef = useRef<PcmVoice | null>(null);
@@ -7666,6 +7675,7 @@ export function ReaderInteractions({
       const blob = await res.blob();
       if (voiceRunRef.current !== run) return;
       const audio = new Audio(URL.createObjectURL(blob));
+      setAudioSpeed(audio);
       voiceAudioRef.current = audio;
       const done = () => {
         if (voiceRunRef.current !== run) return;
@@ -11108,12 +11118,11 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     readAloud.start(fetchSpeakerVoices(documentId, title, blocks).then((voices) => piecesFromWord(blocks, ids, tail, voices)));
   }
   const readAloudActive = readAloud.state !== "idle";
-  const readAloudButton = !readable ? null : readAloudActive ? (
+  const readAloudControl = readAloudActive ? (
     <span className="flex items-center rounded-full bg-ink text-xs font-semibold text-paper shadow-soft">
       <button
         onClick={() => (readAloud.state === "paused" ? readAloud.resume() : readAloud.pause())}
         data-track={readAloud.state === "paused" ? "read-document-resume" : "read-document-pause"}
-        data-tip={t(readAloud.state === "paused" ? "reader.readResume" : "reader.readPause")}
         className="flex items-center gap-1.5 rounded-l-full py-1.5 pr-2 pl-3.5 max-sm:gap-1 max-sm:pl-3"
       >
         {readAloud.state === "loading" ? (
@@ -11131,7 +11140,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         onClick={readAloud.stop}
         data-track="read-document-stop"
         aria-label={t("reader.stopReading")}
-        data-tip={t("reader.stopReading")}
         className="rounded-r-full py-1.5 pr-3 pl-1.5 opacity-80 hover:opacity-100"
       >
         ✕
@@ -11142,7 +11150,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
       onClick={startReadAloud}
       data-read-aloud
       data-track={readPick ? "read-document-pick-cancel" : "read-document"}
-      data-tip={t(readPick ? "common.cancel" : "reader.readDocumentTitle")}
       aria-pressed={readPick}
       className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold shadow-soft max-sm:gap-1 max-sm:px-3 ${
         readPick ? "bg-clay text-clay-fg" : "bg-sand-100 text-sand-600 hover:text-clay-800"
@@ -11152,6 +11159,13 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
       <span className="max-[380px]:sr-only">{t(readPick ? "reader.readPick" : "reader.readDocument")}</span>
       {readAloudNew.isNew && <NewPill />}
     </button>
+  );
+  // The speed menu opens under the button on hover (read-aloud.tsx). The
+  // button and its parts carry no tooltip: the menu is where it would be.
+  const readAloudButton = !readable ? null : (
+    <ReadAloudSpeed label={t("reader.readSpeed")} open={readAloudActive || readPick}>
+      {readAloudControl}
+    </ReadAloudSpeed>
   );
   // The annotation each card over the article holds, as a reference
   // (lib/annotation-reference.ts): what its grip and a hold on it drag.
