@@ -180,6 +180,8 @@ export const en = {
   folderActions: "Folder actions",
   folderActionsFor: "Folder actions: {title}",
   renameFolder: "Rename folder",
+  renameDocument: "Rename",
+  documentNamePlaceholder: "Title",
   moveToFolder: "Move to folder",
   moveToFolderTitle: "Move this document to a folder",
   moveFolderTitle: "Move this folder into another folder",

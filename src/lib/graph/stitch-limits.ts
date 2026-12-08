@@ -6,3 +6,11 @@
     route refuses nothing, and the model still reads what was asked and the
     start of what was answered. */
 export const STITCH_TURN_MAX = 20_000;
+
+/** The links one command may propose. Few, so each is worth an Accept. */
+export const STITCH_LINKS_MAX = 12;
+/** The links of one command that may end in the same block. */
+export const STITCH_LINKS_PER_PASSAGE = 2;
+/** The sources one text part of a generated document keeps. Each is a
+    Stitch link (lib/links/stitch-link.ts). */
+export const STITCH_SOURCES_PER_PART = 3;
