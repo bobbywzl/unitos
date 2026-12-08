@@ -63,6 +63,7 @@ import { tabAccount } from "@/lib/tab-account";
 import { escapeLayerOpen, focusWhenDrawn, useEscapeLayer } from "@/lib/escape-layers";
 import { FloatingNoteEditor } from "@/components/outline/floating-note-editor";
 import { OPEN_CONVERSATION_EVENT } from "@/lib/assistant/open-conversation";
+import { readOpenExtract, readOpenFlag, writeOpenExtract, writeOpenFlag } from "@/lib/open-cards";
 import { readTrayFold, subscribeTrayFold } from "@/lib/assistant/side-chat-open";
 import { NotesTray } from "@/components/outline/notes-tray";
 import { useNoteScope } from "@/components/outline/note-groups";
@@ -444,6 +445,19 @@ export function Workspace({
     }
   }
   const [graphOpen, setGraphOpen] = useState(false);
+  // The graph across a full page load (lib/open-cards.ts): a Stitch answer
+  // that draws links or writes a page refreshes the page, and a new deploy
+  // turns that refresh into a full page load, which closed the graph.
+  const graphLoadedRef = useRef(false);
+  useEffect(() => {
+    if (!graphLoadedRef.current) {
+      graphLoadedRef.current = true;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the kept graph lives in sessionStorage
+      if (readOpenFlag(`graph:${notebook.id}`)) setGraphOpen(true);
+      return;
+    }
+    writeOpenFlag(`graph:${notebook.id}`, graphOpen);
+  }, [graphOpen, notebook.id]);
   // The graph opens on a pair's links when the reader picked a quote for a
   // link's end (lib/links/pick.ts): back where Specific quote was pressed.
   const [graphInitial, setGraphInitial] = useState<{ a: string; b: string; linkId: string } | null>(null);
@@ -457,6 +471,20 @@ export function Workspace({
   }, []);
   // The corpus distilled page: null = closed; { shownId } open (null = ask view).
   const [corpusDistill, setCorpusDistill] = useState<{ shownId: string | null } | null>(null);
+  // The project's Extract page across a full page load (lib/open-cards.ts):
+  // a new deploy turns the refresh after a run into one, and the page with
+  // the result closed under the reader.
+  const corpusDistillLoadedRef = useRef(false);
+  useEffect(() => {
+    if (!corpusDistillLoadedRef.current) {
+      corpusDistillLoadedRef.current = true;
+      const kept = readOpenExtract(`project:${notebook.id}`);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the kept page lives in sessionStorage
+      if (kept !== undefined) setCorpusDistill({ shownId: kept });
+      return;
+    }
+    writeOpenExtract(`project:${notebook.id}`, corpusDistill ? corpusDistill.shownId : undefined);
+  }, [corpusDistill, notebook.id]);
 
   const noteCount = countNotes(tree);
 

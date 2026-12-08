@@ -3,6 +3,7 @@
 import {
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type InputHTMLAttributes,
@@ -111,6 +112,21 @@ function useKept({ value, onCommit, persist, saved, handle }: Kept) {
 
 // Enter (without Shift) and Escape hand the words over before the box's
 // own handler runs, so the handler reads the surface's state as typed.
+// autoFocus, without the browser's scroll (lib/quiet-focus.ts): the box takes
+// the focus once, as it mounts. The box's ref is the caller's, else one of
+// its own.
+function useQuietAutoFocus<E extends HTMLElement>(fieldRef: Ref<E> | undefined, autoFocus: boolean | undefined) {
+  const own = useRef<E>(null);
+  const ref = fieldRef ?? own;
+  const focus = useRef(autoFocus === true);
+  useLayoutEffect(() => {
+    if (!focus.current || typeof ref === "function") return;
+    focus.current = false;
+    ref.current?.focus({ preventScroll: true });
+  }, [ref]);
+  return ref;
+}
+
 function committingKeys<E extends HTMLTextAreaElement | HTMLInputElement>(
   commitNow: () => void,
   onKeyDown: ((e: KeyboardEvent<E>) => void) | undefined,
@@ -139,13 +155,15 @@ export function KeptTextarea({
   onType,
   onKeyDown,
   onBlur,
+  autoFocus,
   ...rest
 }: AreaProps) {
   const { text, change, commitNow } = useKept({ value, onCommit, persist, saved, handle });
+  const ref = useQuietAutoFocus(fieldRef, autoFocus);
   return (
     <textarea
       {...rest}
-      ref={fieldRef}
+      ref={ref}
       value={text}
       onChange={(e) => {
         change(e.target.value);
@@ -166,12 +184,13 @@ type InputProps = Kept &
   };
 
 /** An input that keeps its own words (see above). */
-export function KeptInput({ value, onCommit, persist, saved, handle, fieldRef, onKeyDown, onBlur, ...rest }: InputProps) {
+export function KeptInput({ value, onCommit, persist, saved, handle, fieldRef, onKeyDown, onBlur, autoFocus, ...rest }: InputProps) {
   const { text, change, commitNow } = useKept({ value, onCommit, persist, saved, handle });
+  const ref = useQuietAutoFocus(fieldRef, autoFocus);
   return (
     <input
       {...rest}
-      ref={fieldRef}
+      ref={ref}
       value={text}
       onChange={(e) => change(e.target.value)}
       onKeyDown={committingKeys(commitNow, onKeyDown)}

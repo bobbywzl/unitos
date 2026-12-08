@@ -153,6 +153,8 @@ import { NotePicker } from "@/components/reader/note-picker";
 import { PANE_HEADER } from "@/components/reader/reader-panes";
 import type { FigureRenderInfo } from "@/components/reader/figure-capture";
 import { Reader, type TranscriptVariant } from "@/components/reader/reader";
+import { readOpenCards, readOpenExtract, writeOpenCards, writeOpenExtract, type OpenCardKind, type OpenCards } from "@/lib/open-cards";
+import { focusQuietly } from "@/lib/quiet-focus";
 import { quoteMarkdown, setQuoteDragImage, writeQuoteDrag, type QuoteDrag } from "@/lib/quote-drag";
 import { blockIdOfKey, coreKey, isCoreKey } from "@/lib/anchors/core-key";
 import { MAX_SEGMENTS } from "@/lib/anchors/passage-limit";
@@ -1603,6 +1605,27 @@ export function ReaderInteractions({
   const conversationViewRef = useRef(false);
   conversationViewRef.current = conversationView !== null;
   const conversationReturnScroll = useRef<number | null>(null);
+  // A page over the article (the full conversation view, the Extract page)
+  // covers the pane's first screen, so the pane stands at its top while one
+  // is open. Anything that scrolls the pane under it — an answer that lands
+  // and refreshes the page, the page editor keeping its place, a card that
+  // takes the focus — showed the article in place of the page: the reader
+  // was back in the document mid-conversation (reader report). The pane goes
+  // back to its top before the next paint.
+  const paneCovered = conversationView !== null || distillOpen;
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !paneCovered) return;
+    const keepTop = () => {
+      if (container.scrollTop !== 0) container.scrollTop = 0;
+    };
+    keepTop();
+    container.addEventListener("scroll", keepTop, { passive: true });
+    return () => container.removeEventListener("scroll", keepTop);
+  }, [paneCovered]);
+  // The view a page load opened again (lib/open-cards.ts): closing it goes
+  // to the reading position the tab kept, not to where the load left the pane.
+  const viewOpenedAtLoadRef = useRef(false);
   // The reading position survives a full page load, a remount, a new tab,
   // and another device (lib/reading-position.ts): a note, an annotation, or
   // an AI tool refreshes the page, and when the refresh turns into a full
@@ -7369,6 +7392,8 @@ export function ReaderInteractions({
     const container = containerRef.current;
     if (container && !distillOpenRef.current) {
       distillReturnScroll.current = container.scrollTop;
+      // Before the scroll, as the full conversation view does.
+      distillOpenRef.current = true;
       container.scrollTo({ top: 0 });
     }
     setDistillShownId(shownId);
@@ -10837,12 +10862,15 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   // The focus goes with the reader: in the card's box, Expand moves it to
   // the view's box, and closing the view moves it back.
   const focusBox = (scope: string) =>
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`${scope} textarea`)?.focus());
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`${scope} textarea`)?.focus({ preventScroll: true }));
   const boxHasFocus = (scope: string) => document.activeElement?.matches(`${scope} textarea`) === true;
   function openConversationView(kind: "assistant" | "explain" | "simplify") {
     const container = containerRef.current;
     if (container && !conversationViewRef.current) {
       conversationReturnScroll.current = container.scrollTop;
+      // Before the scroll: the pane at its top under the view is no reading
+      // position, and the save that follows the scroll reads this.
+      conversationViewRef.current = true;
       container.scrollTo({ top: 0 });
     }
     const typing = boxHasFocus(CARD_OF_LAYER[kind]);
@@ -10854,12 +10882,111 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     const typing = boxHasFocus("[data-conversation-view]");
     setConversationView(null);
     const container = containerRef.current;
-    if (container && conversationReturnScroll.current !== null) {
+    if (container && viewOpenedAtLoadRef.current) {
+      // Opened by the load, before the page stood at the reading position:
+      // the reader goes back to the position the tab kept.
+      viewOpenedAtLoadRef.current = false;
+      conversationReturnScroll.current = null;
+      let kept: ReadingPosition | null = null;
+      try {
+        kept = parseReadingPosition(sessionStorage.getItem(positionStoreKey));
+      } catch {
+        kept = null;
+      }
+      if (kept) applyReadingPosition(container, kept, false);
+    } else if (container && conversationReturnScroll.current !== null) {
       container.scrollTo({ top: conversationReturnScroll.current });
       conversationReturnScroll.current = null;
     }
     if (typing && kind) focusBox(CARD_OF_LAYER[kind]);
   }
+  // The open cards across a full page load (lib/open-cards.ts): which stored
+  // cards are open and which one is read whole, kept in the tab as they
+  // change. After a load each opens again from its mark, the way a click on
+  // the mark opens it, and the view opens over its card.
+  const assistantNoteId = assistantChat?.noteId ?? null;
+  const explainNoteId = bubble?.noteId ?? null;
+  const simplifyNoteId = simplifyCard?.noteId ?? null;
+  const openCardsLoadRef = useRef<{ documentId: string; kept: OpenCards | null; done: boolean } | null>(null);
+  const [openCardsRestored, setOpenCardsRestored] = useState(0);
+  const viewAfterLoadRef = useRef<OpenCardKind | null>(null);
+  useEffect(() => {
+    if (embedded) return;
+    if (openCardsLoadRef.current?.documentId !== documentId) {
+      openCardsLoadRef.current = { documentId, kept: readOpenCards(documentId), done: false };
+      // The Extract page opens at once: it needs no mark.
+      const extract = readOpenExtract(documentId);
+      if (extract !== undefined && !distillOpenRef.current) openDistillPage(extract);
+    }
+    const load = openCardsLoadRef.current;
+    if (load.done) return;
+    const finish = () => {
+      load.done = true;
+      setOpenCardsRestored((n) => n + 1);
+    };
+    const kept = load.kept;
+    if (!kept) {
+      finish();
+      return;
+    }
+    // The marks paint after the page stands (the page editor's later still).
+    const opened = new Set<string>();
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      tries += 1;
+      const container = containerRef.current;
+      for (const card of kept.cards) {
+        if (opened.has(card.noteId) || !container) continue;
+        const sourceId = Object.entries(annotationBubblesRef.current).find(([, stored]) => stored.noteId === card.noteId)?.[0];
+        if (!sourceId || !markOfSource(container, sourceId)) continue;
+        opened.add(card.noteId);
+        window.dispatchEvent(new CustomEvent("dissect:open-annotation", { detail: { sourceId } }));
+        if (kept.view === card.kind) viewAfterLoadRef.current = card.kind;
+      }
+      if (opened.size === kept.cards.length || tries >= 40) {
+        window.clearInterval(timer);
+        finish();
+      }
+    }, 150);
+    return () => window.clearInterval(timer);
+  }, [documentId, embedded]);
+  useEffect(() => {
+    const kind = viewAfterLoadRef.current;
+    const noteId = kind === "assistant" ? assistantNoteId : kind === "explain" ? explainNoteId : kind === "simplify" ? simplifyNoteId : null;
+    if (!kind || !noteId) return;
+    viewAfterLoadRef.current = null;
+    openConversationView(kind);
+    viewOpenedAtLoadRef.current = true;
+    // The reader was in the view: its box takes the focus once it is drawn.
+    let frames = 0;
+    const focusWhenDrawn = () => {
+      const box = document.querySelector<HTMLTextAreaElement>("[data-conversation-view] textarea");
+      if (box) box.focus({ preventScroll: true });
+      else if ((frames += 1) < 30) requestAnimationFrame(focusWhenDrawn);
+    };
+    requestAnimationFrame(focusWhenDrawn);
+    // openConversationView reads refs and the pane alone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assistantNoteId, explainNoteId, simplifyNoteId]);
+  useEffect(() => {
+    if (embedded || !openCardsLoadRef.current?.done || openCardsLoadRef.current.documentId !== documentId) return;
+    const cards: OpenCards["cards"] = [];
+    if (assistantNoteId) cards.push({ kind: "assistant", noteId: assistantNoteId });
+    if (explainNoteId) cards.push({ kind: "explain", noteId: explainNoteId });
+    if (simplifyNoteId) cards.push({ kind: "simplify", noteId: simplifyNoteId });
+    writeOpenCards(documentId, { cards, view: conversationView });
+    writeOpenExtract(documentId, distillOpen ? distillShownId : undefined);
+  }, [documentId, embedded, openCardsRestored, assistantNoteId, explainNoteId, simplifyNoteId, conversationView, distillOpen, distillShownId]);
+  // A document left by a click forgets its cards; a page load runs no cleanup.
+  useEffect(() => {
+    if (embedded) return;
+    return () => {
+      if (openCardsLoadRef.current?.documentId === documentId && openCardsLoadRef.current.done) {
+        writeOpenCards(documentId, null);
+        writeOpenExtract(documentId, undefined);
+      }
+    };
+  }, [documentId, embedded]);
   // Expand, on the header of every card that holds a conversation.
   // Every action in a card's header is one button: a 24px circle around a
   // 13px glyph, the same on the explanation, the simplification, the
@@ -12352,7 +12479,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                   </button>
                 ) : (
                   <input
-                    autoFocus
+                    ref={focusQuietly}
                     value={newSection}
                     onChange={(e) => setNewSection(e.target.value)}
                     onKeyDown={(e) => {
@@ -12721,7 +12848,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             )
           )}
           <textarea
-            autoFocus
+            ref={focusQuietly}
             value={bar.input}
             onFocus={caretToEnd}
             onChange={(e) => setBarInput(e.target.value)}
@@ -13342,7 +13469,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
               {linkCard.toQuote}
             </p>
             <textarea
-              autoFocus
+              ref={focusQuietly}
               value={linkCard.draft}
               onChange={(e) => setLinkCard((c) => (c ? { ...c, draft: e.target.value } : c))}
               {...ime.props}
