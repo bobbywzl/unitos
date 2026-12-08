@@ -28,6 +28,7 @@ import { ensureSkeleton, type Skeleton } from "@/lib/graph/skeleton";
 import { jevRouteParts, jevSelectLines } from "@/lib/graph/stitch-jev";
 import { jevEnabled, mapLimit } from "@/lib/jev";
 import { rank } from "@/lib/graph/rank";
+import { STITCH_LINKS_MAX, STITCH_LINKS_PER_PASSAGE, STITCH_SOURCES_PER_PART } from "@/lib/graph/stitch-limits";
 import { stitchPrompt, stitchRoutePrompt, stitchSelectPrompt, type StitchDocumentCtx } from "@/lib/prompts/stitch";
 import type { StitchDocument, StitchResult } from "@/lib/types";
 import { transcriptIsStale } from "@/lib/video/types";
@@ -79,7 +80,7 @@ import { transcriptIsStale } from "@/lib/video/types";
 
 const MAX_SELECTED = 400; // blocks the select pass may name
 const MAX_ROUTED = 80; // parts the route pass may name
-const MAX_LINKS = 24;
+const MAX_LINKS = STITCH_LINKS_MAX;
 const MAX_PARTS = 200;
 const MAX_HISTORY = 20;
 // The reply is the answer itself for a command to extract or find (every
@@ -1032,6 +1033,9 @@ export async function stitch(input: {
   });
   const seen = new Set(existing.map((l) => `${l.fromBlockId}|${l.quotedText}|${l.toBlockId ?? l.toDocumentId}`));
   let linkCount = 0;
+  // A passage takes few links (STITCH_LINKS_PER_PASSAGE): the model lists
+  // the strongest first, and the rest of a passage's links are left out.
+  const perPassage = new Map<string, number>();
   for (const link of proposed) {
     if (linkCount >= MAX_LINKS) break;
     const from = resolveQuote(blockByRef, link.fromBlockId, link.fromQuote);
@@ -1039,6 +1043,13 @@ export async function stitch(input: {
     if (!from || !to || from.documentId === to.documentId) continue;
     const key = `${from.blockId}|${from.quotedText}|${to.blockId}`;
     if (seen.has(key)) continue;
+    if (
+      (perPassage.get(from.blockId) ?? 0) >= STITCH_LINKS_PER_PASSAGE ||
+      (perPassage.get(to.blockId) ?? 0) >= STITCH_LINKS_PER_PASSAGE
+    )
+      continue;
+    perPassage.set(from.blockId, (perPassage.get(from.blockId) ?? 0) + 1);
+    perPassage.set(to.blockId, (perPassage.get(to.blockId) ?? 0) + 1);
     seen.add(key);
     await db.docLink.create({
       data: {
@@ -1125,9 +1136,18 @@ async function materializeGenerated(input: {
     } else {
       const markdown = part.markdown.trim();
       if (!markdown) continue;
-      const sources = part.sources
-        .map((s) => resolveQuote(input.blockById, s.blockId, s.quote))
-        .filter((s): s is Resolved => s !== null);
+      // A part keeps its first sources (STITCH_SOURCES_PER_PART), one per
+      // passage: every source is a Stitch link painted in two documents.
+      const sources: Resolved[] = [];
+      for (const s of part.sources) {
+        if (sources.length >= STITCH_SOURCES_PER_PART) break;
+        const resolved = resolveQuote(input.blockById, s.blockId, s.quote);
+        if (!resolved) continue;
+        const again = sources.some(
+          (x) => x.blockId === resolved.blockId && x.startOffset < resolved.endOffset && resolved.startOffset < x.endOffset,
+        );
+        if (!again) sources.push(resolved);
+      }
       chunks.push({ markdown, sources });
     }
   }

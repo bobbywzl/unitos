@@ -20,6 +20,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { historyPage } from "@/lib/history/list";
 import { documentsGraph, listGenerated } from "@/lib/graph/view";
+import { isStitchLink } from "@/lib/links/stitch-link";
 import { LINK_NOTE_PARAM, type LinkEndNote } from "@/lib/links/end-note";
 import {
   corpusDistillationList,
@@ -731,6 +732,10 @@ export default async function NotebookPage(props: {
         // The annotation or the note at this end (SPEC.md §13): arriving
         // through the link opens it.
         note?: LinkEndNote;
+        // A Stitch link (lib/links/stitch-link.ts) draws lighter. "page":
+        // this end is the generated document's part; "passage": this end is
+        // the passage the part came from, which the reader can hide.
+        stitch?: "page" | "passage";
       }[]
     > = {};
     const linksOut: LinkOut[] = [];
@@ -806,6 +811,7 @@ export default async function NotebookPage(props: {
         targetOrphaned: link.toOrphaned,
         detached,
         recommended: link.recommended,
+        stitch: isStitchLink(link, document.generatedCommand !== null),
         reason: link.reason,
         createdById: link.createdById,
         replies: toReplyViews(link.replies),
@@ -846,6 +852,7 @@ export default async function NotebookPage(props: {
         title: link.toDocument.title,
         reason: link.reason,
         note: linkNote(link.fromNoteId, document.id),
+        ...(isStitchLink(link, document.generatedCommand !== null) ? { stitch: "page" as const } : {}),
       });
       linksByBlock[resolved.blockId] = list;
     }
@@ -894,6 +901,7 @@ export default async function NotebookPage(props: {
           orphaned: twoEnded && resolved === null,
           fromOrphaned: link.fromOrphaned,
           recommended: link.recommended,
+          stitch: isStitchLink(link, link.fromDocument.generatedCommand !== null),
           reason: link.reason,
           createdById: link.createdById,
           replies: toReplyViews(link.replies),
@@ -934,8 +942,14 @@ export default async function NotebookPage(props: {
         reason: link.reason,
         ...(link.fromDocument.generatedCommand !== null ? { origin: true as const } : {}),
         note: linkNote(link.toNoteId, document.id),
+        ...(isStitchLink(link, link.fromDocument.generatedCommand !== null) ? { stitch: "passage" as const } : {}),
       });
       linksByBlock[resolved.blockId] = list;
+    }
+    // Where links share words the first one draws the mark: the reader's own
+    // link before a Stitch link.
+    for (const list of Object.values(linksByBlock)) {
+      list.sort((x, y) => Number(x.stitch !== undefined) - Number(y.stitch !== undefined));
     }
 
     // Edited-vs-original coloring: spans of each block that differ from the
@@ -1212,7 +1226,15 @@ export default async function NotebookPage(props: {
       // while only recommended ones connect a pair — and the recommended
       // links, both ends with their passages, the AI's reason, and the
       // replies. Accept and Dismiss live in the graph.
-      documentsGraph(notebookId, attached.map((d) => ({ id: d.id, title: d.title, hasVideo: d.hasVideo }))),
+      documentsGraph(
+        notebookId,
+        notebook.documents.map((nd) => ({
+          id: nd.document.id,
+          title: nd.document.title,
+          hasVideo: nd.document.video !== null,
+          generated: nd.document.generatedCommand !== null,
+        })),
+      ),
       // The History panel (SPEC.md §12): its newest page; Show older reads
       // the rest (lib/history/list.ts).
       historyPage(notebookId, attachedIdList),
@@ -1576,8 +1598,9 @@ export default async function NotebookPage(props: {
       }
       annotationCount={
         (paneOne?.annotations.length ?? 0) +
-        (paneOne?.linksOut.filter((l) => !l.recommended).length ?? 0) +
-        (paneOne?.linksIn.filter((l) => !l.recommended).length ?? 0)
+        // Stitch links stay out of the count: it says what the reader made.
+        (paneOne?.linksOut.filter((l) => !l.recommended && !l.stitch).length ?? 0) +
+        (paneOne?.linksIn.filter((l) => !l.recommended && !l.stitch).length ?? 0)
       }
       distillationCount={
         (paneOne?.distillations.length ?? 0) +

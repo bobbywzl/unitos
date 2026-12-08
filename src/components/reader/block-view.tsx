@@ -162,6 +162,7 @@ export type Highlight = {
   href?: string; // navigation target, kinds "link" and "weblink"
   linkTitle?: string; // the other end's document title, kind "link" only
   linkId?: string; // for arrival flashing via ?link=, kind "link" only
+  stitchLink?: boolean; // a Stitch link: drawn lighter (lib/links/stitch-link.ts), kind "link" only
   referenceId?: string; // target reference entry, kind "citation" only
   referenceText?: string; // the reference text, shown on hover, kind "citation" only
   targetBlockId?: string; // Contents entry target: click scrolls to the block, kind "toc" only
@@ -428,7 +429,7 @@ export function markedText(blockId: string, text: string, highlights: Highlight[
             e.preventDefault();
             e.stopPropagation();
           }}
-          className={`link-mark rounded-[4px]${link.fresh ? " mark-sweep" : ""}${selectionClass}${editedClass}`}
+          className={`link-mark${link.stitchLink ? " link-mark-stitch" : ""} rounded-[4px]${link.fresh ? " mark-sweep" : ""}${selectionClass}${editedClass}`}
           onAnimationEnd={
             link.fresh
               ? (e) => {
@@ -452,7 +453,7 @@ export function markedText(blockId: string, text: string, highlights: Highlight[
             data-margin-chip
             aria-label={link.linkTitle ? t("panes.linkedTo", { title: link.linkTitle }) : t("panes.linked")}
             data-tip={link.linkTitle ? t("panes.linkedTo", { title: link.linkTitle }) : t("panes.linked")}
-            className={CHAIN_BUTTON}
+            className={link.stitchLink ? `${CHAIN_BUTTON} link-chain-stitch` : CHAIN_BUTTON}
           >
             <LinkIcon size={10} />
           </a>,

@@ -570,6 +570,24 @@ mark[data-held] {
 .link-mark:hover {
   background: color-mix(in srgb, var(--clay-400) 30%, transparent);
 }
+/* A Stitch link (lib/links/stitch-link.ts): Stitch made it with a page, and
+   a page makes many. No fill and a thin dotted line in the link's slate, so
+   it never reads as a highlight or as a link the reader made. */
+.link-mark.link-mark-stitch {
+  --mark-bg: transparent;
+  border-bottom: 1px dotted color-mix(in srgb, var(--kind-link) 60%, transparent);
+}
+.link-mark.link-mark-stitch:hover {
+  background: color-mix(in srgb, var(--kind-link) 14%, transparent);
+}
+.link-chain.link-chain-stitch {
+  background: transparent;
+  color: color-mix(in srgb, var(--kind-link) 70%, transparent);
+}
+.link-chain.link-chain-stitch:hover {
+  background: color-mix(in srgb, var(--kind-link) 16%, transparent);
+  color: var(--kind-link);
+}
 /* In-text citation: dotted underline (solid = cross-document link), click
    jumps to the entry in the References section. */
 .citation-mark {

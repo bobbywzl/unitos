@@ -66,7 +66,7 @@ function chipWidget({ kind, highlight: h }: Chip, t: TFunc) {
       symbol = <CommentIcon size={10} />;
     } else if (kind === "link-end") {
       // A completed link's chain goes to the other end; the linked words stay text to edit.
-      look(CHAIN_BUTTON, h.linkTitle ? t("panes.linkedTo", { title: h.linkTitle }) : t("panes.linked"), "link");
+      look(h.stitchLink ? `${CHAIN_BUTTON} link-chain-stitch` : CHAIN_BUTTON, h.linkTitle ? t("panes.linkedTo", { title: h.linkTitle }) : t("panes.linked"), "link");
       button.dataset.href = h.href ?? "";
       symbol = <LinkIcon size={10} />;
     } else if (kind === "highlight") {
@@ -163,7 +163,7 @@ function segmentAttrs(covering: Highlight[], blockId: string, t: TFunc, editing:
       .filter((s): s is string => Boolean(s))
       .join("\n");
     if (tip) attrs["data-tip"] = tip;
-    attrs.class = `link-mark rounded-[4px]${sweep(link)}${selectionClass}`;
+    attrs.class = `link-mark${link.stitchLink ? " link-mark-stitch" : ""} rounded-[4px]${sweep(link)}${selectionClass}`;
     return attrs;
   }
   const markClass = simplify
@@ -367,7 +367,7 @@ function objectMarks(node: PMNode, pos: number, highlights: Highlight[], t: TFun
   if (anchors.length === 0 && links.length === 0 && extracts.length === 0) return decorations;
   const key = [
     ...anchors.map((h) => [h.sourceId, h.noteId, h.annotation ? 1 : 0, h.figureLabel, h.tool, h.plus ? 1 : 0].join(":")),
-    ...links.map((h) => ["link", h.linkId, h.href, h.linkTitle, h.linkReason].join(":")),
+    ...links.map((h) => ["link", h.linkId, h.href, h.linkTitle, h.linkReason, h.stitchLink ? 1 : 0].join(":")),
     ...extracts.map((h) => ["extract", h.extractId, h.extractLabel].join(":")),
   ].join(",");
   decorations.push(

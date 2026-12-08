@@ -371,6 +371,14 @@ export const VOICE_CLEAN_MODEL = CLAUDE_HAIKU_5_5;
 export const VOICE_CLEAN_EFFORT: KimiEffort = "low";
 export const VOICE_CLEAN_MAX_OUTPUT_TOKENS = 4096;
 
+// The conversation title (SPEC.md §7): the phrase the conversations list
+// shows for a conversation of the sidebar assistant, written once from its
+// first message and first answer. A few words from a short text, so the
+// cheapest Claude at the lowest effort.
+export const CONVERSATION_TITLE_MODEL = CLAUDE_HAIKU_5_5;
+export const CONVERSATION_TITLE_EFFORT: KimiEffort = "low";
+export const CONVERSATION_TITLE_MAX_OUTPUT_TOKENS = 2048;
+
 // Speaker voices (SPEC.md §6, Voice): who speaks in a document that is a
 // conversation, found once per document when Read aloud first reads it. The
 // cheapest Claude at the lowest effort: the reader waits for it before the
