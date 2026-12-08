@@ -159,9 +159,12 @@ type Thread = {
   openKey: string | null;
 };
 // One conversation of the conversations list (SPEC.md §7): its title (the
-// note's gist, else the first message's words), when it last changed, and
-// how many messages it holds.
-type ConversationEntry = { id: string; title: string; updatedAt: string; turns: number };
+// conversation title, else the first message's words), when it last
+// changed, and how many messages it holds. titled: the conversation title
+// is written.
+type ConversationEntry = { id: string; title: string; titled?: boolean; updatedAt: string; turns: number };
+// The most conversations one request titles (the title route's cap).
+const TITLE_ASK_MAX = 40;
 
 // A turn as the conversation route stores it (lib/assistant/attachments.ts),
 // and the conversation it answers: the turns, and the side chats with theirs.
@@ -214,13 +217,17 @@ type OutgoingMessage = {
 // once the answer lands. The key removes it from the queue.
 type QueuedMessage = OutgoingMessage;
 
-// The conversation survives a tab switch, a document switch, and leaving the
-// page within the same tab (each remounts the panel, so the thread lives
-// outside it, per project, for the page's life) and a reload (it is saved,
-// SPEC.md §21: one note per reader per project, loaded once per project per
-// tab — see the hydration effect below). The panel's refs read and write the
-// shared thread, so an answer that lands after the panel closed still lands
-// in it, and a panel open on the project shows it (the listeners).
+// A document has its own conversation (SPEC.md §7): the panel shows the
+// conversation of the open document, and with no document open the
+// conversation of the project. The conversation survives a tab switch and
+// leaving the page within the same tab (each remounts the panel, so the
+// thread lives outside it, per project and document, for the page's life)
+// and a reload (it is saved, SPEC.md §21: one note per conversation, the
+// document's newest loaded once per document per tab — see the hydration
+// effect below). The panel's refs read and write the shared thread, so an
+// answer that lands after the reader opened another document still lands in
+// the conversation it was asked in, and a panel open on that document shows
+// it (the listeners).
 type SharedThread = Thread & {
   // Read from the server, or started here: no load needed.
   loaded: boolean;
@@ -232,8 +239,9 @@ type SharedThread = Thread & {
   shown: number;
 };
 const threads = new Map<string, SharedThread>();
-function sharedThread(notebookId: string): SharedThread {
-  let thread = threads.get(notebookId);
+function sharedThread(notebookId: string, documentId: string | null): SharedThread {
+  const key = `${notebookId}\n${documentId ?? ""}`;
+  let thread = threads.get(key);
   if (!thread) {
     thread = {
       turns: [],
@@ -247,7 +255,7 @@ function sharedThread(notebookId: string): SharedThread {
       saving: Promise.resolve(),
       shown: 0,
     };
-    threads.set(notebookId, thread);
+    threads.set(key, thread);
   }
   return thread;
 }
@@ -533,7 +541,10 @@ function AssistantPanelBody({
   // turn after continues it. Empty = the panel's first layout. The note it
   // is saved on, once a turn has persisted; null until then, and again once
   // New conversation clears it.
-  const shared = useMemo(() => sharedThread(notebookId), [notebookId]);
+  const shared = useMemo(() => sharedThread(notebookId, documentId), [notebookId, documentId]);
+  // The conversations of the open document, as the conversation route reads
+  // them: documentId empty = no document open.
+  const conversationsOf = `notebookId=${encodeURIComponent(notebookId)}&documentId=${encodeURIComponent(documentId ?? "")}`;
   const [turns, setTurnsState] = useState<Turn[]>(() => shared.turns);
   const [conversationNoteId, setConversationNoteId] = useState<string | null>(
     () => shared.conversationNoteId,
@@ -639,14 +650,14 @@ function AssistantPanelBody({
     cacheThread();
   }
   // The panel is keyed by document, so it remounts on every document switch;
-  // the thread cache (keyed by project) means this only actually fetches the
-  // first time this project's conversation is shown in this browser tab.
+  // the thread cache (keyed by project and document) means this only fetches
+  // the first time this document's conversation is shown in this browser tab.
   useEffect(() => {
     if (shared.loaded) return;
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch(`/api/assistant/conversation?notebookId=${encodeURIComponent(notebookId)}`);
+        const res = await fetch(`/api/assistant/conversation?${conversationsOf}`);
         const json = (await res.json().catch(() => null)) as StoredConversation | null;
         // A message sent while the load ran started the thread here: it stands.
         if (cancelled || !res.ok || !json || shared.loaded) return;
@@ -679,10 +690,10 @@ function AssistantPanelBody({
     return () => {
       cancelled = true;
     };
-    // One load per project per tab: cacheThread writes the refs it is given,
+    // One load per document per tab: cacheThread writes the refs it is given,
     // so it never needs to re-run this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notebookId]);
+  }, [notebookId, documentId]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   // Messages sent while an answer runs wait here and go out in order once it
   // lands (SPEC.md §7). The ref mirrors the state for the drain at the end of
@@ -886,12 +897,35 @@ function AssistantPanelBody({
   async function loadConversations() {
     setListError(null);
     try {
-      const res = await fetch(`/api/assistant/conversation?notebookId=${encodeURIComponent(notebookId)}&list=1`);
+      const res = await fetch(`/api/assistant/conversation?${conversationsOf}&list=1`);
       const json = (await res.json().catch(() => null)) as { conversations?: ConversationEntry[]; error?: string } | null;
       if (!res.ok || !json) throw callFailure(res, json, t("common.notLoaded"));
-      setConversations(json.conversations ?? []);
+      const list = json.conversations ?? [];
+      setConversations(list);
+      void titleConversations(list);
     } catch (err) {
       setListError(callLine(err, t("common.notLoaded")));
+    }
+  }
+  // The conversations with an answer and no conversation title yet (from
+  // before the title existed, or one whose title failed) get one now, and
+  // the list shows it in place of the first message's words. A failure
+  // changes nothing: the words stay.
+  async function titleConversations(list: ConversationEntry[]) {
+    const ids = list.filter((c) => c.titled === false && c.turns > 1).map((c) => c.id).slice(0, TITLE_ASK_MAX);
+    if (ids.length === 0) return;
+    try {
+      const res = await fetch("/api/assistant/conversation/title", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notebookId, conversationNoteIds: ids }),
+      });
+      const json = (await res.json().catch(() => null)) as { titles?: Record<string, string> } | null;
+      const titles = json?.titles;
+      if (!res.ok || !titles) return;
+      setConversations((now) => now?.map((c) => (titles[c.id] ? { ...c, title: titles[c.id], titled: true } : c)) ?? now);
+    } catch {
+      // Offline, or the request never landed: the next opening of the list asks again.
     }
   }
   function openList() {

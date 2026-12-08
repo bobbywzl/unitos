@@ -1,6 +1,7 @@
 import {
   ANSWER_LENGTH,
   answerLanguage,
+  typedLanguage,
   CONNECTION_RULE,
   CORE_RULE,
   GROUNDING_RULE,
@@ -126,7 +127,7 @@ export function explainPrompt(ctx: PromptCtx): string {
       SPECIFICITY_RULE,
       STYLE_RULE,
       ...(ctx.web ? ["", ...WEB_LINES] : []),
-      answerLanguage(ctx.lang),
+      page.question ? typedLanguage(ctx.lang, "question") : answerLanguage(ctx.lang),
     ].join("\n");
   }
   if (ctx.figure) {

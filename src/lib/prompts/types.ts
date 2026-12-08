@@ -14,8 +14,9 @@ export type ReaderProfileCtx = {
 export type PromptCtx = {
   profile: ReaderProfileCtx;
   // The reader's UI language. Assistant-voice output (explanations, captions,
-  // summaries, answers) is written in it; content rewrites (SIMPLIFY,
-  // FORMALIZE) keep the content's language instead.
+  // summaries) is written in it; content rewrites (SIMPLIFY, FORMALIZE) keep
+  // the content's language instead, and an answer to words the reader typed
+  // follows those words' language (typedLanguage).
   lang: Lang;
   documentTitle: string;
   // Anchored selection with surrounding context (±2 blocks), for selection-level derivations.
@@ -200,6 +201,23 @@ export const SPECIFICITY_RULE =
 // wording across templates (CLAUDE.md rule 3).
 export function answerLanguage(lang: Lang): string {
   return lang === "zh" ? "Answer in Chinese (简体中文)." : "Answer in English.";
+}
+
+// The language of a template that answers words the reader typed (a question,
+// a command, a message): the answer follows the language of those words, not
+// the reader's UI language. A reader with the UI in English who asks in
+// Chinese is answered in Chinese. The UI language answers only words that
+// show no language. `typed` is the template's own name for the words.
+export type Typed = "question" | "command" | "message";
+
+/** For JSON-field instructions ("Write reply in …"). */
+export function typedLanguageName(lang: Lang, typed: Typed): string {
+  return `the language the reader's ${typed} is written in (the language the ${typed} asks for when it names one; ${languageName(lang)} when the ${typed} shows no language: a number, a symbol, a name alone)`;
+}
+
+/** The language line of an assistant-voice template with typed words. */
+export function typedLanguage(lang: Lang, typed: Typed): string {
+  return `Answer in ${typedLanguageName(lang, typed)}. The language of the document does not change this.`;
 }
 
 // The language name for JSON-field instructions ("Write captions in …").

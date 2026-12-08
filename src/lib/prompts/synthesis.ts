@@ -2,7 +2,6 @@ import { actionLines, NEAREST_CHANGE_RULE, TRANSCRIPT_RULE, type DocumentEdits }
 import type { Lang } from "@/lib/i18n/config";
 import {
   ANSWER_SHAPE,
-  answerLanguage,
   ASSISTANT_GROUNDING,
   ASSISTANT_STYLE,
   beyondRule,
@@ -10,6 +9,7 @@ import {
   CONNECTION_RULE,
   CORE_RULE,
   languageName,
+  typedLanguage,
   profileLines,
   SPECIFICITY_RULE,
   STYLE_RULE,
@@ -121,7 +121,7 @@ export function synthesisAskPrompt(params: {
         ]
       : [ACT_ELSEWHERE_LINE]),
     ...(params.web ? ["", ...WEB_LINES] : []),
-    answerLanguage(params.lang),
+    typedLanguage(params.lang, "message"),
   ].join("\n");
 }
 

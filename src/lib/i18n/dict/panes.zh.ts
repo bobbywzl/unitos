@@ -161,6 +161,8 @@ export const zh: Record<keyof typeof en, string> = {
   folderActions: "文件夹操作",
   folderActionsFor: "文件夹操作：{title}",
   renameFolder: "重命名文件夹",
+  renameDocument: "重命名",
+  documentNamePlaceholder: "标题",
   moveToFolder: "移到文件夹",
   moveToFolderTitle: "把此文档移到某个文件夹",
   moveFolderTitle: "把此文件夹移到另一个文件夹里",

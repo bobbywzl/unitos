@@ -96,6 +96,7 @@ export default async function AdminGatewayPage() {
     "note-assistant": t("admin.featNoteAssistant"),
     suggest: t("admin.featSuggest"),
     starter: t("admin.featStarter"),
+    "conversation-title": t("admin.featConversationTitle"),
     find: t("admin.featFind"),
     ask: t("admin.featAsk"),
     formalize: t("admin.featFormalize"),
