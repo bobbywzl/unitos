@@ -28,6 +28,7 @@ import {
   KIMI_ROUTING,
   VISUALIZE_MODEL,
   VOICE_CLEAN_MODEL,
+  CONVERSATION_TITLE_MODEL,
   SPEAKER_VOICES_MODEL,
   VOICE_MODEL,
   ORGANIZE_MODEL,
@@ -68,6 +69,7 @@ export type Feature =
   | "note-assistant"
   | "suggest"
   | "starter"
+  | "conversation-title"
   | "visualize"
   | "assistant"
   | "act"
@@ -110,6 +112,7 @@ export const FEATURE_DEFAULTS: Record<Feature, string> = {
   "note-assistant": NOTE_ASSISTANT_MODEL,
   suggest: SUGGEST_MODEL,
   starter: STARTER_MODEL,
+  "conversation-title": CONVERSATION_TITLE_MODEL,
   visualize: VISUALIZE_MODEL,
   assistant: DERIVATION_MODEL.SYNTHESIS,
   act: DERIVATION_MODEL.SYNTHESIS,
@@ -163,6 +166,7 @@ export const FEATURE_ORDER: Feature[] = [
   "note-assistant",
   "suggest",
   "starter",
+  "conversation-title",
   "find",
   "ask",
   "formalize",
