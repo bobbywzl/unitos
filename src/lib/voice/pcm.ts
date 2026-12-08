@@ -1,4 +1,6 @@
 import { readVoiceChoice } from "@/lib/voice/choice";
+import { readVoiceSpeed } from "@/lib/voice/speed";
+import { Stretch } from "@/lib/voice/stretch";
 
 // PCM for the voice model (Gemini 4 Live, lib/voice/live.ts), in the
 // browser. The model hears raw 16-bit PCM at 16 kHz and speaks raw 16-bit
@@ -113,16 +115,24 @@ export function voiceContext(): AudioContext | null {
 // Audio held before the voice starts, and again after it ran dry, so a
 // stream that comes about as fast as it plays does not stutter.
 const LEAD_SECONDS = 0.5;
+// The voice is scheduled this far ahead, in pieces of this length, so a new
+// speed is heard within about a second.
+const AHEAD_SECONDS = 1;
+const SLICE_SECONDS = 0.5;
+// A stream still coming plays at 1x with this much audio waiting or less,
+// and at the picked speed with this much or more.
+const FULL_SPEED_FROM = 0.5;
+const FULL_SPEED_AT = 2;
 
 /** The voice model's PCM, played while it streams: the reader hears the
-    first words while the rest is still being read. One at a time. */
+    first words while the rest is still being read. One at a time. It plays
+    at the picked speed (lib/voice/speed.ts), at the voice's own pitch. */
 export class PcmVoice {
   /** The whole voice has played. */
   onended: (() => void) | null = null;
   /** No sound could be played: nothing came, or the browser refused. */
   onerror: (() => void) | null = null;
-  private readonly chunks: Float32Array<ArrayBuffer>[] = [];
-  private held = 0;
+  private readonly stretch: Stretch;
   private carry: number | null = null;
   private streamed = false;
   private sources = new Set<AudioBufferSourceNode>();
@@ -135,6 +145,7 @@ export class PcmVoice {
     res: Response,
     private readonly rate: number,
   ) {
+    this.stretch = new Stretch(rate);
     void this.read(res);
   }
 
@@ -170,9 +181,7 @@ export class PcmVoice {
     for (const s of samples) out[n++] = s / 0x8000;
     for (; at + 1 < bytes.length; at += 2) out[n++] = view.getInt16(at, true) / 0x8000;
     if (at < bytes.length) this.carry = bytes[at];
-    if (out.length === 0) return;
-    this.chunks.push(out);
-    this.held += out.length;
+    this.stretch.push(out);
   }
 
   private pump(): void {
@@ -184,18 +193,14 @@ export class PcmVoice {
     }
     const dry = this.nextAt <= ctx.currentTime;
     // Nothing is playing: wait for the lead, or for the stream's end.
-    if (dry && !this.streamed && this.held < LEAD_SECONDS * this.rate) return;
-    if (this.held > 0) {
-      const all = new Float32Array(this.held);
-      let n = 0;
-      for (const chunk of this.chunks) {
-        all.set(chunk, n);
-        n += chunk.length;
-      }
-      this.chunks.length = 0;
-      this.held = 0;
-      const buffer = ctx.createBuffer(1, all.length, this.rate);
-      buffer.copyToChannel(all, 0);
+    if (dry && !this.streamed && this.stretch.pending < LEAD_SECONDS * this.rate) return;
+    this.stretch.speed = this.speedNow();
+    let scheduled = false;
+    while (this.nextAt - ctx.currentTime < AHEAD_SECONDS) {
+      const samples = this.stretch.pull(SLICE_SECONDS * this.rate, this.streamed);
+      if (samples.length === 0) break;
+      const buffer = ctx.createBuffer(1, samples.length, this.rate);
+      buffer.copyToChannel(samples, 0);
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       source.connect(ctx.destination);
@@ -203,13 +208,14 @@ export class PcmVoice {
       source.start(at);
       this.nextAt = at + buffer.duration;
       this.playedAny = true;
+      scheduled = true;
       this.sources.add(source);
       source.onended = () => {
         this.sources.delete(source);
         this.pump();
       };
-      return;
     }
+    if (scheduled || this.sources.size > 0) return;
     if (this.streamed && this.sources.size === 0) {
       if (!this.playedAny) {
         this.fail();
@@ -218,6 +224,17 @@ export class PcmVoice {
       this.over = true;
       this.onended?.();
     }
+  }
+
+  /** The speed to play at now: the picked speed, held back while the stream
+      still comes and little of it waits, so a stream that comes slower than
+      the picked speed plays without gaps, as fast as it comes. */
+  private speedNow(): number {
+    const picked = readVoiceSpeed();
+    if (picked <= 1 || this.streamed) return picked;
+    const waiting = this.stretch.pending / this.rate;
+    const share = Math.max(0, Math.min(1, (waiting - FULL_SPEED_FROM) / (FULL_SPEED_AT - FULL_SPEED_FROM)));
+    return 1 + (picked - 1) * share;
   }
 
   private fail(): void {
@@ -258,7 +275,6 @@ export class PcmVoice {
       }
     }
     this.sources.clear();
-    this.chunks.length = 0;
     // The next voice starts on a running context.
     void voiceContext()?.resume();
   }
