@@ -13,6 +13,7 @@ import {
   type RawAction,
   type ReadActions,
 } from "@/lib/assistant/plan";
+import { takeExtract } from "@/lib/assistant/extract-ask";
 import { transcriptContext } from "@/lib/assistant/transcript";
 import type { AssistantAction, PlanGroup, ProjectPlan } from "@/lib/types";
 
@@ -135,10 +136,13 @@ export async function projectPlan(input: ProjectPlanInput): Promise<ProjectPlan>
   // The actions as written, in no document's kind yet: each document's
   // group is fitted to its own kind below.
   const json = looseJson(input.content);
-  let read: ReadActions | null = json === undefined ? null : readActions(json);
+  // The Extract the answer offers (lib/assistant/extract-ask.ts) is no change
+  // to a document: it leaves the actions and rides on the plan by itself.
+  const taken = takeExtract(json, { openDocumentId: input.openDocumentId, attachedIds: new Set(input.attached.map((d) => d.id)) });
+  let read: ReadActions | null = json === undefined ? null : readActions(taken.rest);
   // On an open document with rich text, a suggest action the fence names
   // but that does not read runs with the answer as its instruction.
-  if (input.openEdits === "suggestions") {
+  if (input.openEdits === "suggestions" && !taken.extract) {
     const lenient = parseActionsFence(input.content, input.answer, "suggestions");
     if (lenient && lenient.actions.length > (read?.actions.length ?? 0)) {
       read = { actions: [...(read?.actions ?? []), lenient.actions[lenient.actions.length - 1]], unreadable: lenient.unreadable };
@@ -215,5 +219,6 @@ export async function projectPlan(input: ProjectPlanInput): Promise<ProjectPlan>
   }
 
   if (plan.elsewhere!.length === 0) delete plan.elsewhere;
+  if (taken.extract) plan.extract = taken.extract;
   return plan;
 }

@@ -5,16 +5,19 @@ import { useState } from "react";
 import type { GraphEdge, GraphEdgeLink, GraphNode } from "@/lib/types";
 import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
-import { PlusIcon } from "@/components/icons";
+import { ChevronRightIcon, PlusIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { clipWords } from "@/lib/markdown-preview";
 import { graphNavigate } from "@/components/graph/graph-history";
 import { LinkDetail, type LinkEndName } from "@/components/graph/link-detail";
+import { groupByDocument, groupByPart } from "@/lib/graph/link-parts";
 import { storeLinkPick } from "@/lib/links/pick";
 
 // The links panel (SPEC.md §13): the box at the right of the graph that a
 // click on a node or on a curve opens. A node's panel lists every link of
-// that document, grouped by the document at the other end; a curve's panel
+// that document in folded groups: by the part of the document the link
+// sits in, then by the document at the other end. A group opens on a click.
+// A document with no parts lists the other documents alone. A curve's panel
 // lists the links of its pair. A row opens the link: why it was made and the
 // passage at each end. An editor adds a link to another document here and
 // removes one: the red ✕ asks first. A recommended link takes Accept or
@@ -55,7 +58,6 @@ export function LinkPanel({
   edges,
   adding,
   onAddingChange,
-  onSelect,
   onClose,
   onOpenDocument,
   initialOpenId,
@@ -70,7 +72,6 @@ export function LinkPanel({
       graph answers too (graph-overlay.tsx). */
   adding: boolean;
   onAddingChange: (adding: boolean) => void;
-  onSelect: (selection: LinkSelection) => void;
   onClose: () => void;
   onOpenDocument: () => void;
 }) {
@@ -78,6 +79,21 @@ export function LinkPanel({
   const router = useRouter();
   const { canEdit } = useCollab();
   const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
+  // The groups the reader opened ("part" and "part|document" keys). Every
+  // group starts folded, but the ones that hold the link the panel opens on.
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => {
+    const open = new Set<string>();
+    if (!initialOpenId || !("nodeId" in selection)) return open;
+    for (const part of groupByPart(selection.nodeId, edges)) {
+      for (const d of part.documents) {
+        if (!d.links.some((l) => l.id === initialOpenId)) continue;
+        open.add(part.key);
+        open.add(`${part.key}|${d.otherId}`);
+        open.add(`|${d.otherId}`);
+      }
+    }
+    return open;
+  });
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -92,6 +108,55 @@ export function LinkPanel({
     .map((e) => ({ edge: e, otherId: nodeId ? (e.a === nodeId ? e.b : e.a) : e.b }))
     .sort((x, y) => y.edge.links.length - x.edge.links.length);
   const count = groups.reduce((sum, g) => sum + g.edge.links.length, 0);
+  const parts = nodeId ? groupByPart(nodeId, edges) : [];
+  // A document with no parts: the other documents alone.
+  const byPart = parts.some((p) => p.kind === "part");
+
+  function toggleGroup(key: string) {
+    setOpenGroups((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }
+
+  // One folded group's head: the chevron, the name, and how many links.
+  function groupHead(key: string, label: string, n: number, level: "part" | "document") {
+    const isOpen = openGroups.has(key);
+    return (
+      <button
+        onClick={() => toggleGroup(key)}
+        data-track={level === "part" ? "graph-panel-part" : "graph-panel-other"}
+        data-link-group={key}
+        aria-expanded={isOpen}
+        className={`flex w-full items-center gap-2 rounded-[14px] px-3 py-2 text-left text-[13px] font-semibold hover:bg-clay-100 hover:text-clay-800 ${
+          level === "part" ? "bg-card text-sand-800 shadow-soft" : "bg-sand-200 text-sand-700"
+        }`}
+      >
+        <ChevronRightIcon size={13} className={`shrink-0 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="text-[12px] font-normal text-sand-500">{n}</span>
+      </button>
+    );
+  }
+
+  // The documents at the other end, each a folded group of its links.
+  function documentGroups(partKey: string, documents: { otherId: string; links: GraphEdgeLink[] }[]) {
+    return documents.map((d) => {
+      const key = `${partKey}|${d.otherId}`;
+      return (
+        <section key={key} className="flex flex-col gap-2">
+          {groupHead(
+            key,
+            d.otherId === nodeId ? t("panes.linkSameDocument") : (titleOf.get(d.otherId) ?? ""),
+            d.links.length,
+            "document",
+          )}
+          {openGroups.has(key) && d.links.map(row)}
+        </section>
+      );
+    });
+  }
   const title = nodeId
     ? (titleOf.get(nodeId) ?? "")
     : `${titleOf.get(pair?.a ?? "") ?? ""} ⇄ ${titleOf.get(pair?.b ?? "") ?? ""}`;
@@ -288,21 +353,25 @@ export function LinkPanel({
       )}
 
       {count === 0 && !adding && <p className="px-1 text-[13px] text-sand-600">{t("panes.linkNone")}</p>}
-      {groups.map(({ edge, otherId }) => (
+      {!nodeId && groups.map(({ edge }) => (
         <section key={`${edge.a}|${edge.b}`} className="flex flex-col gap-2">
-          {nodeId && (
-            <button
-              onClick={() => onSelect({ nodeId: otherId })}
-              data-track="graph-panel-other"
-              className="flex items-center gap-2 px-1 pt-1 text-left text-[13px] font-semibold text-sand-700 hover:text-clay-800"
-            >
-              <span className="min-w-0 truncate">{otherId === nodeId ? t("panes.linkSameDocument") : titleOf.get(otherId)}</span>
-              <span className="text-[12px] font-normal text-sand-500">{edge.links.length}</span>
-            </button>
-          )}
           {edge.links.map(row)}
         </section>
       ))}
+      {nodeId && !byPart && documentGroups("", groupByDocument(nodeId, edges))}
+      {nodeId &&
+        byPart &&
+        parts.map((p) => (
+          <section key={p.key} className="flex flex-col gap-2">
+            {groupHead(
+              p.key,
+              p.kind === "whole" ? t("panes.linkEndWholeDocument") : p.kind === "start" ? t("panes.linkPartStart") : (p.title ?? ""),
+              p.count,
+              "part",
+            )}
+            {openGroups.has(p.key) && <div className="flex flex-col gap-2 pl-3">{documentGroups(p.key, p.documents)}</div>}
+          </section>
+        ))}
     </aside>
   );
 }

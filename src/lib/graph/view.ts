@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
 import { annotationKind } from "@/lib/annotations/kind";
 import { clipWords, markdownPreview } from "@/lib/markdown-preview";
+import { contentsEntries, headingContents } from "@/lib/contents";
+import { partAt, type LinkPart } from "@/lib/graph/link-parts";
 import { isStitchLink } from "@/lib/links/stitch-link";
 import type { GeneratedDocumentView, GraphEdge, GraphNode, LinkNote, RecommendedLinkView } from "@/lib/types";
 
@@ -83,13 +85,12 @@ export async function documentsGraph(
       [...links, ...recommendedRows].flatMap((l) => [l.fromBlockId, l.toBlockId ?? ""]).filter(Boolean),
     ),
   ];
-  const blockText = new Map(
+  const endBlocks =
     blockIds.length > 0
-      ? (await db.block.findMany({ where: { id: { in: blockIds } }, select: { id: true, text: true } })).map(
-          (b) => [b.id, b.text] as const,
-        )
-      : [],
-  );
+      ? await db.block.findMany({ where: { id: { in: blockIds } }, select: { id: true, text: true, order: true, documentId: true } })
+      : [];
+  const blockText = new Map(endBlocks.map((b) => [b.id, b.text] as const));
+  const partOf = await linkParts(endBlocks);
   const ends = await linkEnds(notebookId, [...links, ...recommendedRows], blockText);
   const titleOf = new Map(documents.map((d) => [d.id, d.title]));
   const nodes: GraphNode[] = documents.map((d) => ({ id: d.id, title: d.title, hasVideo: d.hasVideo }));
@@ -115,6 +116,8 @@ export async function documentsGraph(
       fromBlockText: blockText.get(link.fromBlockId) ?? null,
       toBlockText: link.toBlockId ? (blockText.get(link.toBlockId) ?? null) : null,
       ...ends(link),
+      fromPart: partOf(link.fromBlockId),
+      toPart: link.toBlockId ? partOf(link.toBlockId) : null,
       reason: link.reason,
       recommended: link.recommended,
       stitch,
@@ -143,6 +146,72 @@ export async function documentsGraph(
     })),
   }));
   return { nodes, edges: [...edgeByPair.values()], recommended };
+}
+
+/** The part each link end's block sits in (SPEC.md §13): the document's
+    stored contents, else its headings (lib/contents.ts), top-level parts
+    only. Read-only: nothing is built or stored here. */
+async function linkParts(
+  endBlocks: { id: string; order: number; documentId: string }[],
+): Promise<(blockId: string) => LinkPart | null> {
+  const documentIds = [...new Set(endBlocks.map((b) => b.documentId))];
+  if (documentIds.length === 0) return () => null;
+  const documents = await db.document.findMany({
+    where: { id: { in: documentIds } },
+    select: { id: true, title: true, contents: true },
+  });
+  const stored = new Map(documents.map((d) => [d.id, contentsEntries(d.contents).filter((e) => e.level === 1)]));
+  const byHeadings = documents.filter((d) => (stored.get(d.id)?.length ?? 0) === 0).map((d) => d.id);
+  const startIds = [...stored.values()].flatMap((entries) => entries.map((e) => e.blockId));
+  const select = { id: true, documentId: true, type: true, text: true, order: true, html: true } as const;
+  const [starts, headings, firsts] = await Promise.all([
+    startIds.length > 0 ? db.block.findMany({ where: { id: { in: startIds } }, select: { id: true, order: true } }) : [],
+    byHeadings.length > 0
+      ? db.block.findMany({ where: { documentId: { in: byHeadings }, type: "HEADING" }, orderBy: { order: "asc" }, select })
+      : [],
+    // The first block of each document: headingContents tells a title from
+    // a first part by it.
+    byHeadings.length > 0
+      ? db.block.findMany({
+          where: { documentId: { in: byHeadings } },
+          distinct: ["documentId"],
+          orderBy: [{ documentId: "asc" }, { order: "asc" }],
+          select,
+        })
+      : [],
+  ]);
+  const startOrder = new Map(starts.map((b) => [b.id, b.order]));
+  const parts = new Map<string, LinkPart[]>();
+  for (const document of documents) {
+    const entries = stored.get(document.id) ?? [];
+    if (entries.length > 0) {
+      parts.set(
+        document.id,
+        entries
+          .flatMap((e) => {
+            const order = startOrder.get(e.blockId);
+            return order === undefined ? [] : [{ title: e.title, order }];
+          })
+          .sort((x, y) => x.order - y.order),
+      );
+      continue;
+    }
+    const first = firsts.find((b) => b.documentId === document.id);
+    const blocks = headings.filter((b) => b.documentId === document.id);
+    if (first && blocks[0]?.id !== first.id) blocks.unshift(first);
+    const orderOf = new Map(blocks.map((b) => [b.id, b.order]));
+    parts.set(
+      document.id,
+      headingContents(blocks, document.title)
+        .filter((e) => e.level === 1)
+        .map((e) => ({ title: e.title, order: orderOf.get(e.blockId) ?? 0 })),
+    );
+  }
+  const blockOf = new Map(endBlocks.map((b) => [b.id, b]));
+  return (blockId) => {
+    const block = blockOf.get(blockId);
+    return block ? partAt(parts.get(block.documentId) ?? [], block.order) : null;
+  };
 }
 
 /** A note's words without the quotes it holds (the quote lines of its

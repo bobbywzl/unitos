@@ -438,6 +438,7 @@ export const zh: Record<keyof typeof en, string> = {
   linkRemoveYes: "移除",
   linkRecommended: "推荐",
   linkSameDocument: "此文档内",
+  linkPartStart: "开头",
   graphEmpty: "至少添加两个文档。图谱会画出它们之间的链接。",
   graphCounts: "{docs} · {links}",
   graphDocs: "{n} 个文档",
