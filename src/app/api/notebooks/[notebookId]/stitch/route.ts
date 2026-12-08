@@ -4,6 +4,7 @@ import { notebookAccess } from "@/lib/collab";
 import { db } from "@/lib/db";
 import { STITCH_DEADLINE_MS, STREAM_ERROR_TOKEN } from "@/lib/derive/config";
 import { modelErrorMessage } from "@/lib/derive/json-call";
+import { stageToken } from "@/lib/derive/stages";
 import { stitch } from "@/lib/graph/stitch";
 import { STITCH_TURN_MAX } from "@/lib/graph/stitch-limits";
 import { currentLang, serverT } from "@/lib/i18n/server";
@@ -27,6 +28,9 @@ const requestSchema = z.object({
   // Stitch wrote): the message is about this page. The page is read as the
   // page under discussion, never as one of the documents.
   pageId: z.string().min(1).optional(),
+  // The box shows the run's stages (lib/derive/stages.ts): the stream
+  // carries them only when asked.
+  progress: z.boolean().optional(),
   history: z
     .array(
       z.object({
@@ -131,6 +135,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ notebookId: st
           history: data.history,
           page,
           signal: AbortSignal.any([req.signal, deadline]),
+          onStage: data.progress ? (stage) => send(stageToken(stage)) : undefined,
           onFailure: (reason) => new StitchFailure(reason),
         });
         if (cancelled || req.signal.aborted) return;

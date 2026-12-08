@@ -49,6 +49,8 @@ import type {
 } from "@/lib/types";
 import type { DocumentReference } from "@/lib/parse/types";
 import { splitStreamError, splitStreamNote } from "@/lib/derive/config";
+import { readStaged } from "@/lib/derive/stages";
+import { advanceIngestSteps, initialIngestSteps, type IngestStep } from "@/components/reader/ingest-progress";
 import {
   type ChatTurn,
   type ConversationLog,
@@ -717,6 +719,9 @@ function measureSideCards(container: HTMLElement | null, excludeKind?: string) {
   return { rects, articleLeft, articleRight, wordsLeft, wordsRight, cw };
 }
 
+// The toolbox's height at rest, about: what a side must have clear of cards.
+const TOOLBOX_ESTIMATE = 280;
+
 /** The toolbox's side for words whose first line starts at `top` (container
     coords), in the block reader (SPEC.md §6): right of the words when that
     side is clear, else left, else directly below them. A side takes the
@@ -728,7 +733,7 @@ function measureSideCards(container: HTMLElement | null, excludeKind?: string) {
 function toolboxSide(container: HTMLElement, top: number): "right" | "left" | "below" {
   const { rects, articleLeft, articleRight, wordsLeft, wordsRight, cw } = measureSideCards(container);
   const articleMid = (articleLeft + articleRight) / 2;
-  const POPOVER_ESTIMATE = 280;
+  const POPOVER_ESTIMATE = TOOLBOX_ESTIMATE;
   const TOOLBOX_EDGE = 176 + 6;
   const SLIVER = 40;
   const roomRight = wordsRight - (cw - TOOLBOX_EDGE) <= SLIVER;
@@ -1841,7 +1846,7 @@ export function ReaderInteractions({
     };
   }, [positionStoreKey, embedded, keepsAccountCopy, documentId]);
   const [distillShownId, setDistillShownId] = useState<string | null>(null);
-  const [distillRun, setDistillRun] = useState<{ question: string } | null>(null);
+  const [distillRun, setDistillRun] = useState<{ question: string; steps: IngestStep[]; startedAt: number } | null>(null);
   const [distillError, setDistillError] = useState<string | null>(null);
   const [localDistillations, setLocalDistillations] = useState<DistillationView[]>([]);
   const [goneDistillations, setGoneDistillations] = useState<Set<string>>(new Set());
@@ -2966,13 +2971,18 @@ export function ReaderInteractions({
     // The rail's side follows the tool blocks nearby and the room beside
     // the words (toolboxSide). The page editor (SPEC.md §29): beside the
     // page's right edge, else over its margin, else under the words.
-    const { articleRight, cw } = measureSideCards(container);
+    const { rects: cardRects, articleRight, cw } = measureSideCards(container);
     const shift = docsShiftRef.current;
     const pageGeo = pageEditor ? pageGeometry(container, shift) : null;
+    // An open card beside the page where the toolbox would stand: that side
+    // is not clear, as in the block reader (toolboxSide), and the toolbox
+    // goes under the words.
+    const cardBesidePage =
+      pageGeo !== null && cardRects.some((r) => r.left > rawX && r.top < yTop + TOOLBOX_ESTIMATE && r.bottom > yTop - 40);
     const side = window.matchMedia("(pointer: coarse)").matches
       ? ("below" as const)
       : pageGeo
-        ? toolbarLeft(pageGeo, shift, 176) === null && toolbarShift(pageGeo, shift, 176) === null
+        ? cardBesidePage || (toolbarLeft(pageGeo, shift, 176) === null && toolbarShift(pageGeo, shift, 176) === null)
           ? ("below" as const)
           : ("right" as const)
         : toolboxSide(container, yTop);
@@ -7375,7 +7385,7 @@ export function ReaderInteractions({
     const runDocumentId = documentId;
     const controller = new AbortController();
     distillAbortRef.current = controller;
-    setDistillRun({ question: q });
+    setDistillRun({ question: q, steps: initialIngestSteps("extract"), startedAt: Date.now() });
     setDistillError(null);
     setDistillShownId(null);
     try {
@@ -7383,22 +7393,19 @@ export function ReaderInteractions({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({ type: "DISTILL", documentId, notebookId, question: q, replaceId }),
+        body: JSON.stringify({ type: "DISTILL", documentId, notebookId, question: q, replaceId, progress: true }),
       });
       if (!res.ok || !res.body) {
         const detail = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(detail?.error ?? noReason(res, t));
       }
-      // The response streams heartbeat spaces while the model works; the
-      // payload is the trailer — the distillation JSON, or the in-band error.
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let raw = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        raw += decoder.decode(value, { stream: true });
-      }
+      // The response streams heartbeat spaces while the model works, with
+      // the run's stages between them (lib/derive/stages.ts); the payload is
+      // the trailer — the distillation JSON, or the in-band error.
+      const raw = await readStaged(res, (stage) => {
+        if (documentIdRef.current !== runDocumentId) return;
+        setDistillRun((run) => (run ? { ...run, steps: advanceIngestSteps(run.steps, stage) } : run));
+      });
       const { text, error } = splitStreamError(raw);
       if (error) throw new Error(error);
       let payload: { distillation?: Distillation } | null = null;

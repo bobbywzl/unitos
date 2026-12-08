@@ -985,7 +985,7 @@ export function Workspace({
         <ShareControl notebookId={notebook.id} presence={presence} />
         {/* Download (SPEC.md §15): the open document as a file. Below md it
             is a row of the bar's More menu, which opens the same list. */}
-        <DownloadMenu document={documents.find((d) => d.id === activeDocumentId) ?? null} />
+        <DownloadMenu document={documents.find((d) => d.id === activeDocumentId) ?? null} notebookId={notebook.id} />
         {/* History (SPEC.md §12): opens the tray on History. Below md it
             is a row of the bar's More menu. */}
         <button

@@ -164,6 +164,7 @@ export const en = {
   offlineSavedAt: "Saved {date}",
   offlineOpen: "Open",
   streamIncomplete: "The answer did not arrive whole. Try again.",
+  runStalled: "The connection dropped. Try again.",
   signInToContinue: "Sign in to continue.",
   corpusNotFound: "Project not found",
   unauthorized: "Unauthorized",

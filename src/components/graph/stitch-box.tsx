@@ -1,12 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useCollab } from "@/components/collab/collab-context";
 import { SparkleIcon, StopIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { Markdown } from "@/components/markdown";
-import { ThinkingIndicator } from "@/components/thinking";
+import {
+  IngestProgress,
+  advanceIngestSteps,
+  initialIngestSteps,
+  type IngestStep,
+} from "@/components/reader/ingest-progress";
 import { runHeartbeat } from "@/lib/derive/heartbeat-client";
 import { STITCH_TURN_MAX } from "@/lib/graph/stitch-limits";
 import { useImeGuard } from "@/lib/ime";
@@ -84,6 +89,27 @@ const SUGGESTIONS = [
   "stitch.stitchSuggestSynthesis",
 ] as const;
 
+const RESUMED_STEPS = initialIngestSteps("stitch");
+
+// The running command's progress card (SPEC.md §6): the stages the route
+// sends, and when it started. Kept per project outside the box,
+// as the conversation is (lib/kept-chat.ts): a run goes on while the graph
+// is closed, and the box that opens again shows the step it is on.
+type StitchRun = { steps: IngestStep[]; startedAt: number };
+const runs = new Map<string, StitchRun>();
+const runListeners = new Set<() => void>();
+function watchRuns(listener: () => void) {
+  runListeners.add(listener);
+  return () => {
+    runListeners.delete(listener);
+  };
+}
+function setRun(notebookId: string, run: StitchRun | null) {
+  if (run) runs.set(notebookId, run);
+  else runs.delete(notebookId);
+  for (const listener of runListeners) listener();
+}
+
 export function StitchBox({
   notebookId,
   nodes,
@@ -122,6 +148,13 @@ export function StitchBox({
     writeChatDraft(draftKey, text);
   }
   const [error, setError] = useState<string | null>(null);
+  const progress = useSyncExternalStore(
+    watchRuns,
+    () => runs.get(notebookId) ?? null,
+    () => null,
+  );
+  const setProgress = (next: StitchRun | null | ((was: StitchRun | null) => StitchRun | null)) =>
+    setRun(notebookId, typeof next === "function" ? next(runs.get(notebookId) ?? null) : next);
   const [open, setOpen] = useState(false);
   // A page Stitch wrote opens with its box open, once per page for the tab:
   // closed, it stays closed while the reader reads.
@@ -176,16 +209,19 @@ export function StitchBox({
       .map((turn) => ({ role: turn.role, content: turn.content.slice(0, STITCH_TURN_MAX) }));
     setTurns((prev) => [...prev, { role: "user", content: text }]);
     const controller = kept.begin();
+    setProgress({ steps: initialIngestSteps("stitch"), startedAt: Date.now() });
     try {
       const result = await runHeartbeat<StitchResult>(
         `/api/notebooks/${notebookId}/stitch`,
         {
           command: text,
           history,
+          progress: true,
           ...(selectedIds.size > 0 ? { documentIds: [...selectedIds] } : {}),
           ...(pageId ? { pageId } : {}),
         },
         controller.signal,
+        (stage) => setProgress((p) => (p ? { ...p, steps: advanceIngestSteps(p.steps, stage) } : p)),
       );
       setTurns((prev) => [...prev, { role: "assistant", content: result.reply, data: { result } }]);
       // The graph's new curves and the generated list arrive with a refresh.
@@ -199,6 +235,7 @@ export function StitchBox({
       }
     } finally {
       kept.end(controller);
+      setProgress(null);
     }
   }
 
@@ -324,7 +361,17 @@ export function StitchBox({
           )}
           {/* On its page, Stitch asks for the reader's word on the page. */}
           {page && !running && canEdit && <p className="text-[14px] font-semibold text-sand-800">{t("stitch.stitchPageAsk")}</p>}
-          {running && <ThinkingIndicator label={t("stitch.stitchRunning")} onStop={stop} stopLabel={t("stitch.stitchStop")} />}
+          {running && (
+            // Room around the card for its shadow; Stop is in the form below.
+            <div className="shrink-0 px-3 pt-1 pb-6">
+              <IngestProgress
+                inline
+                fileLabel=""
+                steps={progress?.steps ?? RESUMED_STEPS}
+                startedAt={progress?.startedAt}
+              />
+            </div>
+          )}
         </div>
       )}
 

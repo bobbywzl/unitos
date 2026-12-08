@@ -1,7 +1,9 @@
 // A document's download (SPEC.md §15, lib/export/document.ts): what the
-// files hold and what they never hold. No database, no browser.
+// files hold and what they never hold, and the part a file ends with when
+// notes are on (lib/export/notes.ts). No database, no browser.
 //
 //   npx tsx scripts/qa/document-export-check.ts
+import { hasNotes, notesMarkdown, notesRichNodes, notesText, plainLines, withNotesHtml, type NotesAppendix } from "@/lib/export/notes";
 import { documentHtml, documentMarkdown, documentText, exportBlocks, fileName, hasWords, type ExportRow } from "@/lib/export/document";
 
 let failed = 0;
@@ -83,6 +85,21 @@ const converted = exportBlocks(
   words,
 );
 check("converted text stands under its page", converted.map((b) => b.text).join("|") === "Page 1|Converted words.");
+
+// With notes and annotations (lib/export/notes.ts).
+const appendix: NotesAppendix = {
+  words: { annotations: "Annotations", notes: "Notes" },
+  annotations: [{ kind: "Comment", quote: "Revenue rose 12%", lines: plainLines("Check **this** [block abc123] against [the memo](https://example.com/m).") }],
+  notes: [{ section: "Thesis", lines: plainLines("# My point\n> Revenue rose 12%\n- first\n- [x] second [note n1]") }],
+};
+check("a note's line holds no marker, chip, id, or address", appendix.annotations[0].lines[0].text === "Check this against the memo.", JSON.stringify(appendix.annotations[0].lines));
+check("a quote line is a quote, a list line keeps a dash", JSON.stringify(appendix.notes[0].lines) === JSON.stringify([{ quote: false, text: "My point" }, { quote: true, text: "Revenue rose 12%" }, { quote: false, text: "- first" }, { quote: false, text: "- second" }]), JSON.stringify(appendix.notes[0].lines));
+const notesMd = notesMarkdown(appendix);
+check("Markdown: a blank line, a rule, then Annotations and Notes", notesMd.startsWith("\n\n---\n\n## Annotations") && notesMd.includes("**Comment**\n\n> Revenue rose 12%\n\nCheck this against the memo.") && notesMd.includes("## Notes\n\n### Thesis") && notesMd.includes("- first\n- second"), notesMd);
+check("plain text: the kind, the quote, the text", notesText(appendix).includes('Comment: "Revenue rose 12%"\nCheck this against the memo.'));
+check("the web page takes the notes before its end, escaped", withNotesHtml("<html><body><p>x</p></body></html>", { ...appendix, annotations: [{ kind: "Comment", quote: "<b>", lines: [] }] }).includes("<blockquote><p>&lt;b&gt;</p></blockquote>") && withNotesHtml("<html><body><p>x</p></body></html>", appendix).endsWith("</section>\n</body></html>"));
+check("Word: headings, the kind in bold, the quote as a quote", notesRichNodes(appendix).map((n) => n.type).join(",") === "heading,paragraph,blockquote,paragraph,paragraph,heading,heading,paragraph,blockquote,paragraph,paragraph,paragraph");
+check("no annotation and no note: nothing to add", !hasNotes({ ...appendix, annotations: [], notes: [] }) && !hasNotes(null));
 
 check("a file name holds no character a file system refuses", fileName('A/B: "C"?', "md") === "A B C.md", fileName('A/B: "C"?', "md"));
 
