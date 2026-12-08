@@ -83,12 +83,18 @@ try {
   // New: the empty conversation, with the box.
   await page.locator('[data-track="assistant-new-conversation"]').click();
   await page.waitForSelector("[data-assistant-box]");
+  check("no Recommended block above the box", !(await tray.innerText()).toUpperCase().includes("RECOMMENDED") && (await tray.locator(`[data-track^="assistant-recommended:"]`).count()) === 2);
   check("New starts an empty conversation", (await tray.locator("textarea").count()) > 0);
   await shot("5-new");
 
-  // Unpin: back under its date.
-  await page.locator('[data-track="assistant-conversations"]').click();
+  // The panel opened again (another tab of the tray, then back): the list, not the thread.
+  await page.locator('[data-track="annotations"]').first().click();
+  await page.waitForTimeout(400);
+  await page.locator('[data-track="assistant"]').first().click();
   await page.waitForSelector("[data-conversation-group]");
+  check("the panel opens on the list every time", (await tray.locator('[data-track="assistant-conversations"]').count()) === 0);
+
+  // Unpin: back under its date.
   const pinned = page.locator('[data-conversation-group="pinned"] li').first();
   await pinned.hover();
   await pinned.locator('[data-track="assistant-conversation-unpin"]').click();

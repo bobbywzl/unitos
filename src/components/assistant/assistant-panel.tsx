@@ -279,10 +279,6 @@ type SharedThread = Thread & {
   // Counts the conversations shown (showConversation): a save started on
   // one never lands on the next.
   shown: number;
-  // The conversations list is on screen. The panel opens on it (SPEC.md
-  // §7); once the reader opened a conversation or started one, the panel
-  // comes back to that thread for the page's life.
-  list: boolean;
 };
 const threads = new Map<string, SharedThread>();
 function sharedThread(notebookId: string, documentId: string | null): SharedThread {
@@ -300,7 +296,6 @@ function sharedThread(notebookId: string, documentId: string | null): SharedThre
       listeners: new Set(),
       saving: Promise.resolve(),
       shown: 0,
-      list: true,
     };
     threads.set(key, thread);
   }
@@ -602,11 +597,8 @@ function AssistantPanelBody({
   const [hydrated, setHydrated] = useState(() => shared.loaded);
   // The conversations list (SPEC.md §7): this reader's conversations of the
   // project, read when the list opens; null until then.
-  const [listOpen, setListOpenState] = useState(() => shared.list);
-  function setListOpen(open: boolean) {
-    shared.list = open;
-    setListOpenState(open);
-  }
+  // The panel opens on the list, every time it opens.
+  const [listOpen, setListOpen] = useState(true);
   const [conversations, setConversations] = useState<ConversationEntry[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   // The thread as the running send() reads it: state is stale inside its own
@@ -989,7 +981,7 @@ function AssistantPanelBody({
     loadConversationsRef.current = loadConversations;
   });
   useEffect(() => {
-    if (shared.list) void loadConversationsRef.current();
+    void loadConversationsRef.current();
   }, [shared]);
 
   // Pin a conversation, or unpin it (SPEC.md §7): the row moves at once,
@@ -2506,81 +2498,9 @@ function AssistantPanelBody({
           scrolls when the panel is short. */}
       <div className={`space-y-3 max-md:min-h-0 max-md:flex-1 max-md:overflow-y-auto ${boxFills ? "md:-mx-1 md:min-h-0 md:shrink md:overflow-y-auto md:px-1 md:pb-1" : ""}`}>
       {head}
+      {/* A summary asked for from its bubble reads here, above the box. */}
       {documentId && (
         <div className="space-y-2">
-          <span className="text-xs font-bold tracking-[0.08em] text-sand-600 uppercase">
-            {t("assistant.recommended")}
-          </span>
-          <div className="flex flex-col gap-1.5">
-            {RECOMMENDED.map((r) => (
-              <button
-                key={r.depth}
-                onClick={() => openRecommended(r.depth)}
-                data-track={`assistant-recommended:${r.depth}`}
-                disabled={recBusy !== null}
-                aria-pressed={recDepth === r.depth}
-                className={`rounded-2xl px-3.5 py-2 text-left shadow-soft disabled:opacity-60 ${
-                  recDepth === r.depth
-                    ? "bg-clay-100 text-clay-800"
-                    : "bg-card text-sand-800 hover:bg-clay-100 hover:text-clay-800"
-                }`}
-              >
-                <span className="flex items-center gap-2 text-[15px] font-semibold">
-                  {t(r.labelKey)}
-                  {recBusy === r.depth && <LoadingDots />}
-                </span>
-                <span className="mt-0.5 block text-[13px] text-sand-500">{t(r.hintKey)}</span>
-              </button>
-            ))}
-          </div>
-          {habits.length > 0 && (
-            <div className="space-y-1.5" data-track="assistant-habits">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold tracking-[0.08em] text-sand-600 uppercase">{t("assistant.habits")}</span>
-                <button type="button" onClick={hideHabits} className="text-[13px] text-sand-500 hover:text-sand-800">
-                  {t("assistant.habitsHide")}
-                </button>
-              </div>
-              {/* One row per ask, every row the panel's width and one line
-                  long, so the list reads as a list; three show, and the rest
-                  open on demand. */}
-              <div className="flex flex-col gap-1">
-                {(habitsOpen ? habits : habits.slice(0, HABITS_SHOWN)).map((h) => (
-                  <button
-                    key={`${h.kind}:${h.text}`}
-                    type="button"
-                    onClick={() =>
-                      void send({
-                        key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-                        content: h.text,
-                        question: h.text,
-                        quote: null,
-                        images: [],
-                        files: [],
-                      })
-                    }
-                    disabled={busy}
-                    title={`${h.text}\n${h.count > 0 ? t("assistant.habitsHint", { n: h.count }) : t("assistant.habitsWrittenHint")}`}
-                    data-track="assistant-habit"
-                    className="block w-full truncate rounded-xl bg-card px-3 py-1.5 text-left text-[13px] text-sand-800 shadow-soft hover:bg-clay-100 hover:text-clay-800 disabled:opacity-60"
-                  >
-                    {h.text}
-                  </button>
-                ))}
-              </div>
-              {habits.length > HABITS_SHOWN && (
-                <button
-                  type="button"
-                  onClick={() => setHabitsOpen((v) => !v)}
-                  data-track={habitsOpen ? "assistant-habits-fewer" : "assistant-habits-more"}
-                  aria-expanded={habitsOpen}
-                  className="px-1 text-[13px] text-sand-500 hover:text-clay-800"
-                >
-                  {habitsOpen ? t("assistant.habitsFewer") : t("assistant.habitsMore", { n: habits.length - HABITS_SHOWN })}
-                </button>
-              )}
-            </div>
-          )}
           {recDepth && (recommendedShown || recError || recBusy === recDepth) && (
             <div className="rounded-2xl bg-card p-4 shadow-soft">
               <div className="mb-2 flex items-center justify-between">
@@ -2633,6 +2553,81 @@ function AssistantPanelBody({
 
       {scopeRow}
       {composer}
+
+      {/* Under the box of a new conversation (SPEC.md §7): the summaries as
+          small bubbles, then the reader's frequent asks. */}
+      {documentId && (
+        <div className="shrink-0 space-y-2">
+          <div className="flex flex-wrap gap-1.5">
+            {RECOMMENDED.map((r) => (
+              <button
+                key={r.depth}
+                onClick={() => openRecommended(r.depth)}
+                data-track={`assistant-recommended:${r.depth}`}
+                data-tip={t(r.hintKey)}
+                disabled={recBusy !== null}
+                aria-pressed={recDepth === r.depth}
+                className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] font-semibold shadow-soft disabled:opacity-60 ${
+                  recDepth === r.depth
+                    ? "bg-clay-100 text-clay-800"
+                    : "bg-card text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+                }`}
+              >
+                {t(r.labelKey)}
+                {recBusy === r.depth && <LoadingDots />}
+              </button>
+            ))}
+          </div>
+          {habits.length > 0 && (
+            <div className="space-y-1.5" data-track="assistant-habits">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold tracking-[0.08em] text-sand-600 uppercase">{t("assistant.habits")}</span>
+                <button type="button" onClick={hideHabits} className="text-[13px] text-sand-500 hover:text-sand-800">
+                  {t("assistant.habitsHide")}
+                </button>
+              </div>
+              {/* One row per ask, every row the panel's width and one line
+                  long, so the list reads as a list; three show, and the rest
+                  open on demand. */}
+              <div className="flex flex-col gap-1">
+                {(habitsOpen ? habits : habits.slice(0, HABITS_SHOWN)).map((h) => (
+                  <button
+                    key={`${h.kind}:${h.text}`}
+                    type="button"
+                    onClick={() =>
+                      void send({
+                        key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+                        content: h.text,
+                        question: h.text,
+                        quote: null,
+                        images: [],
+                        files: [],
+                      })
+                    }
+                    disabled={busy}
+                    title={`${h.text}\n${h.count > 0 ? t("assistant.habitsHint", { n: h.count }) : t("assistant.habitsWrittenHint")}`}
+                    data-track="assistant-habit"
+                    className="block w-full truncate rounded-xl bg-card px-3 py-1.5 text-left text-[13px] text-sand-800 shadow-soft hover:bg-clay-100 hover:text-clay-800 disabled:opacity-60"
+                  >
+                    {h.text}
+                  </button>
+                ))}
+              </div>
+              {habits.length > HABITS_SHOWN && (
+                <button
+                  type="button"
+                  onClick={() => setHabitsOpen((v) => !v)}
+                  data-track={habitsOpen ? "assistant-habits-fewer" : "assistant-habits-more"}
+                  aria-expanded={habitsOpen}
+                  className="px-1 text-[13px] text-sand-500 hover:text-clay-800"
+                >
+                  {habitsOpen ? t("assistant.habitsFewer") : t("assistant.habitsMore", { n: habits.length - HABITS_SHOWN })}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {scope === "notebook" && (
         <div className="flex flex-wrap gap-1.5">
