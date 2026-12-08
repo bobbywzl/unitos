@@ -1,10 +1,11 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   conversationTurnSchema,
   embedAttachments,
   parseTurnContent,
 } from "@/lib/assistant/attachments";
+import { writeConversationTitles } from "@/lib/assistant/conversation-title";
 import { bumpNotebook, noteAccess, notebookAccess } from "@/lib/collab";
 import { parseTranscript, renderTranscript } from "@/lib/conversation";
 import { db } from "@/lib/db";
@@ -82,9 +83,11 @@ async function findConversationNote(notebookId: string, userId: string, id?: str
 const TITLE_MAX = 80;
 
 /** The conversations list (SPEC.md §7): every sidebar conversation of this
-    reader in the project, newest first — its title (the note's gist, else
-    the first message's words), when it last changed, and its message
-    count. */
+    reader in the project, newest first — its title (the conversation
+    title, stored as the note's gist, else the first message's words), when
+    it last changed, and its message count. titled: the conversation title
+    is written; the panel asks for the ones that are not
+    (/api/assistant/conversation/title). */
 async function conversationList(notebookId: string, userId: string) {
   const sectionId = await annotationsSectionId(notebookId);
   if (!sectionId) return [];
@@ -98,7 +101,13 @@ async function conversationList(notebookId: string, userId: string) {
     const first = turns.find((turn) => turn.role === "user");
     const words = first ? parseTurnContent(first.content).content.replace(/\s+/g, " ").trim() : "";
     const title = n.gist?.trim() || (words.length > TITLE_MAX ? `${words.slice(0, TITLE_MAX - 1)}…` : words);
-    return { id: n.id, title, updatedAt: n.updatedAt.toISOString(), turns: turns.length };
+    return {
+      id: n.id,
+      title,
+      titled: Boolean(n.gist?.trim()),
+      updatedAt: n.updatedAt.toISOString(),
+      turns: turns.length,
+    };
   });
 }
 
@@ -215,6 +224,18 @@ export async function POST(req: Request) {
   if (error) return error;
   const access = await notebookAccess(data.notebookId, "editor");
   if (access instanceof NextResponse) return access;
+  // The conversation title (SPEC.md §7) is written once the conversation
+  // has its first answer, after the save answered: the save never waits for
+  // it. A conversation that has one, and a side chat, take none.
+  const answered = !data.sideChatOf && data.turns.some((turn) => turn.role === "assistant");
+  const titleLater = (noteId: string) => {
+    if (!answered) return;
+    after(() =>
+      writeConversationTitles([noteId], access.user.id || null).catch((err) =>
+        console.error(`[conversation-title] ${err instanceof Error ? err.message : String(err)}`),
+      ),
+    );
+  };
 
   const transcript = renderTranscript(
     data.turns.map((turn) => ({
@@ -267,6 +288,7 @@ export async function POST(req: Request) {
         if (now) return changed(now);
       } else {
         await bumpNotebook(data.notebookId);
+        if (current.sideChatOfId === null) titleLater(data.conversationNoteId);
         return NextResponse.json({ conversationNoteId: data.conversationNoteId, updatedAt: stamp.toISOString() });
       }
     }
@@ -291,6 +313,7 @@ export async function POST(req: Request) {
     select: { id: true, updatedAt: true },
   });
   await bumpNotebook(data.notebookId);
+  titleLater(note.id);
   return NextResponse.json({ conversationNoteId: note.id, updatedAt: note.updatedAt.toISOString() });
 }
 

@@ -7,6 +7,7 @@ import { createPortal, flushSync } from "react-dom";
 import { api } from "@/lib/api";
 import { formatKind, type BlockKind, type FormatKind } from "@/lib/block-kind";
 import { defineKey, defineWord, definableSelection } from "@/lib/define";
+import { useStitchLinksShown } from "@/lib/links/stitch-links-shown";
 import { MARK_SWEPT_EVENT, type MarkSweptDetail } from "@/lib/mark-sweep";
 import {
   ACCOUNT_SAVE_MAX_MS,
@@ -1449,6 +1450,7 @@ export function ReaderInteractions({
       reason: string | null; // what the link is about, typed after Link here
       origin?: true; // the passage a quote of a generated document copied (lib/link-origin.ts)
       note?: LinkEndNote; // the annotation or the note at this end (lib/links/end-note.ts)
+      stitch?: "page" | "passage"; // a Stitch link's end (lib/links/stitch-link.ts)
     }[]
   >;
   editedByBlock: Record<string, { start: number; end: number }[]>;
@@ -2010,6 +2012,9 @@ export function ReaderInteractions({
   // Links made in this session paint the moment they close; the server's
   // copy replaces each once the refresh lands.
   const [localLinks, setLocalLinks] = useState<LocalLink[]>([]);
+  // Stitch links draw lighter, and the reader can hide the ones on the
+  // passages a generated document came from (lib/links/stitch-links-shown.ts).
+  const stitchLinksShown = useStitchLinksShown();
   // What a link is about, as typed in the link card: shown in the mark's tip
   // from the save on, until the server's copy carries it.
   const [linkReasons, setLinkReasons] = useState<Record<string, string>>({});
@@ -10070,16 +10075,19 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     const existing = highlightsByBlock[blockId] ?? [];
     highlightsByBlock[blockId] = [
       ...existing,
-      ...list.map((l) => ({
-        sourceId: null,
-        start: l.start,
-        end: l.end,
-        kind: "link" as const,
-        href: l.href,
-        linkTitle: l.title,
-        linkId: l.linkId,
-        linkReason: linkReasons[l.linkId] ?? l.reason,
-      })),
+      ...list
+        .filter((l) => stitchLinksShown || l.stitch !== "passage")
+        .map((l) => ({
+          sourceId: null,
+          start: l.start,
+          end: l.end,
+          kind: "link" as const,
+          href: l.href,
+          linkTitle: l.title,
+          linkId: l.linkId,
+          linkReason: linkReasons[l.linkId] ?? l.reason,
+          ...(l.stitch ? { stitchLink: true } : {}),
+        })),
     ];
   }
   // Links closed in this session, until the server's copy lands.
