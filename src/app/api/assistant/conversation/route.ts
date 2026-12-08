@@ -54,13 +54,27 @@ async function annotationsSectionId(notebookId: string) {
   return section?.id ?? null;
 }
 
+/** The place a panel asks from (SPEC.md §7): a document's id while one is
+    open, null with none open, undefined when the caller names no place (the
+    phone page). */
+type Place = string | null | undefined;
+function placeOf(params: URLSearchParams): Place {
+  const documentId = params.get("documentId");
+  return documentId === null ? undefined : documentId || null;
+}
+
 /** The note a sidebar conversation lives on: the one asked for by id, else
-    the reader's newest one for this project; null with none started. */
-async function findConversationNote(notebookId: string, userId: string, id?: string) {
+    the reader's newest one of the place — the conversations started in the
+    open document, or with no document open those of no document; with no
+    place named, the newest of the project. Null with none started. */
+async function findConversationNote(notebookId: string, userId: string, id?: string, place?: Place) {
   const sectionId = await annotationsSectionId(notebookId);
   if (!sectionId) return null;
   return db.note.findFirst({
-    where: { ...sidebarConversations(sectionId, userId), ...(id ? { id } : {}) },
+    where: {
+      ...sidebarConversations(sectionId, userId),
+      ...(id ? { id } : place !== undefined ? { documentId: place } : {}),
+    },
     orderBy: { updatedAt: "desc" },
     select: { id: true, content: true, updatedAt: true },
   });
@@ -95,6 +109,20 @@ async function conversationList(notebookId: string, userId: string) {
       turns: turns.length,
     };
   });
+}
+
+/** The conversations a document's list shows (SPEC.md §7), by id: this
+    reader's sidebar conversations started in the document, and those of no
+    document (one from before the document was recorded, or whose document
+    was deleted), so none is hidden. */
+async function conversationsAt(notebookId: string, userId: string, documentId: string) {
+  const sectionId = await annotationsSectionId(notebookId);
+  if (!sectionId) return new Set<string>();
+  const notes = await db.note.findMany({
+    where: { ...sidebarConversations(sectionId, userId), OR: [{ documentId }, { documentId: null }] },
+    select: { id: true },
+  });
+  return new Set(notes.map((n) => n.id));
 }
 
 /** The side chats of one conversation (SPEC.md §7), oldest first: each one's
@@ -138,12 +166,18 @@ export async function GET(req: Request) {
 
   // list: the conversations list, for the panel's Conversations.
   if (params.get("list")) {
-    return NextResponse.json({ conversations: await conversationList(notebookId, access.user.id) });
+    // With a document open, the list is that document's; with none open, or
+    // no place named, every conversation of the project.
+    const all = await conversationList(notebookId, access.user.id);
+    const place = placeOf(params);
+    if (!place) return NextResponse.json({ conversations: all });
+    const here = await conversationsAt(notebookId, access.user.id, place);
+    return NextResponse.json({ conversations: all.filter((c) => here.has(c.id)) });
   }
   // conversationNoteId: one conversation, opened from the list; absent, the
-  // newest, which the panel opens on.
+  // newest of the place, which the panel opens on.
   const wanted = params.get("conversationNoteId") ?? undefined;
-  const note = await findConversationNote(notebookId, access.user.id, wanted);
+  const note = await findConversationNote(notebookId, access.user.id, wanted, placeOf(params));
   if (wanted && !note) return NextResponse.json({ error: t("api.noteNotFound") }, { status: 404 });
   return NextResponse.json({
     conversationNoteId: note?.id ?? null,
