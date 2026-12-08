@@ -34,7 +34,10 @@ export { groupSegments, normalizeSegments, type TranscriptSegment } from "@/lib/
 //                   boundaries: $0.04 an hour, no video tokens) → Gemini
 //                   reads the video by URL, last: about 100 tokens a second
 //                   of video, three times the audio's, and one call over an
-//                   hour of video outruns the ladder's clock.
+//                   hour of video outruns the ladder's clock. Google fetches
+//                   the video itself, so no bot check reaches this rung; it
+//                   runs whenever GEMINI_API_KEY is set, GEMINI_ROUTING off
+//                   too.
 //   Uploaded video or audio: Grok Voice Transcribe 2.0 (the voice model,
 //                   lib/video/grok.ts: one call over the whole file, 500 MB
 //                   allowed; the words with their times and voices from the
@@ -493,7 +496,7 @@ const geminiSegmentsSchema = z.object({
 
 function geminiSegments(
   parts: unknown[],
-  opts: { allowEmpty?: boolean; userId?: string | null } = {},
+  opts: { allowEmpty?: boolean; userId?: string | null; always?: boolean } = {},
 ): Promise<TranscriptSegment[]> {
   return geminiCall(
     parts,
@@ -501,6 +504,7 @@ function geminiSegments(
       json: true,
       maxOutputTokens: 65536,
       lowResolution: true,
+      always: opts.always,
       usage: { userId: opts.userId ?? null, feature: "transcribe" },
     },
     (text) => {
@@ -599,11 +603,11 @@ export async function geminiMediaPart(
 function transcribeWindow(
   part: MediaPart,
   w: { start: number; end: number; last?: boolean },
-  userId: string | null,
+  call: WindowCall,
 ): Promise<TranscriptSegment[]> {
   return geminiSegments(
     [part(w), { text: GEMINI_TRANSCRIPT_PROMPT }],
-    { allowEmpty: true, userId },
+    { allowEmpty: true, userId: call.userId, always: call.always },
   ).then((segments) => {
     if (segments.length === 0) return segments;
     const span = w.end - w.start;
@@ -642,6 +646,11 @@ function transcribeWindow(
   });
 }
 
+// What every window of one run shares. `errors` collects the reason of each
+// attempt that threw: a run whose windows all threw fails with that reason,
+// not with "no speech found".
+type WindowCall = { userId: string | null; always?: boolean; errors: string[] };
+
 // How much of its own span a window actually answered for.
 function windowCoverage(segments: TranscriptSegment[], w: { start: number }): number {
   if (segments.length === 0) return 0;
@@ -656,15 +665,16 @@ function windowCoverage(segments: TranscriptSegment[], w: { start: number }): nu
 async function transcribeWindowBest(
   part: MediaPart,
   w: { start: number; end: number; last?: boolean },
-  userId: string | null,
+  call: WindowCall,
 ): Promise<TranscriptSegment[]> {
   const span = w.end - w.start;
   let best: TranscriptSegment[] = [];
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const segments = await transcribeWindow(part, w, userId);
+      const segments = await transcribeWindow(part, w, call);
       if (windowCoverage(segments, w) > windowCoverage(best, w)) best = segments;
     } catch (err) {
+      call.errors.push(err instanceof Error ? err.message : String(err));
       console.warn(
         `[transcribe] window ${w.start}-${w.end}s attempt ${attempt + 1} failed:`,
         err instanceof Error ? err.message : err,
@@ -689,12 +699,12 @@ async function transcribeWindowBest(
 // metadata), which then has to fit one call.
 async function geminiWindowed(
   part: MediaPart,
-  opts: { windowable: boolean; label: string; userId: string | null },
+  opts: { windowable: boolean; label: string; userId: string | null; always?: boolean },
 ): Promise<TranscriptSegment[]> {
   const whole = [part(), { text: GEMINI_TRANSCRIPT_PROMPT }];
   const total = await geminiCountTokens(whole);
   if (total === null || total <= GEMINI_TRANSCRIBE_SINGLE_CALL_TOKENS) {
-    return geminiSegments(whole, { userId: opts.userId });
+    return geminiSegments(whole, { userId: opts.userId, always: opts.always });
   }
   if (!opts.windowable) {
     throw new Error(`${opts.label} is too long to transcribe in one call`);
@@ -723,25 +733,31 @@ async function geminiWindowed(
     `[transcribe] ${Math.round(duration / 60)}min ${opts.label} (${total} tokens) → ${count} windows`,
   );
 
+  const call: WindowCall = { userId: opts.userId, always: opts.always, errors: [] };
   const results: TranscriptSegment[][] = [];
   for (let i = 0; i < windows.length; i += CHUNK_CONCURRENCY) {
     const batch = windows.slice(i, i + CHUNK_CONCURRENCY);
     results.push(
       ...(await Promise.all(
-        batch.map((w) => transcribeWindowBest(part, w, opts.userId)),
+        batch.map((w) => transcribeWindowBest(part, w, call)),
       )),
     );
   }
   const segments = normalizeSegments(results.flat());
-  if (segments.length === 0) throw new Error("no speech found");
+  // No line at all: when a window threw, that reason is the answer. "No
+  // speech found" is true only when every window answered with none.
+  if (segments.length === 0) throw new Error(call.errors[0] ?? "no speech found");
   return segments;
 }
 
+// Not under GEMINI_ROUTING (`always`): this is the one rung YouTube's bot
+// check cannot reach, and it runs last, so a refused call costs nothing.
 function geminiYouTube(youtubeId: string, userId: string | null): Promise<TranscriptSegment[]> {
   return geminiWindowed((w) => youtubeVideoPart(youtubeId, w), {
     windowable: true,
     label: "video",
     userId,
+    always: true,
   });
 }
 

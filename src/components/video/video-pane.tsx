@@ -346,7 +346,7 @@ export function VideoPane({
     return key ? t(key) : message;
   };
   const transcriptFailedMessage =
-    transcribeError ??
+    (transcribeError && describeTranscriptError(transcribeError)) ??
     (video.transcriptStatus === "FAILED"
       ? video.transcriptError && describeTranscriptError(video.transcriptError)
       : video.transcriptStale
@@ -763,7 +763,7 @@ export function VideoPane({
               <span className="shrink-0 rounded-full bg-sand-100 px-3 py-1.5 text-[11.5px] font-semibold text-sand-600">
                 {t("video.linesCount", { n: transcript.length })}
               </span>
-            ) : transcriptFailedMessage ? (
+            ) : transcriptFailedMessage && !transcriptPending ? (
               <span className="shrink-0 rounded-full bg-sand-100 px-3 py-1.5 text-[11.5px] font-semibold text-red-500">
                 {t("video.transcriptFailedChip")}
               </span>

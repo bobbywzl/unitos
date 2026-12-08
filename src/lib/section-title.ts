@@ -10,6 +10,11 @@ import { translate, type TFunc } from "@/lib/i18n/dictionaries";
 
 const DEFAULTS = new Set(LANGS.map((lang) => translate(lang, "reader.defaultSectionTitle")));
 
+/** Whether the title is a stored default title, in any language. */
+export function isDefaultSectionTitle(title: string): boolean {
+  return DEFAULTS.has(title.trim());
+}
+
 export function shownSectionTitle(title: string, t: TFunc): string {
   return DEFAULTS.has(title.trim()) ? t("reader.defaultSectionTitle") : title;
 }

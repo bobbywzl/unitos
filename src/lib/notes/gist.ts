@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SIDEBAR_CONVERSATION, writeConversationTitles } from "@/lib/assistant/conversation-title";
 import { db } from "@/lib/db";
 import { GIST_EFFORT } from "@/lib/derive/config";
 import { featureCall, featureConfigured } from "@/lib/feature-models";
@@ -27,7 +28,17 @@ export async function writeGists(
   userId: string | null,
 ): Promise<Record<string, string>> {
   const gists: Record<string, string> = {};
-  if (!(await featureConfigured("gist"))) return gists;
+  // A sidebar conversation's gist is its conversation title (SPEC.md §7):
+  // one phrase names the conversation in the conversations list and on its
+  // collapsed card, so the conversation title's own writer writes it.
+  const conversations = await db.note.findMany({
+    where: { id: { in: noteIds }, gist: null, ...SIDEBAR_CONVERSATION },
+    select: { id: true },
+  });
+  const conversationIds = new Set(conversations.map((n) => n.id));
+  Object.assign(gists, await writeConversationTitles([...conversationIds], userId));
+  noteIds = noteIds.filter((id) => !conversationIds.has(id));
+  if (noteIds.length === 0 || !(await featureConfigured("gist"))) return gists;
   const notes = await db.note.findMany({
     where: { id: { in: noteIds }, gist: null },
     select: { id: true, content: true, derivationType: true, updatedAt: true },
