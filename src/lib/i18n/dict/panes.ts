@@ -490,6 +490,7 @@ export const en = {
   linkRemoveYes: "Remove",
   linkRecommended: "Recommended",
   linkSameDocument: "Inside this document",
+  linkPartStart: "Start",
   graphEmpty: "Add at least two documents. The graph draws the links between them.",
   graphCounts: "{docs} · {links}",
   graphDocs: "{n} documents",
