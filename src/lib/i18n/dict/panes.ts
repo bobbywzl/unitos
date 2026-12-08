@@ -260,6 +260,7 @@ export const en = {
     "The page becomes a readable document. A YouTube link or a direct video or audio file link becomes a video document.",
   documentUrl: "Document URL",
   queuedCount: "{n} queued",
+  queueNotAdded: "Not added",
   queueHint: "Add more links or files, then press Continue. Each opens on its own page.",
   pdfPages: "Pages",
   pdfPagesAll: "All",
@@ -268,7 +269,6 @@ export const en = {
   pdfPagesFormat: "Write pages as 45–60 or 3, 7–9.",
   pdfPagesPast: "This PDF has {n} pages.",
   continue: "Continue",
-  continueWithCount: "Continue with {n}",
   projectTitle: "Project title",
   projectTitleHint: "Name the project. You can rename it any time from the title at the top.",
   titleSaveFailed: "Not saved. Try again.",
@@ -296,6 +296,12 @@ export const en = {
   stepUploading: "Uploading",
   stepParsing: "Parsing",
   stepSaving: "Saving",
+  // Stitch's and Extract's steps (ingest-progress.tsx; SPEC.md §6)
+  stepReadingDocuments: "Reading the documents",
+  stepFindingPassages: "Finding the passages",
+  stepWriting: "Writing",
+  stepFindingQuotes: "Finding the quotes",
+  stepCheckingQuotes: "Checking the quotes",
   // The finishing step (SPEC.md §15): the scans and the visuals, before the
   // document opens.
   stepFigures: "Preparing figures",
@@ -380,8 +386,6 @@ export const en = {
   deleteSelectedDistillationsTitle: "Delete the selected extractions",
   // Extract page (distill-page.tsx)
   deleteDistillation: "Delete this extraction",
-  scanningArticle: "Scanning the article for the quotes that answer it",
-  stopScan: "Stop this scan and edit the question",
   quoteCount1: "{n} quote",
   quoteCountN: "{n} quotes",
   jumpToPassage: "Jump to this passage in the article",
@@ -499,13 +503,16 @@ export const en = {
   // so it runs a few times a month and never on its own.
   recommendScan: "Recommend links",
   recommendScanRunning: "Reading the project…",
-  recommendScanStopTitle: "Stop the scan. The links it already proposed stay, and the run still counts this month.",
+  recommendScanReading: "Reading {done}/{total}",
+  recommendScanLeft: "{n} left",
+  recommendScanStopTitle: "Stop the scan. The links it already proposed stay.",
   recommendScanTitle:
-    "Read this project's documents against each other and propose links. {left} left this month.",
+    "Read this project's documents against each other and propose links. {left} left this month. A run with no links is not counted.",
   recommendScanSpentTitle: "This month's runs are used. It comes back at the start of next month.",
   recommendScanDone: "{links} proposed. Open Recommended links to accept them.",
   recommendScanPartial: "{links} proposed. Not read this run: {docs}. Run it again to reach them.",
-  recommendScanNone: "No links to propose between these documents.",
+  recommendScanNone: "No links found. Run not counted.",
+  recommendScanFailed: "The scan failed. Run not counted. Try again.",
   recommendedLinks: "Recommended links",
   recommendedLinksToggleTitle: "Recommended links awaiting Accept, for the whole project",
   recommendedLinksEmpty: "No recommended links.",
@@ -534,7 +541,6 @@ export const en = {
   corpusAskPlaceholder: "What should this project answer?",
   corpusAskHint:
     "One question. The AI scans every document in the project and pulls the quotes that answer it, each cited to its document.",
-  scanningCorpus: "Scanning the project",
 
   // The layout step of a URL add (ingest-progress.tsx)
   stepLayingOut: "Laying out the page",

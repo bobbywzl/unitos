@@ -67,6 +67,7 @@ export const zh: Record<keyof typeof en, string> = {
   offlineSavedAt: "保存于 {date}",
   offlineOpen: "打开",
   streamIncomplete: "回答没有完整送达。请重试。",
+  runStalled: "连接中断。请重试。",
   signInToContinue: "请登录后继续。",
   corpusNotFound: "未找到该项目",
   unauthorized: "未授权",

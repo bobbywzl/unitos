@@ -17,7 +17,6 @@ export const zh: Record<keyof typeof en, string> = {
   stitchThread: "对话",
   stitchPagePlaceholder: "要改什么？",
   stitchSend: "发送",
-  stitchRunning: "正在阅读文档…",
   stitchStop: "停止",
   stitchExpand: "展开缝合",
   stitchCollapse: "收起缝合",

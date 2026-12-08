@@ -20,7 +20,6 @@ export const en = {
   stitchThread: "The conversation",
   stitchPagePlaceholder: "What should change?",
   stitchSend: "Send",
-  stitchRunning: "Reading the documents…",
   stitchStop: "Stop",
   stitchExpand: "Expand Stitch",
   stitchCollapse: "Collapse Stitch",
