@@ -21,6 +21,7 @@ import { graphNavigate } from "@/components/graph/graph-history";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 import { ClearConversation } from "@/components/assistant/clear-conversation";
 import { useChatDraft, useKeptChat, writeChatDraft, type KeptTurn } from "@/lib/kept-chat";
+import { readOpenFlag, writeOpenFlag } from "@/lib/open-cards";
 
 // Stitch (SPEC.md §22): the button at the bottom left of the graph, and,
 // pressed, the chat box along the graph's bottom edge — a conversation
@@ -178,6 +179,22 @@ export function StitchBox({
   // The conversation so far shows once the reader sends a message or presses
   // its count.
   const [threadShown, setThreadShown] = useState(!page);
+  // The box across a full page load (lib/open-cards.ts): open with its
+  // conversation, it opens again so, on the graph and on a page.
+  const openKey = `stitch:${notebookId}:${pageId ?? ""}`;
+  const openLoadedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (openLoadedRef.current !== openKey) {
+      openLoadedRef.current = openKey;
+      if (readOpenFlag(openKey)) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the kept box lives in sessionStorage
+        setOpen(true);
+        setThreadShown(true);
+      }
+      return;
+    }
+    writeOpenFlag(openKey, open);
+  }, [openKey, open]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 

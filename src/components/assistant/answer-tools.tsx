@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { resumeDeletes } from "@/lib/deferred-delete";
 import { isImeKey, useImeGuard } from "@/lib/ime";
+import { focusQuietly } from "@/lib/quiet-focus";
 import { useT } from "@/components/lang-provider";
 import { ChevronDownIcon, SparkleIcon, CommentIcon } from "@/components/icons";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
@@ -470,7 +471,7 @@ export function CommentBox({
     >
       <QuoteChip quote={quote} onClear={onCancel} clearLabel={t("common.cancel")} />
       <textarea
-        autoFocus
+        ref={focusQuietly}
         value={text}
         onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
         onChange={(e) => {
