@@ -1092,6 +1092,8 @@ type AssistantBar = {
   messages: ChatMessage[];
   input: string;
   busy: boolean;
+  // The command that runs, shown over the field until its answer lands.
+  sent?: string;
   error: string | null;
   // Closed while its command runs (a press elsewhere, Escape): the run goes
   // on, the box is not drawn, the passage keeps the assistant's mark, and a
@@ -4251,24 +4253,25 @@ export function ReaderInteractions({
     const el = container.querySelector<HTMLElement>(`[data-side-card="${grown}"]`);
     if (!el || el.closest(".presence-exit")) return;
     const top = parseFloat(el.style.top) || el.offsetTop;
-    // The article's band holds Contents, Collapse and Extract: a lifted card
-    // stops under it, so it never covers them.
-    const band = container.querySelector<HTMLElement>("[data-article-band]")?.offsetHeight ?? 0;
-    const viewTop = container.scrollTop + band + PANE_EDGE_GAP;
+    // The article's band holds Contents, Collapse and Extract, and the page
+    // editor's header and its row of chips (Read aloud, Collapse) stand over
+    // the pane's top: a lifted card stops under them, so it never covers them.
+    const paneTop = container.getBoundingClientRect().top;
+    let cover = container.querySelector<HTMLElement>("[data-article-band]")?.offsetHeight ?? 0;
+    for (const over of container.querySelectorAll<HTMLElement>(".docs-header, .docs-unitos-row :is(button, a)")) {
+      const r = over.getBoundingClientRect();
+      if (r.height > 0) cover = Math.max(cover, r.bottom - paneTop);
+    }
+    const viewTop = container.scrollTop + cover + PANE_EDGE_GAP;
     const viewBottom = container.scrollTop + container.clientHeight - PANE_EDGE_GAP;
     if (top >= viewBottom || top + el.offsetHeight <= viewTop) return;
-    // A card with room to read under its top keeps its top: it stops at the
-    // pane's foot and scrolls inside, so the answer the reader is reading
-    // never climbs as it lands (SPEC.md §6). Only a card with less room than
-    // that is lifted.
-    const roomBelow = viewBottom - top;
-    if (top >= viewTop && roomBelow >= CAP_MIN) {
-      if (el.offsetHeight > roomBelow) {
-        setCardCaps((caps) => (caps[grown] === roomBelow ? caps : { ...caps, [grown]: roomBelow }));
-      }
-      return;
-    }
-    const want = Math.max(viewTop, Math.min(top, viewBottom - el.offsetHeight));
+    // A card that grows past the pane's foot is lifted until its foot is
+    // back inside the pane, so it takes the height its answer needs, up to
+    // the room under the pane's top (SPEC.md §6); past that its body scrolls.
+    const room = viewBottom - viewTop;
+    const height = Math.min(el.offsetHeight, Math.max(CAP_MIN, room));
+    if (height < el.offsetHeight) setCardCaps((caps) => (caps[grown] === height ? caps : { ...caps, [grown]: height }));
+    const want = Math.max(viewTop, Math.min(top, viewBottom - height));
     // A card above it in the same column stays uncovered: the lift stops
     // under that card's foot, and the card runs on below the pane instead.
     let floor = -Infinity;
@@ -4519,8 +4522,14 @@ export function ReaderInteractions({
 
   const chatMessageCount = assistantChat?.messages.length ?? 0;
   useEffect(() => {
+    // A new turn shows from its question: a long answer is read from its
+    // first line, and a short one shows whole, at the body's foot.
     const el = chatScrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const asked = [...el.querySelectorAll<HTMLElement>("[data-chat-question]")].at(-1);
+    el.scrollTop = asked
+      ? el.scrollTop + asked.getBoundingClientRect().top - el.getBoundingClientRect().top - 8
+      : el.scrollHeight;
   }, [chatMessageCount]);
   // A tool card's body scrolls to a new turn of its conversation (SPEC.md §21).
   const explainBodyRef = useRef<HTMLDivElement>(null);
@@ -8272,7 +8281,7 @@ export function ReaderInteractions({
     const pending = barRunKey(current);
     const replacing = pending ? suggestRunsRef.current.get(pending)?.ids : undefined;
     const same = (b: AssistantBar | null): b is AssistantBar => b?.key === key;
-    setBar({ ...current, busy: true, error: null, input: chip ? current.input : "" });
+    setBar({ ...current, busy: true, sent: text, error: null, input: chip ? current.input : "" });
     // The passage keeps the thin mark alone while the command runs (SPEC.md
     // §6): the selection's gray fill goes as the command is sent.
     const editor = pageEditorIn(containerRef.current);
@@ -8291,6 +8300,7 @@ export function ReaderInteractions({
         ...current,
         noteId: turn.noteId ?? noteId,
         busy: false,
+        sent: undefined,
         messages: [...messages, { role: "user", content: text }, { role: "assistant", content: turn.reply, suggestKey: turn.suggestKey }],
       };
       // Away: the suggestions are in the text with their cards, and the bar
@@ -8301,7 +8311,7 @@ export function ReaderInteractions({
       // Stopped: a typed instruction comes back to the field.
       const error = controller.signal.aborted ? null : failureLine(err, t);
       // Away: the bar shows again, with why and the instruction.
-      setBar((b) => (same(b) ? { ...b, busy: false, away: false, error, input: b.input || (chip ? "" : text) } : b));
+      setBar((b) => (same(b) ? { ...b, busy: false, sent: undefined, away: false, error, input: b.input || (chip ? "" : text) } : b));
     } finally {
       if (barAbortRef.current === controller) barAbortRef.current = null;
     }
@@ -11340,6 +11350,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         message.role === "user" ? (
           <p
             key={i}
+            data-chat-question
             className={`self-end rounded-2xl bg-clay-100 whitespace-pre-wrap text-clay-800 ${
               inView ? "ml-10 px-3.5 py-2 text-[13.5px]" : "ml-6 px-3 py-1.5 text-[12.5px]"
             }`}
@@ -11412,6 +11423,13 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   );
   const planFloats = aiPlan !== null && planFrom === "panel";
   const barKey = bar ? barRunKey(bar) : null;
+  const barAsked = bar
+    ? bar.busy
+      ? (bar.sent ?? null)
+      : barKey && !bar.error
+        ? (bar.messages.findLast((m) => m.role === "user")?.content ?? null)
+        : null
+    : null;
   // The bar on an image (SPEC.md §7).
   const barFigure = bar?.figure === true;
   // The starter the bar's empty box shows; Tab takes it. On an image it is
@@ -12682,6 +12700,13 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           data-rest-width={restWidth}
           style={{ borderColor: annotationKindColor("assistant", null) }}
         >
+          {/* The command stays in the box: the one that runs, then the one
+              whose edit is in the text (SPEC.md §29). */}
+          {barAsked && (
+            <p data-assistant-sent className="line-clamp-3 rounded-xl border-l-2 border-clay-300 bg-sand-50 px-2 py-1 text-[12px] text-sand-700">
+              {barAsked}
+            </p>
+          )}
           {bar.busy ? (
             <ThinkingIndicator
               label={t("assistant.suggestWriting")}
