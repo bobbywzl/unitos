@@ -490,7 +490,6 @@ export const en = {
   linkRemoveYes: "Remove",
   linkRecommended: "Recommended",
   linkSameDocument: "Inside this document",
-  linkPartStart: "Start",
   graphEmpty: "Add at least two documents. The graph draws the links between them.",
   graphCounts: "{docs} · {links}",
   graphDocs: "{n} documents",
@@ -501,8 +500,9 @@ export const en = {
   graphRecommendedOne: "1 recommended link",
   graphKeyLink: "Link",
   graphKeyRecommended: "Recommended link",
-  linkPart: "Part: {part}",
   graphArrange: "Arrange",
+  graphRecommendedHide: "Hide recommended links",
+  graphRecommendedShow: "Show recommended links",
 
   // Recommended links (annotations-panel.tsx)
   // Recommend links (SPEC.md §13): the scan the reader asks for, from the

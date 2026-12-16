@@ -8,7 +8,8 @@ import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
 import { AuthorChip } from "@/components/collab/person-badge";
 import { ReplyThread } from "@/components/collab/reply-thread";
-import { ArrowLeftIcon, PageIcon, UnlinkIcon } from "@/components/icons";
+import { ArrowLeftIcon, EyeIcon, EyeOffIcon, PageIcon, UnlinkIcon } from "@/components/icons";
+import { setRecommendedShown, useRecommendedShown } from "@/lib/graph/recommended-shown";
 import { useT } from "@/components/lang-provider";
 import { Presence } from "@/components/presence";
 import { clipWords } from "@/lib/markdown-preview";
@@ -87,6 +88,20 @@ export function GraphOverlay({
   }, [canEdit, notebookId, router]);
   const list = typeof side === "string" ? side : null;
   const listOpen = list === "recommended";
+  // The reader can hide the recommended links: the graph then draws the
+  // links alone. The lists keep them. Hiding removes no link.
+  const recommendedShown = useRecommendedShown();
+  const drawn = useMemo(
+    () =>
+      recommendedShown
+        ? edges
+        : edges.flatMap((e) => {
+            if (e.recommended === 0) return [e];
+            if (e.accepted === 0) return [];
+            return [{ ...e, recommended: 0, links: e.links.filter((l) => !l.recommended) }];
+          }),
+    [edges, recommendedShown],
+  );
   const stored = side !== null && typeof side !== "string" ? side : null;
   // A selection whose document left the graph closes with it.
   const selection = useMemo(() => {
@@ -212,6 +227,18 @@ export function GraphOverlay({
           {t("panes.recommendedLinks")}
           <span className={COUNT}>{recommended.length}</span>
         </button>
+        {recommended.length > 0 && (
+          <button
+            onClick={() => setRecommendedShown(!recommendedShown)}
+            data-track={recommendedShown ? "graph-recommended-hide" : "graph-recommended-show"}
+            aria-pressed={!recommendedShown}
+            aria-label={t(recommendedShown ? "panes.graphRecommendedHide" : "panes.graphRecommendedShow")}
+            data-tip={t(recommendedShown ? "panes.graphRecommendedHide" : "panes.graphRecommendedShow")}
+            className={`${PILL_OFF} !px-2.5${recommendedShown ? "" : " opacity-60"}`}
+          >
+            {recommendedShown ? <EyeIcon size={15} /> : <EyeOffIcon size={15} />}
+          </button>
+        )}
         <button
           onClick={() => setSide((v) => (v === "generated" ? null : "generated"))}
           data-track="graph-generated"
@@ -236,7 +263,7 @@ export function GraphOverlay({
               notebookId={notebookId}
               activeDocumentId={activeDocumentId}
               nodes={nodes}
-              edges={edges}
+              edges={drawn}
               selection={selection}
               onSelect={select}
               linkFromId={linkFromId}
@@ -320,6 +347,16 @@ export function RecommendedLinkList({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  // An opened link shows from its top, as in the links panel.
+  useEffect(() => {
+    if (!openId) return;
+    const row = document.querySelector<HTMLElement>(`[data-link-row="${CSS.escape(openId)}"]`);
+    const box = row?.closest<HTMLElement>("aside");
+    if (!row || !box) return;
+    // A row taller than the panel shows from its top; a shorter one moves
+    // only as far as it takes to show whole.
+    row.scrollIntoView({ block: row.offsetHeight > box.clientHeight ? "start" : "nearest", behavior: "smooth" });
+  }, [openId]);
 
   async function mutate(id: string, run: () => Promise<unknown>) {
     if (busyId) return;
@@ -353,14 +390,14 @@ export function RecommendedLinkList({
       {links.map((l) => {
         const open = openId === l.id;
         return (
-        <div key={l.id} className="rounded-[18px] bg-card p-3.5 shadow-soft">
+        <div key={l.id} data-link-row={l.id} className="scroll-mt-1 rounded-[18px] bg-card p-3.5 shadow-soft">
           <button
             onClick={() => setOpenId(open ? null : l.id)}
             data-track="graph-link-expand"
             aria-expanded={open}
             className="block w-full rounded-lg text-left hover:bg-clay-100/60"
           >
-            <p className="text-[12.5px] leading-snug font-semibold">{l.reason ?? clipWords(l.quotedText, 80)}</p>
+            <p className="text-[12.5px] leading-snug font-semibold">{l.reason ?? l.title ?? clipWords(l.quotedText, 80)}</p>
             {!open && l.reason && (
               <p className="mt-1.5 line-clamp-2 border-l-2 border-clay-300 pl-2 text-xs text-sand-600">
                 {l.quotedText}

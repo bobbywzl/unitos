@@ -36,6 +36,7 @@ function link(id: string, over: Partial<GraphEdgeLink>): GraphEdgeLink {
     fromPart: null,
     toPart: null,
     reason: null,
+    title: null,
     recommended: false,
     ...over,
   };
