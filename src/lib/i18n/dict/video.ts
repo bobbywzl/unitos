@@ -63,6 +63,7 @@ export const en = {
 
   // Composer and annotation cards
   newAnnotation: "New annotation",
+  annotationTitle: "Title (optional)",
   startTime: "Start time",
   endTime: "End time",
   to: "to",

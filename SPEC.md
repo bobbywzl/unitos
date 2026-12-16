@@ -657,6 +657,8 @@ Each rung fails with a plain reason; the ladder tries the next and reports every
 
 **Edit:** the view bar's Edit turns the lines into text boxes, one per line, a timed line's time before it; leaving a box saves its words (`PATCH /api/blocks/[blockId]`, so every anchor follows its words, §5), a save that fails keeps the words in the box, ringed in red, and Done shows the lines again. Edit changes a line's words; it adds no line and removes none.
 
+**Video annotations in the lists:** an annotation on a moment of a video or an audio (Circle & comment's comment, its Explain) carries its time range in the lists (`AnnotationItem.video`: `startTime`, `endTime`). The Annotations tab lists them first, under Video annotations, in the video's order, and the annotations full page gives them a box of their own in the Type sort, first; a resolved one lists under Resolved as before, and one in an annotation section stays in its section. Every card and tile of one shows the time range, and a press on the range on a card jumps the video to its start (the `?src=` jump the collapsed row makes). A video annotation takes a title when the reader gives one (the composer's Title field, optional): the title is the comment's first line as a level-one heading, as a note's title is, and the collapsed row's phrase (`Note.gist`).
+
 **The transcript pane is article-shaped:** lines flow into first-line-indented paragraphs, split at speech gaps (or at length once a sentence ends), each paragraph opening with a seekable time chip. A line is still the unit: click to seek, hover for Comment / Explain / Open note, follow-along highlight during playback.
 
 ### Video derivations (same pipeline, §4)

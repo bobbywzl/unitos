@@ -241,6 +241,9 @@ export type AnnotationItem = {
   // (Explain+, Simplify+, Analyze+, Visualize+), or the assistant
   // conversation's own; [] for every other annotation.
   conversation: ChatTurn[];
+  // A video annotation (SPEC.md §11): the time range of the video or the
+  // audio it is anchored to, seconds; null for every other annotation.
+  video: { startTime: number; endTime: number } | null;
 };
 
 export type LinkOut = {
