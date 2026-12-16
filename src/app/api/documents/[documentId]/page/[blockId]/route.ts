@@ -1,13 +1,16 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { documentAccess } from "@/lib/collab";
 import { db } from "@/lib/db";
-import { renderPageImage } from "@/lib/handwritten/page-images";
+import { AHEAD_PAGES, renderPageImage, renderPageImages } from "@/lib/handwritten/page-images";
 import { PAGE_RENDER_REV } from "@/lib/handwritten/page-url";
 import { serverT } from "@/lib/i18n/server";
 
-// A page without a stored render renders now; that can outlive the default timeout.
+// A page without a stored render renders now, and the pages after it render
+// after the response; that can outlive the default timeout.
 export const maxDuration = 60;
+// How long the pages after the served one may render, after the response.
+const AHEAD_BUDGET_MS = 30_000;
 
 const paramsSchema = z.object({
   documentId: z.string().min(1),
@@ -17,7 +20,8 @@ const paramsSchema = z.object({
 // A handwritten document's page: the PAGE block's stored render (PageImage,
 // SPEC.md §16). A page without one — a document from before pages were kept,
 // or a render that has not landed yet — renders from the document's stored
-// bytes now and is kept for the next request; so does a page an older
+// PDF now, read by range, and is kept for the next request; the pages after
+// it render after the response, in page order; so does a page an older
 // renderer drew (PageImage.renderRev, lib/handwritten/page-url.ts). A slides
 // document's slide (SPEC.md §27): the SLIDE block's stored picture, rendered
 // from Drive's PDF export after the add; a slide without one answers 404 —
@@ -59,21 +63,24 @@ export async function GET(
   // it is drawn again, and the stored image answers when that fails.
   const stale = block.type === "PAGE" && image !== null && (stored?.renderRev ?? 0) < PAGE_RENDER_REV;
   if (!image || stale) {
-    const document = await db.document.findUnique({
-      where: { id: documentId },
-      select: { fileData: true },
-    });
-    const rendered = document?.fileData
-      ? await renderPageImage(blockId, new Uint8Array(document.fileData), block.page)
-      : null;
+    const rendered = await renderPageImage(documentId, blockId, block.page);
     // The old image answers uncached, so the next request tries the render again.
-    if (!rendered && image) return pageResponse(image, "private, no-cache");
-    image = rendered;
-    if (!image) {
-      return document?.fileData
-        ? NextResponse.json({ error: t("api.blockNotFound") }, { status: 404 })
-        : NextResponse.json({ error: t("api.documentNotFound") }, { status: 404 });
+    if (typeof rendered !== "object" || !rendered) {
+      if (image) return pageResponse(image, "private, no-cache");
+      return NextResponse.json(
+        { error: t(rendered === "no-file" ? "api.documentNotFound" : "api.blockNotFound") },
+        { status: 404 },
+      );
     }
+    image = rendered;
+  }
+  if (block.type === "PAGE") {
+    // The pages after this one render next, in page order, so they are
+    // stored before the reader scrolls to them (SPEC.md §16).
+    const from = block.page + 1;
+    after(() =>
+      renderPageImages(documentId, { from, pages: AHEAD_PAGES, budgetMs: AHEAD_BUDGET_MS }).catch(() => {}),
+    );
   }
   // A block id's page render never changes within a renderer revision: a
   // shape switch recreates blocks under new ids, and a new renderer changes

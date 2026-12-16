@@ -382,6 +382,13 @@ export const CONVERSATION_TITLE_MODEL = CLAUDE_HAIKU_5_5;
 export const CONVERSATION_TITLE_EFFORT: KimiEffort = "low";
 export const CONVERSATION_TITLE_MAX_OUTPUT_TOKENS = 2048;
 
+// The link title (SPEC.md §13): the phrase the links panel shows for a link
+// with no description, written once from the passage at each end. A few
+// words from two short texts, so the cheapest Claude at the lowest effort.
+export const LINK_TITLE_MODEL = CLAUDE_HAIKU_5_5;
+export const LINK_TITLE_EFFORT: KimiEffort = "low";
+export const LINK_TITLE_MAX_OUTPUT_TOKENS = 2048;
+
 // Speaker voices (SPEC.md §6, Voice): who speaks in a document that is a
 // conversation, found once per document when Read aloud first reads it. The
 // cheapest Claude at the lowest effort: the reader waits for it before the
