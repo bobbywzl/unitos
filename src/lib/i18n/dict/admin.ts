@@ -29,7 +29,7 @@ export const en = {
   // Reply to feedback (SPEC.md §18): the reply reaches the account as a
   // notification. A reply's state is whether the account dismissed it.
   feedbackFrom: "from {name}",
-  feedbackPhoto: "Photo {n} on this feedback; click to open",
+  feedbackPhoto: "Photo {n}",
   reply: "Reply",
   replyPh: "Write a reply. It reaches the account as a notification. Markdown works.",
   replyNoAccount: "No account to notify.",
@@ -263,6 +263,7 @@ export const en = {
   featSuggest: "The assistant's suggestions",
   featStarter: "The assistant bar's starter",
   featConversationTitle: "Conversation title",
+  featLinkTitle: "Link title",
   featFind: "Find in a video",
   featAsk: "Ask about a time range",
   featFormalize: "Formalize a transcript",

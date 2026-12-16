@@ -11,6 +11,10 @@ export const STITCH_TURN_MAX = 20_000;
 export const STITCH_LINKS_MAX = 12;
 /** The links of one command that may end in the same block. */
 export const STITCH_LINKS_PER_PASSAGE = 2;
+/** The links of one command, between one pair of documents, that may end
+    in the same part of a document. One, so a pair's links spread over the
+    parts of each document. */
+export const STITCH_LINKS_PER_PART = 1;
 /** The sources one text part of a generated document keeps. Each is a
     Stitch link (lib/links/stitch-link.ts). */
 export const STITCH_SOURCES_PER_PART = 3;

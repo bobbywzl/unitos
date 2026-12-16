@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTimeRange } from "@/lib/video/types";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -21,7 +22,7 @@ import type { TKey } from "@/lib/i18n/dictionaries";
 import { stripSimplifyMarkers } from "@/lib/sentences";
 import { CollabProvider, type CollabState } from "@/components/collab/collab-context";
 import { SyncRefresh } from "@/components/collab/sync-refresh";
-import { PlusIcon, SparkleIcon, TrashIcon } from "@/components/icons";
+import { FilmIcon, PlusIcon, SparkleIcon, TrashIcon } from "@/components/icons";
 import { PinButton } from "@/components/pin-button";
 import { setAnnotationPinned, useAnnotationPins, withPins } from "@/lib/annotations/pins";
 import { pinnedFirst } from "@/lib/notes/pinned";
@@ -199,7 +200,20 @@ export function AnnotationsFullPage({
       },
     ].filter((b) => b.key !== "none" || b.tiles.length > 0 || sectionState.sections.length === 0);
   } else if (sortBy === "type") {
-    boxes = KIND_ORDER.map(({ kind, labelKey }) => ({
+    // Video annotations (SPEC.md §11) have a box of their own, first.
+    const onVideo = tiles.filter((x) => x.item.video !== null && !x.item.resolved);
+    const rest = tiles.filter((x) => x.item.video === null || x.item.resolved);
+    const videoBox: Box = {
+      key: "video",
+      title: (
+        <span className="flex items-center gap-2">
+          <FilmIcon size={15} />
+          {t("panels.videoAnnotations")}
+        </span>
+      ),
+      tiles: onVideo,
+    };
+    boxes = [videoBox, ...KIND_ORDER.map(({ kind, labelKey }) => ({
       key: kind,
       title: (
         <span className="flex items-center gap-2">
@@ -209,8 +223,8 @@ export function AnnotationsFullPage({
           {t(labelKey)}
         </span>
       ),
-      tiles: tiles.filter((x) => x.item.kind === kind),
-    })).filter((b) => b.tiles.length > 0);
+      tiles: rest.filter((x) => x.item.kind === kind),
+    }))].filter((b) => b.tiles.length > 0);
   } else {
     boxes = projects.flatMap((project) =>
       project.groups.map((g) => ({
@@ -643,6 +657,11 @@ function AnnotationTile({
         {item.gist || annotationSummary(item)}
       </span>
       <span className="mt-auto flex items-center gap-1.5 pt-1">
+        {item.video && (
+          <span className="shrink-0 rounded-full bg-sand-200 px-2 text-[10.5px] leading-[18px] font-semibold tabular-nums text-sand-700">
+            {formatTimeRange(item.video.startTime, item.video.endTime)}
+          </span>
+        )}
         {from && <span className="min-w-0 flex-1 truncate text-[10.5px] text-sand-500">{from}</span>}
         {/* While a link is pending, the annotation can be its other end (SPEC.md §13). */}
         {!item.resolved && !lifted && tile.project.collab.canEdit && (

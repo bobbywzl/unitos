@@ -525,7 +525,7 @@ export function AddDocumentDialog({
                 ref={urlRef}
                 value={url}
                 onChange={(e) => typeUrl(e.target.value)}
-                placeholder="https://…"
+                placeholder={t("panes.pasteLink")}
                 data-autofocus={caret && !projectTitle ? "" : undefined}
                 aria-label={t("panes.documentUrl")}
                 data-track="add-url"
@@ -554,7 +554,6 @@ export function AddDocumentDialog({
                     onClick={(e) => e.preventDefault()}
                     draggable
                     data-track="add-send-page-bookmarklet"
-                    data-tip={t("panes.waysInSend")}
                     className={secondaryButton}
                   >
                     {t("panes.waysInSendButton")}
@@ -717,7 +716,6 @@ export function AddDocumentDialog({
                 type="button"
                 onClick={openPaste}
                 data-track="add-paste"
-                data-tip={t("panes.waysInPaste")}
                 disabled={busy}
                 className={secondaryButton}
               >

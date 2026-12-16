@@ -521,6 +521,16 @@ function buildResponse(all) {
       ],
     });
   }
+  // The link title (lib/prompts/link-title.ts): a title per listed link,
+  // the first five words of its first passage.
+  if (all.includes('{"titles"') && all.includes("[link ")) {
+    const titles = [...all.matchAll(/\[link ([^\]]+)\]\nThe passage in "[^\n]*":\n([^\n]*)/g)].map((m) => ({
+      id: m[1],
+      title: `Titled: ${m[2].split(/\s+/).slice(0, 5).join(" ")}`,
+    }));
+    console.log("[mock link titles]", titles.length);
+    return JSON.stringify({ titles });
+  }
   // The conversation title (lib/prompts/conversation-title.ts): a title per
   // listed conversation, by a key term of its first message, else the
   // message's first four words.

@@ -195,7 +195,7 @@ export const en = {
   feedbackSend: "Send",
   // Photos and links on feedback (SPEC.md §18)
   feedbackAddPhoto: "Add photo",
-  feedbackAddPhotoTitle: "Attach a photo: a screenshot of what happened",
+  feedbackAddPhotoTitle: "Add photo",
   feedbackAddLink: "Add link",
   feedbackLinkPlaceholder: "Paste a link, then press Enter",
   feedbackLinkInvalid: "That is not a link. It must start with http:// or https://.",

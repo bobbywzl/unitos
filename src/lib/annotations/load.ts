@@ -164,6 +164,7 @@ export async function loadProjectAnnotations(notebookId: string, user: User): Pr
             pinned: n.pinned,
             replies: toReplyViews(n.replies),
             conversation: conversationTurns(n),
+            video: null,
           },
         });
         continue;
@@ -198,6 +199,7 @@ export async function loadProjectAnnotations(notebookId: string, user: User): Pr
           pinned: n.pinned,
           replies: toReplyViews(n.replies),
           conversation: conversationTurns(n),
+          video: source.startTime !== null ? { startTime: source.startTime, endTime: source.endTime ?? source.startTime + 4 } : null,
         },
       });
       placed.set(source.documentId, list);

@@ -3,7 +3,7 @@ import type { en } from "@/lib/i18n/dict/docsLayer";
 export const zh: Record<keyof typeof en, string> = {
   leftOut: "选中内容中的图片、插图和公式不计入",
   selectWordsFirst: "先选中文字",
-  resolveTitle: "关闭此评论；它会移到“已解决”下",
+  resolveTitle: "解决",
   commentResolved: "评论已解决",
   moreOptions: "更多选项",
   getLink: "获取此评论的链接",
