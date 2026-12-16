@@ -480,10 +480,10 @@ export const en = {
   // Graph (graph-overlay.tsx, graph-view.tsx)
   graph: "Graph",
   graphTitle: "The project as a graph: documents and the links between them",
-  linkOpenDocument: "Open",
   linkAdd: "Link",
   linkAddTo: "Link to",
   linkAddWhy: "Why (optional)",
+  linkOpenDocument: "Open",
   linkNone: "No links.",
   linkRemove: "Remove link",
   linkRemoveAsk: "Remove this link?",
@@ -497,6 +497,12 @@ export const en = {
   graphDocsOne: "1 document",
   graphLinks: "{n} links",
   graphLinksOne: "1 link",
+  graphRecommended: "{n} recommended links",
+  graphRecommendedOne: "1 recommended link",
+  graphKeyLink: "Link",
+  graphKeyRecommended: "Recommended link",
+  linkPart: "Part: {part}",
+  graphArrange: "Arrange",
 
   // Recommended links (annotations-panel.tsx)
   // Recommend links (SPEC.md §13): the scan the reader asks for, from the
@@ -522,7 +528,6 @@ export const en = {
   dismissLinkTitle: "Drop this recommended link; nothing is recorded",
   acceptLink: "Accept",
   dismissLink: "Dismiss",
-  linkNoReason: "No reason written",
   linkOpenEnd: "Open in reader",
   linkEndWholeDocument: "Whole document",
   linkPickQuote: "Specific quote",

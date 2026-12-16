@@ -740,6 +740,11 @@ model DocLink {
   // so the link paints there. False on rows made before the field; the
   // graph reads those by their anchor (lib/graph/view.ts).
   fromWhole      Boolean  @default(false)
+  // When a reader accepted the link (SPEC.md §13). Null on a link nobody
+  // accepted and on rows made before the field: a link from a part of a
+  // generated document to its passage stays a recommended link until then
+  // (lib/links/stitch-link.ts).
+  acceptedAt     DateTime?
   createdAt      DateTime @default(now())
 
   @@index([fromDocumentId])

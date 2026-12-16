@@ -1496,7 +1496,6 @@ export function Workspace({
           edges={graph.edges}
           recommended={graph.recommended}
           generated={graph.generated}
-          linkScansLeft={graph.linkScansLeft}
           initial={graphInitial}
           onClose={() => {
             setGraphOpen(false);

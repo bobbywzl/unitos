@@ -390,6 +390,8 @@ export type GraphNode = {
   id: string; // document id
   title: string;
   hasVideo: boolean;
+  /** A generated document (SPEC.md §22): its node draws as a cloud. */
+  generated: boolean;
 };
 
 /** One link of a pair, listed when the pair's curve is hovered or pinned
@@ -431,23 +433,20 @@ export type GraphEdgeLink = {
   fromPart: { title: string; order: number } | null;
   toPart: { title: string; order: number } | null;
   reason: string | null;
+  /** A recommended link: awaiting Accept. A Stitch link is one
+      (lib/links/stitch-link.ts). */
   recommended: boolean;
-  /** A Stitch link (lib/links/stitch-link.ts). */
-  stitch: boolean;
 };
 
-/** One undirected pair of documents. Edge width and clay depth scale with
-    the total; a pair connected only by recommended links draws dashed.
-    a === b: the links inside one document, drawn as a loop on its node. */
+/** One undirected pair of documents. Its links draw a solid curve, thicker
+    with more links; its recommended links draw a dotted curve with their
+    count on it. a === b: the links inside one document, a loop on its node. */
 export type GraphEdge = {
   a: string; // document id
   b: string; // document id; equal to a for a loop
   accepted: number;
   recommended: number;
-  /** How many of the accepted links are Stitch links. A pair they alone
-      connect draws a thin dotted curve. */
-  stitch: number;
-  links: GraphEdgeLink[]; // accepted first, oldest first
+  links: GraphEdgeLink[]; // oldest first
 };
 
 /** One recommended link of the project, listed in the graph (SPEC.md §13):

@@ -19,13 +19,18 @@ import type { GraphEdge, GraphNode } from "@/lib/types";
 import { FilmIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import type { LinkSelection } from "@/components/graph/link-panel";
+import { freePlace, gridLayout, gridShape, TILE_HEIGHT, TILE_WIDTH, type Point } from "@/lib/graph/layout";
+import { clearPlaces, readPlaces, writePlaces } from "@/lib/graph/places";
 
 // The graph (SPEC.md §13): every document of the project as a node on a
 // pan/zoom canvas, the links between two documents as one curve. The nodes
-// fill the screen in rows, linked documents side by side, and each drags by
-// any point of it. The more links between two documents, the thicker and
-// deeper the curve; a pair held together only by recommended links draws in
-// sand. A click on a node or on a curve opens its links in the links panel
+// stand on an even grid (lib/graph/layout.ts), arranged again whenever the
+// links change, until the reader drags one: from then on every node keeps
+// its place (lib/graph/places.ts) and Arrange puts the grid back. A
+// generated document draws as a cloud. Each node drags by any point of it. A pair's links are one solid curve: the more links, the
+// thicker and deeper. A pair's recommended links are one dotted curve beside
+// it, with their count on it. The key at the foot says so. A click on a node
+// or on a curve opens its links in the links panel
 // (link-panel.tsx), never the document. ⇧-click, or a click while the Stitch
 // box is picking, picks the document for Stitch instead (SPEC.md §22): a
 // picked node draws a clay ring. While the panel asks which document to link
@@ -39,11 +44,10 @@ function seeded(id: string, salt: number): number {
   return ((h % 1000) / 999) * 2 - 1;
 }
 
-const TILE_WIDTH = 220;
-const TILE_HEIGHT = 104;
-// One node's room in the layout: the node, and the space the curves need.
-const CELL_WIDTH = 340;
-const CELL_HEIGHT = 230;
+// A generated document's node: a cloud.
+const CLOUD_WIDTH = 264;
+const CLOUD_HEIGHT = 145;
+const CLOUD_PATH = "M 60 122 a 36 36 0 0 1 -10 -70 a 46 46 0 0 1 84 -22 a 38 38 0 0 1 64 24 a 34 34 0 0 1 -12 68 Z";
 const FIT = { padding: 0.08, maxZoom: 1.25, minZoom: 0.2 };
 
 // What the nodes and curves read: the hovered neighborhood and the panel's
@@ -55,173 +59,340 @@ const CanvasContext = createContext<{
   litIds: Set<string> | null;
   selection: LinkSelection | null;
   linkFromId: string | null;
-}>({ hoverId: null, litIds: null, selection: null, linkFromId: null });
+  /** A count pill stands in the label layer, outside its curve: it reports
+      its own hover and click. */
+  onHover: (edgeId: string | null) => void;
+  onPair: (a: string, b: string) => void;
+  /** Where each dotted curve's count pill stands, by the curve's id. */
+  pills: Map<string, Point>;
+}>({
+  hoverId: null,
+  litIds: null,
+  selection: null,
+  linkFromId: null,
+  onHover: () => {},
+  onPair: () => {},
+  pills: new Map(),
+});
+
+type Box = { x: number; y: number; width: number; height: number };
+
+// A pair draws up to two curves: `a|b` for its links, `a|b|r` for its
+// recommended links. Both light together.
+const RECOMMENDED_SUFFIX = "|r";
+const pairOf = (edgeId: string) =>
+  edgeId.endsWith(RECOMMENDED_SUFFIX) ? edgeId.slice(0, -RECOMMENDED_SUFFIX.length) : edgeId;
 
 type DocumentNodeData = {
   title: string;
   hasVideo: boolean;
+  generated: boolean;
   linkCount: number;
   active: boolean;
   picked: boolean; // picked for Stitch (SPEC.md §22)
 };
 
-type LinkEdgeData = { count: number; recommendedOnly: boolean; stitchOnly: boolean };
+/** One curve: the pair's links, or its recommended links. `both`: the pair
+    draws the two curves, so each bows to its own side. */
+type LinkEdgeData = { count: number; recommended: boolean; both: boolean };
 
 function DocumentNode({ id, data }: NodeProps<DocumentNodeData>) {
   const t = useT();
   const { litIds, selection, linkFromId } = useContext(CanvasContext);
   const dim = litIds !== null && !litIds.has(id) && !data.picked;
-  const selected = selection !== null && ("nodeId" in selection ? selection.nodeId === id : selection.a === id || selection.b === id);
+  const selected =
+    selection !== null && ("nodeId" in selection ? selection.nodeId === id : selection.a === id || selection.b === id);
   const handle = "!pointer-events-none !top-1/2 !h-1 !w-1 !border-0 !opacity-0";
+  const lit = selected || linkFromId === id;
+  const count =
+    data.linkCount === 0
+      ? null
+      : data.linkCount === 1
+        ? t("panes.graphLinksOne")
+        : t("panes.graphLinks", { n: data.linkCount });
+  if (data.generated) {
+    // A generated document (SPEC.md §22): a cloud, so it reads apart from
+    // the documents the reader added.
+    return (
+      <div
+        data-graph-node={id}
+        data-graph-generated
+        className="relative flex cursor-grab items-center justify-center transition-[opacity,transform] duration-200 select-none hover:-translate-y-0.5 active:cursor-grabbing"
+        style={{ width: CLOUD_WIDTH, height: CLOUD_HEIGHT, opacity: dim ? 0.3 : 1 }}
+      >
+        <svg
+          width={CLOUD_WIDTH}
+          height={CLOUD_HEIGHT}
+          viewBox="0 0 240 132"
+          aria-hidden
+          className="absolute inset-0 overflow-visible drop-shadow-[0_3px_10px_rgba(60,40,20,0.14)]"
+        >
+          <path
+            d={CLOUD_PATH}
+            fill="var(--card)"
+            stroke={lit || data.picked ? "var(--clay)" : data.active ? "var(--clay-300)" : "var(--sand-300)"}
+            strokeWidth={data.picked ? 4 : lit || data.active ? 2.5 : 1.5}
+            strokeLinejoin="round"
+          />
+        </svg>
+        <Handle type="source" position={Position.Top} className={handle} />
+        <Handle type="target" position={Position.Top} className={handle} />
+        <span className="relative mt-9 flex w-[168px] flex-col items-center gap-0.5 text-center">
+          <span className="line-clamp-3 text-[12.5px] leading-snug font-semibold break-words text-ink">{data.title}</span>
+          {count && <span className="text-[11px] text-sand-500">{count}</span>}
+        </span>
+      </div>
+    );
+  }
   return (
     <div
       data-graph-node={id}
       className={`flex cursor-grab flex-col gap-1.5 rounded-[18px] border-2 bg-card p-3.5 shadow-soft transition-[opacity,box-shadow,border-color,transform] duration-200 select-none hover:-translate-y-0.5 hover:shadow-float active:cursor-grabbing ${
-        selected || linkFromId === id ? "border-clay" : data.active ? "border-clay-300" : "border-transparent"
+        lit ? "border-clay" : data.active ? "border-clay-300" : "border-transparent"
       } ${data.picked ? "ring-[3px] ring-clay ring-offset-2 ring-offset-paper" : ""}`}
-      style={{ width: TILE_WIDTH, minHeight: TILE_HEIGHT, opacity: dim ? 0.3 : 1 }}
+      style={{
+        width: TILE_WIDTH,
+        minHeight: TILE_HEIGHT,
+        opacity: dim ? 0.3 : 1,
+      }}
     >
       <Handle type="source" position={Position.Top} className={handle} />
       <Handle type="target" position={Position.Top} className={handle} />
       <span className="line-clamp-3 text-[14.5px] leading-snug font-semibold break-words text-ink">{data.title}</span>
       <span className="mt-auto flex items-center gap-1.5 pt-1 text-[11.5px] text-sand-500">
         {data.hasVideo && <FilmIcon size={12} />}
-        {data.linkCount === 0
-          ? null
-          : data.linkCount === 1
-            ? t("panes.graphLinksOne")
-            : t("panes.graphLinks", { n: data.linkCount })}
+        {count}
       </span>
     </div>
   );
 }
 
-// The clay of a curve from the pair's link count, depth 0..1: one link a
-// light line, eight or more the deepest.
+// The clay of a solid curve from the pair's link count, depth 0..1: one link
+// a light line, eight or more the deepest.
 function edgeTone(depth: number): string {
   return `color-mix(in srgb, var(--clay-400) ${Math.round((1 - depth) * 100)}%, var(--clay-900))`;
 }
 
+// A dotted curve: round dots, the same at any count. The count is the pill.
+const DOTS = "0.01 7";
+
 // One curve between two documents, from node center to node center (the
-// nodes cover its ends). Its count stands on a pill at its middle. A loop
-// (source === target, SPEC.md §13) is the links inside one document: the
-// curve rises over the node's top and returns.
+// nodes cover its ends), bowed to one side of the straight line. A solid
+// curve is the pair's links and says how many by its width. A dotted curve
+// is the pair's recommended links and carries their count on a pill at its
+// middle. A loop (source === target, SPEC.md §13) is the links inside one
+// document: the curve rises over the node's top and returns.
 const LOOP_HEIGHT = 150;
 const LOOP_HALF_WIDTH = 70;
+/** How far up a loop its top stands. */
+const LOOP_TOP = 0.75;
+
+/** The shape of one curve between two node centers: the control point of
+    its bow, across the line between the two nodes, and a loop's size. The
+    two curves of one pair bow to opposite sides, so neither covers the
+    other, and a dotted loop stands outside a solid one. */
+function curveOf(
+  pair: string,
+  recommended: boolean,
+  both: boolean,
+  sourceX: number,
+  sourceY: number,
+  targetX: number,
+  targetY: number,
+): { controlX: number; controlY: number; loopHeight: number; loopHalf: number } {
+  const side = seeded(pair, 3) < 0 ? -1 : 1;
+  const bow = both ? (recommended ? -side * 46 : side * 16) : seeded(pair, 3) * 34;
+  const dx = targetX - sourceX;
+  const dy = targetY - sourceY;
+  const length = Math.hypot(dx, dy) || 1;
+  const loopScale = recommended && both ? 1.4 : 1;
+  return {
+    controlX: (sourceX + targetX) / 2 + (-dy / length) * bow,
+    controlY: (sourceY + targetY) / 2 + (dx / length) * bow,
+    loopHeight: LOOP_HEIGHT * loopScale,
+    loopHalf: LOOP_HALF_WIDTH * loopScale,
+  };
+}
+
+/** The point of a curve at `u`, 0 at its source and 1 at its target. */
+function pointAt(u: number, sx: number, sy: number, cx: number, cy: number, tx: number, ty: number): Point {
+  return {
+    x: (1 - u) * (1 - u) * sx + 2 * u * (1 - u) * cx + u * u * tx,
+    y: (1 - u) * (1 - u) * sy + 2 * u * (1 - u) * cy + u * u * ty,
+  };
+}
+
+// The room a count pill keeps from a node and from another pill, and the
+// points of the curve it tries: the middle first, then further out to each
+// side.
+const PILL_ROOM = 14;
+const PILL_APART = 26;
+const PILL_STEPS = [0.5, 0.44, 0.56, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74, 0.2, 0.8, 0.14, 0.86];
+
+/** Where each dotted curve's count pill stands: the point of the curve
+    nearest its middle that no node covers and no other pill stands on, so
+    the number is always on a part of the curve the reader sees. */
+function placePills(curves: FlowEdge<LinkEdgeData>[], boxes: Map<string, Box>): Map<string, Point> {
+  const pills = new Map<string, Point>();
+  const every = [...boxes.values()];
+  const clear = (p: Point) =>
+    !every.some(
+      (b) =>
+        p.x > b.x - PILL_ROOM &&
+        p.x < b.x + b.width + PILL_ROOM &&
+        p.y > b.y - PILL_ROOM &&
+        p.y < b.y + b.height + PILL_ROOM,
+    );
+  const apart = (p: Point) => ![...pills.values()].some((q) => Math.hypot(p.x - q.x, p.y - q.y) < PILL_APART);
+  for (const curve of curves) {
+    if (!curve.data?.recommended) continue;
+    const from = boxes.get(curve.source);
+    const to = boxes.get(curve.target);
+    if (!from || !to) continue;
+    const sx = from.x + from.width / 2;
+    const sy = from.y + from.height / 2;
+    const tx = to.x + to.width / 2;
+    const ty = to.y + to.height / 2;
+    const shape = curveOf(pairOf(curve.id), true, curve.data.both, sx, sy, tx, ty);
+    if (curve.source === curve.target) {
+      pills.set(curve.id, { x: sx, y: sy - shape.loopHeight * LOOP_TOP });
+      continue;
+    }
+    const points = PILL_STEPS.map((u) => pointAt(u, sx, sy, shape.controlX, shape.controlY, tx, ty));
+    pills.set(curve.id, points.find((p) => clear(p) && apart(p)) ?? points.find(clear) ?? points[0]);
+  }
+  return pills;
+}
 function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data }: EdgeProps<LinkEdgeData>) {
-  const { hoverId, litIds, selection } = useContext(CanvasContext);
+  const t = useT();
+  const { hoverId, litIds, selection, onHover, onPair, pills } = useContext(CanvasContext);
   const count = data?.count ?? 1;
-  const recommendedOnly = data?.recommendedOnly ?? false;
-  // A pair that only Stitch links connect (lib/links/stitch-link.ts): a thin
-  // dotted curve in the link's slate, the same at any count, so a generated
-  // document's many links never outweigh the reader's own.
-  const stitchOnly = data?.stitchOnly ?? false;
+  const recommended = data?.recommended ?? false;
+  const both = data?.both ?? false;
+  const pair = pairOf(id);
   const selected =
     selection !== null &&
     ("nodeId" in selection
       ? source === selection.nodeId || target === selection.nodeId
       : source === selection.a && target === selection.b);
-  const lit = selected || hoverId === id || (hoverId !== null && (source === hoverId || target === hoverId));
+  const lit = selected || (hoverId !== null && (pairOf(hoverId) === pair || source === hoverId || target === hoverId));
   const dim = !lit && (litIds !== null || hoverId !== null);
   const loop = source === target;
-  const bow = loop ? 0 : seeded(id, 3) * 40;
-  const midX = loop ? sourceX : (sourceX + targetX) / 2 + bow / 2;
-  const midY = loop ? sourceY - LOOP_HEIGHT * 0.75 : (sourceY + targetY) / 2;
+  const { controlX, controlY, loopHeight, loopHalf } = curveOf(pair, recommended, both, sourceX, sourceY, targetX, targetY);
+  const mid =
+    pills.get(id) ??
+    (loop
+      ? { x: sourceX, y: sourceY - loopHeight * LOOP_TOP }
+      : pointAt(0.5, sourceX, sourceY, controlX, controlY, targetX, targetY));
+  const midX = mid.x;
+  const midY = mid.y;
   const path = loop
-    ? `M ${sourceX} ${sourceY} C ${sourceX - LOOP_HALF_WIDTH} ${sourceY - LOOP_HEIGHT}, ${sourceX + LOOP_HALF_WIDTH} ${sourceY - LOOP_HEIGHT}, ${sourceX} ${sourceY}`
-    : `M ${sourceX} ${sourceY} Q ${(sourceX + targetX) / 2 + bow} ${midY} ${targetX} ${targetY}`;
+    ? `M ${sourceX} ${sourceY} C ${sourceX - loopHalf} ${sourceY - loopHeight}, ${sourceX + loopHalf} ${sourceY - loopHeight}, ${sourceX} ${sourceY}`
+    : `M ${sourceX} ${sourceY} Q ${controlX} ${controlY} ${targetX} ${targetY}`;
   const depth = Math.min(1, Math.max(0, count - 1) / 7);
-  const width = stitchOnly ? 1.5 + (lit ? 1 : 0) : 2.5 + depth * 6 + (lit ? 1.2 : 0);
+  const width = recommended ? 2.4 + (lit ? 0.6 : 0) : 2.2 + depth * 5 + (lit ? 0.8 : 0);
+  const tip = recommended
+    ? count === 1
+      ? t("panes.graphRecommendedOne")
+      : t("panes.graphRecommended", { n: count })
+    : "";
   return (
-    <g data-graph-edge={id} style={{ opacity: dim ? 0.12 : 1, transition: "opacity 0.2s ease", cursor: "pointer" }}>
+    <g
+      data-graph-edge={id}
+      data-graph-edge-kind={recommended ? "recommended" : "link"}
+      style={{
+        opacity: dim ? 0.12 : 1,
+        transition: "opacity 0.2s ease",
+        cursor: "pointer",
+      }}
+    >
       <path
         d={path}
         fill="none"
-        stroke={
-          stitchOnly
-            ? "var(--kind-link)"
-            : recommendedOnly
-              ? "var(--sand-400)"
-              : edgeTone(lit ? Math.max(depth, 0.5) : depth)
-        }
+        stroke={recommended ? (lit ? "var(--clay)" : "var(--sand-500)") : edgeTone(lit ? Math.max(depth, 0.5) : depth)}
         strokeLinecap="round"
-        strokeDasharray={stitchOnly ? "1 6" : undefined}
-        opacity={stitchOnly && !lit ? 0.7 : undefined}
-        style={{ strokeWidth: width, transition: "stroke-width 0.2s ease" }}
+        strokeDasharray={recommended ? DOTS : undefined}
+        style={{
+          strokeWidth: width,
+          transition: "stroke-width 0.2s ease, stroke 0.2s ease",
+        }}
       />
       {/* A wide invisible twin, so the curve is easy to press. */}
-      <path d={path} fill="none" stroke="transparent" strokeWidth={28} className="react-flow__edge-interaction" />
-      {count > 1 && (
-        // The pair's link count on a pill at the curve's middle, in the
-        // label layer: over every curve.
+      <path d={path} fill="none" stroke="transparent" strokeWidth={24} className="react-flow__edge-interaction" />
+      {recommended && (
+        // How many recommended links the pair holds, on a pill at the dotted
+        // curve's middle, in the label layer: over every curve. Its tooltip
+        // says what the number counts.
         <EdgeLabelRenderer>
-          <span
-            className={`pointer-events-none absolute flex h-6 min-w-7 items-center justify-center rounded-full px-2 text-[12px] font-bold shadow-soft transition-opacity duration-200 ${
-              lit ? "bg-clay text-clay-fg" : stitchOnly ? "bg-card text-sand-500" : "bg-card text-sand-700"
-            }${stitchOnly && !lit ? " !h-5 !min-w-6 !px-1.5 !text-[11px] !font-semibold !shadow-none" : ""}`}
-            style={{ transform: `translate(-50%, -50%) translate(${midX}px, ${midY}px)`, opacity: dim ? 0.12 : 1 }}
+          <button
+            type="button"
+            data-graph-count={id}
+            data-tip={tip}
+            aria-label={tip}
+            onClick={() => onPair(source, target)}
+            onMouseEnter={() => onHover(id)}
+            onMouseLeave={() => onHover(null)}
+            className={`nodrag nopan absolute flex h-[19px] min-w-[19px] items-center justify-center rounded-full border border-dotted px-1 text-[10.5px] leading-none font-semibold tabular-nums transition-[opacity,background-color,color] duration-200 ${
+              lit ? "border-clay bg-clay text-clay-fg" : "border-sand-500 bg-paper text-sand-700"
+            }`}
+            style={{
+              transform: `translate(-50%, -50%) translate(${midX}px, ${midY}px)`,
+              opacity: dim ? 0.12 : 1,
+              pointerEvents: "all",
+            }}
           >
             {count}
-          </span>
+          </button>
         </EdgeLabelRenderer>
       )}
     </g>
   );
 }
 
+// The key at the foot of the canvas: what a solid curve, a dotted curve, and
+// the number on a dotted curve mean.
+function GraphKey() {
+  const t = useT();
+  return (
+    <div
+      data-graph-key
+      className="pointer-events-none absolute right-16 bottom-4 z-10 flex items-center gap-4 rounded-full bg-sand-100/90 px-3.5 py-1.5 text-[11.5px] text-sand-700 shadow-soft max-md:hidden"
+    >
+      <span className="flex items-center gap-1.5">
+        <svg width="30" height="8" aria-hidden>
+          <path d="M 2 4 H 28" stroke="var(--clay-600)" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+        {t("panes.graphKeyLink")}
+      </span>
+      <span className="flex items-center gap-1.5">
+        <svg width="30" height="8" aria-hidden>
+          <path
+            d="M 2 4 H 28"
+            stroke="var(--sand-500)"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeDasharray={DOTS}
+          />
+        </svg>
+        <span className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full border border-dotted border-sand-500 bg-paper px-1 text-[10px] font-semibold text-sand-700">
+          2
+        </span>
+        {t("panes.graphKeyRecommended")}
+      </span>
+    </div>
+  );
+}
+
 const nodeTypes = { document: DocumentNode };
 const edgeTypes = { link: LinkEdge };
 
-// The nodes in rows that fill the canvas: as many columns as its shape
-// takes, the documents in the order of a walk over the links (the most
-// linked first), so linked documents stand side by side. Every second row
-// is set half a node to the side and every node a little off its place, so
-// curves do not run through a row of nodes in one line.
-function fillLayout(
-  nodes: GraphNode[],
-  adjacency: Map<string, Set<string>>,
-  degree: Map<string, number>,
-  aspect: number,
-): Map<string, { x: number; y: number }> {
-  const deg = (id: string) => degree.get(id) ?? 0;
-  const order: string[] = [];
-  const seen = new Set<string>();
-  const starts = [...nodes].sort((a, b) => deg(b.id) - deg(a.id) || a.id.localeCompare(b.id));
-  for (const start of starts) {
-    if (seen.has(start.id)) continue;
-    seen.add(start.id);
-    const queue = [start.id];
-    while (queue.length) {
-      const cur = queue.shift()!;
-      order.push(cur);
-      const next = [...(adjacency.get(cur) ?? [])]
-        .filter((n) => !seen.has(n))
-        .sort((a, b) => deg(b) - deg(a) || a.localeCompare(b));
-      for (const n of next) {
-        seen.add(n);
-        queue.push(n);
-      }
-    }
-  }
-  const columns = Math.max(1, Math.min(order.length, Math.round(Math.sqrt((order.length * aspect * CELL_HEIGHT) / CELL_WIDTH))));
-  const pos = new Map<string, { x: number; y: number }>();
-  order.forEach((id, i) => {
-    const row = Math.floor(i / columns);
-    // Rows run left to right, then right to left: the walk's next document
-    // stays beside the last one at a row's end.
-    const column = row % 2 === 0 ? i % columns : columns - 1 - (i % columns);
-    pos.set(id, {
-      x: column * CELL_WIDTH + (row % 2 === 1 ? CELL_WIDTH * 0.3 : 0) + seeded(id, 11) * 22,
-      y: row * CELL_HEIGHT + seeded(id, 17) * 26,
-    });
-  });
-  return pos;
+// The places the reader gave the nodes, per project: null while the reader
+// has moved no node of that project, so the grid arranges itself.
+const placed = new Map<string, Map<string, Point> | null>();
+function placesOf(notebookId: string): Map<string, Point> | null {
+  if (!placed.has(notebookId)) placed.set(notebookId, readPlaces(notebookId));
+  return placed.get(notebookId) ?? null;
 }
-
-// Where each node stands, per project, while the page is open: the layout's
-// place when the node first showed, then where the reader dragged it. A new
-// link or a closed graph never moves a node.
-const placed = new Map<string, Map<string, { x: number; y: number }>>();
 
 function GraphCanvas({
   notebookId,
@@ -254,6 +425,7 @@ function GraphCanvas({
   picking?: boolean;
   onToggleSelect?: (documentId: string) => void;
 }) {
+  const t = useT();
   const flow = useReactFlow();
   const [flowNodes, setFlowNodes, onNodesChange] = useNodesState<DocumentNodeData>([]);
   const [hoverId, setHoverId] = useState<string | null>(null);
@@ -266,26 +438,27 @@ function GraphCanvas({
     else setAspect(1.6);
   }, []);
 
-  const { adjacency, degree } = useMemo(() => {
+  const { adjacency, made } = useMemo(() => {
     const adjacency = new Map<string, Set<string>>();
-    const degree = new Map<string, number>();
+    // The links alone: the count a node shows.
+    const made = new Map<string, number>();
     for (const e of edges) {
+      made.set(e.a, (made.get(e.a) ?? 0) + e.accepted);
       if (!adjacency.has(e.a)) adjacency.set(e.a, new Set());
       if (!adjacency.has(e.b)) adjacency.set(e.b, new Set());
-      degree.set(e.a, (degree.get(e.a) ?? 0) + e.links.length);
       // A loop (a === b) is no neighbor of its own node and counts once.
       if (e.a === e.b) continue;
+      made.set(e.b, (made.get(e.b) ?? 0) + e.accepted);
       adjacency.get(e.a)!.add(e.b);
       adjacency.get(e.b)!.add(e.a);
-      degree.set(e.b, (degree.get(e.b) ?? 0) + e.links.length);
     }
-    return { adjacency, degree };
+    return { adjacency, made };
   }, [edges]);
 
-  const layout = useMemo(
-    () => (aspect === null ? null : fillLayout(nodes, adjacency, degree, aspect)),
-    [nodes, adjacency, degree, aspect],
-  );
+  const layout = useMemo(() => (aspect === null ? null : gridLayout(nodes, edges, aspect)), [nodes, edges, aspect]);
+  // The reader moved a node of this project: the nodes hold still, and
+  // Arrange shows.
+  const [moved, setMoved] = useState(() => placesOf(notebookId) !== null);
 
   // The lit neighborhood: the hovered node and its linked documents, or a
   // hovered curve's two ends; with nothing hovered, the panel's selection.
@@ -295,7 +468,7 @@ function GraphCanvas({
       lit.add(id);
       for (const n of adjacency.get(id) ?? []) lit.add(n);
     };
-    if (hoverId?.includes("|")) for (const id of hoverId.split("|")) lit.add(id);
+    if (hoverId?.includes("|")) for (const id of pairOf(hoverId).split("|")) lit.add(id);
     else if (hoverId) addNode(hoverId);
     else if (selection && "nodeId" in selection) addNode(selection.nodeId);
     else if (selection) {
@@ -308,22 +481,36 @@ function GraphCanvas({
   const fitted = useRef(false);
   useEffect(() => {
     if (!layout) return;
-    if (!placed.has(notebookId)) placed.set(notebookId, new Map());
-    const kept = placed.get(notebookId)!;
-    for (const n of nodes) if (!kept.has(n.id)) kept.set(n.id, layout.get(n.id) ?? { x: 0, y: 0 });
+    const kept = placesOf(notebookId);
+    if (kept) {
+      // A document that joined after the reader arranged the graph takes a
+      // free place; no other node moves.
+      const columns = gridShape(nodes.length, aspect ?? 1.6).columns;
+      let added = false;
+      for (const n of nodes) {
+        if (kept.has(n.id)) continue;
+        kept.set(n.id, freePlace([...kept.values()], columns));
+        added = true;
+      }
+      if (added) writePlaces(notebookId, kept);
+    }
+    const placeOf = (id: string) => kept?.get(id) ?? layout.get(id) ?? { x: 0, y: 0 };
     setFlowNodes(
-      nodes.map((n): FlowNode<DocumentNodeData> => ({
-        id: n.id,
-        type: "document",
-        position: kept.get(n.id)!,
-        data: {
-          title: n.title,
-          hasVideo: n.hasVideo,
-          linkCount: degree.get(n.id) ?? 0,
-          active: n.id === activeDocumentId,
-          picked: selectedIds?.has(n.id) ?? false,
-        },
-      })),
+      nodes.map(
+        (n): FlowNode<DocumentNodeData> => ({
+          id: n.id,
+          type: "document",
+          position: placeOf(n.id),
+          data: {
+            title: n.title,
+            hasVideo: n.hasVideo,
+            generated: n.generated,
+            linkCount: made.get(n.id) ?? 0,
+            active: n.id === activeDocumentId,
+            picked: selectedIds?.has(n.id) ?? false,
+          },
+        }),
+      ),
     );
     if (fitted.current) return;
     fitted.current = true;
@@ -337,7 +524,7 @@ function GraphCanvas({
         }
       }),
     );
-  }, [nodes, degree, layout, activeDocumentId, selectedIds, notebookId, flow, setFlowNodes]);
+  }, [nodes, made, layout, aspect, moved, activeDocumentId, selectedIds, notebookId, flow, setFlowNodes]);
 
   // A box opening or closing at the right changes the canvas's width: the
   // nodes are fitted again, so none stands under the box.
@@ -363,27 +550,74 @@ function GraphCanvas({
 
   const flowEdges = useMemo<FlowEdge<LinkEdgeData>[]>(
     () =>
-      edges.map((e) => ({
-        id: `${e.a}|${e.b}`,
-        source: e.a,
-        target: e.b,
-        type: "link",
-        data: { count: e.links.length, recommendedOnly: e.accepted === 0, stitchOnly: e.stitch > 0 && e.stitch === e.links.length },
-      })),
+      edges.flatMap((e) => {
+        const both = e.accepted > 0 && e.recommended > 0;
+        const curve = (recommended: boolean): FlowEdge<LinkEdgeData> => ({
+          id: `${e.a}|${e.b}${recommended ? RECOMMENDED_SUFFIX : ""}`,
+          source: e.a,
+          target: e.b,
+          type: "link",
+          data: {
+            count: recommended ? e.recommended : e.accepted,
+            recommended,
+            both,
+          },
+        });
+        return [...(e.recommended > 0 ? [curve(true)] : []), ...(e.accepted > 0 ? [curve(false)] : [])];
+      }),
     [edges],
   );
 
-  const canvas = useMemo(
-    () => ({ hoverId, litIds, selection, linkFromId }),
-    [hoverId, litIds, selection, linkFromId],
+  const onPair = useCallback((a: string, b: string) => onSelect({ a, b }), [onSelect]);
+  const pills = useMemo(
+    () =>
+      placePills(
+        flowEdges,
+        new Map(
+          flowNodes.map((n) => [
+            n.id,
+            {
+              x: n.position.x,
+              y: n.position.y,
+              width: n.width ?? (n.data.generated ? CLOUD_WIDTH : TILE_WIDTH),
+              height: n.height ?? (n.data.generated ? CLOUD_HEIGHT : TILE_HEIGHT),
+            },
+          ]),
+        ),
+      ),
+    [flowEdges, flowNodes],
   );
+  const canvas = useMemo(
+    () => ({ hoverId, litIds, selection, linkFromId, onHover: setHoverId, onPair, pills }),
+    [hoverId, litIds, selection, linkFromId, onPair, pills],
+  );
+
 
   const onNodeDragStop = useCallback(
     (_: unknown, node: FlowNode) => {
-      placed.get(notebookId)?.set(node.id, node.position);
+      // The first node the reader moves fixes every node where it stands.
+      const kept = placesOf(notebookId) ?? new Map(flow.getNodes().map((n) => [n.id, n.position] as const));
+      kept.set(node.id, node.position);
+      placed.set(notebookId, kept);
+      writePlaces(notebookId, kept);
+      setMoved(true);
     },
-    [notebookId],
+    [notebookId, flow],
   );
+
+  // Arrange: the kept places are dropped and the grid arranges itself again.
+  const arrange = useCallback(() => {
+    placed.set(notebookId, null);
+    clearPlaces(notebookId);
+    setMoved(false);
+    window.setTimeout(() => {
+      try {
+        flow.fitView({ ...FIT, duration: 300 });
+      } catch {
+        /* non-critical */
+      }
+    }, 60);
+  }, [notebookId, flow]);
 
   return (
     <div ref={wrapRef} className="corpus-graph relative h-full w-full">
@@ -435,6 +669,17 @@ function GraphCanvas({
         >
           <Controls position="bottom-right" showInteractive={false} fitViewOptions={{ ...FIT, duration: 400 }} />
         </ReactFlow>
+        {edges.length > 0 && <GraphKey />}
+        {moved && (
+          <button
+            type="button"
+            onClick={arrange}
+            data-track="graph-arrange"
+            className="absolute top-3 right-4 z-10 flex items-center gap-1.5 rounded-full bg-sand-100 px-3.5 py-[7px] text-[13px] text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800"
+          >
+            {t("panes.graphArrange")}
+          </button>
+        )}
       </CanvasContext.Provider>
     </div>
   );

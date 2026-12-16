@@ -6,6 +6,7 @@ import { bumpDocument, documentAccess } from "@/lib/collab";
 import { db } from "@/lib/db";
 import { serverT } from "@/lib/i18n/server";
 import { rememberDismissal } from "@/lib/links/recommend";
+import { isStitchLink } from "@/lib/links/stitch-link";
 import { parseBody } from "@/lib/validate";
 
 const anchorSchema = z.object({
@@ -17,7 +18,9 @@ const anchorSchema = z.object({
   suffix: z.string().max(64),
 });
 
-// accept: a recommended link becomes a normal link. reason: what the link is
+// accept: a recommended link becomes a normal link; so does a Stitch link,
+// which is a recommended link whose row is already not recommended
+// (lib/links/stitch-link.ts). reason: what the link is
 // about — the reader types it after Close link, in the Annotations tab, or
 // in the links panel. anchor / toAnchor: an end moves to a quote the reader
 // selected in that end's document, or, with null, becomes the document as a
@@ -43,7 +46,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ linkId: strin
   if (error) return error;
   const link = await db.docLink.findUnique({
     where: { id: linkId },
-    include: { toDocument: { select: { title: true } } },
+    include: { toDocument: { select: { title: true } }, fromDocument: { select: { generatedCommand: true } } },
   });
   if (!link) return NextResponse.json({ error: t("api.linkNotFound") }, { status: 404 });
   const access = await documentAccess(link.fromDocumentId, "editor");
@@ -60,10 +63,12 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ linkId: strin
     await bumpDocument(link.fromDocumentId);
     return NextResponse.json(updated);
   }
-  if (!link.recommended) return NextResponse.json(link);
+  if (!link.recommended && !isStitchLink(link, link.fromDocument.generatedCommand !== null)) {
+    return NextResponse.json(link);
+  }
 
   const [accepted] = await db.$transaction([
-    db.docLink.update({ where: { id: linkId }, data: { recommended: false } }),
+    db.docLink.update({ where: { id: linkId }, data: { recommended: false, acceptedAt: new Date() } }),
     db.blockEdit.create({
       data: {
         documentId: link.fromDocumentId,

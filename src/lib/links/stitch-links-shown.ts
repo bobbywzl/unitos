@@ -2,8 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 
-// Whether Stitch links draw (lib/links/stitch-link.ts): in a document's
-// text and in the graph. One choice per browser, shown until the reader
+// Whether Stitch links draw (lib/links/stitch-link.ts) in a document's
+// text. The graph always draws them, as recommended links. One choice per browser, shown until the reader
 // hides them. Hiding removes no link: the links stay listed in the
 // Annotations tab, and a generated document keeps its own marks, which are
 // how its quotes open where they came from.
