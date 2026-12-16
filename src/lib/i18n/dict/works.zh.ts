@@ -167,7 +167,7 @@ export const zh: Record<keyof typeof en, string> = {
   feedbackSending: "发送中…",
   feedbackSend: "发送",
   feedbackAddPhoto: "添加图片",
-  feedbackAddPhotoTitle: "附上一张图片：问题的截图",
+  feedbackAddPhotoTitle: "添加照片",
   feedbackAddLink: "添加链接",
   feedbackLinkPlaceholder: "粘贴链接，然后按 Enter",
   feedbackLinkInvalid: "这不是链接。必须以 http:// 或 https:// 开头。",

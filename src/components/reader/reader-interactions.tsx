@@ -10608,7 +10608,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         <button
           onClick={() => openToolChat(kind)}
           data-track={`${tool}-continue`}
-          data-tip={ultra ? t("reader.continueConversationTitle") : t("reader.continueNeedsUltra")}
+          data-tip={ultra ? t("reader.continueConversationTitle") : t("reader.ultra")}
           className={`${inView ? "" : "mt-2.5"} flex w-full items-center justify-between gap-2 self-start rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800`}
         >
           <span className="flex items-center gap-1.5">
@@ -10704,7 +10704,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         onClick={() => openToolChat(kind)}
         data-track={`${tool}-continue`}
         aria-label={t("reader.continueConversation")}
-        data-tip={ultra ? t("reader.continueConversationTitle") : t("reader.continueNeedsUltra")}
+        data-tip={ultra ? t("reader.continueConversationTitle") : t("reader.ultra")}
         className={`flex items-center gap-1 rounded-full border border-line px-1.5 py-0.5 pointer-coarse:py-1.5 text-[11px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800 ${className}`}
       >
         {t("assistant.continue")}

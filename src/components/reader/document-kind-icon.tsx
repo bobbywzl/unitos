@@ -1,8 +1,24 @@
 import type { DocumentKind } from "@/lib/document-order";
 
 // The icon at the left of a document's row in the document list (SPEC.md §6):
-// one per kind, what the document was made from. Line icons on the 24×24
-// grid and at the stroke weight of components/icons.tsx.
+// one per kind, what the document was made from. A tile in the kind's own
+// color with the kind's sign in white, so a kind is told by its color before
+// its shape. The colors are the same in light and dark: white reads on each.
+const COLORS: Record<DocumentKind, string> = {
+  pdf: "#d9463d",
+  page: "#2f7fd6",
+  word: "#3f5fc4",
+  markdown: "#5b6b7a",
+  slides: "#e08a1e",
+  sheets: "#2f9a5b",
+  media: "#8a55d6",
+  handwritten: "#1f9a9a",
+  blank: "#c67139",
+  generated: "#c2408f",
+  text: "#8a8172",
+};
+
+// The signs, line icons on the 24×24 grid.
 const PATHS: Record<DocumentKind, React.ReactNode> = {
   // A page with a folded corner.
   pdf: (
@@ -83,7 +99,7 @@ const PATHS: Record<DocumentKind, React.ReactNode> = {
   ),
 };
 
-export function DocumentKindIcon({ kind, size = 14, className }: { kind: DocumentKind; size?: number; className?: string }) {
+export function DocumentKindIcon({ kind, size = 18, className }: { kind: DocumentKind; size?: number; className?: string }) {
   return (
     <svg
       aria-hidden
@@ -92,13 +108,19 @@ export function DocumentKindIcon({ kind, size = 14, className }: { kind: Documen
       height={size}
       viewBox="0 0 24 24"
       fill="none"
-      stroke="currentColor"
-      strokeWidth="2.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
       className={className}
     >
-      {PATHS[kind]}
+      <rect width="24" height="24" rx="6.5" fill={COLORS[kind]} />
+      {/* The sign at 58% of the tile, centered. */}
+      <g
+        transform="translate(5.04 5.04) scale(0.58)"
+        stroke="#fff"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {PATHS[kind]}
+      </g>
     </svg>
   );
 }
