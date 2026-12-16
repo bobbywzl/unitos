@@ -4,6 +4,13 @@ export const zh: Record<keyof typeof en, string> = {
   // Works shelf
   corpora: "全部项目",
   newWork: "新建项目",
+  searchProjects: "搜索项目",
+  view: "视图",
+  viewDeck: "卡片流",
+  viewGrid: "网格",
+  noProjectFound: "没有找到项目。",
+  deckPrevious: "上一个",
+  deckNext: "下一个",
   untitledProject: "未命名项目",
   deleteProjectTitle: "删除“{title}”？",
   deleteProjectNotes: "项目、其中的章节和全部笔记都会删除，无法撤销。",

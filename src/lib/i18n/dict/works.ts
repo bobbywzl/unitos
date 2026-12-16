@@ -7,6 +7,13 @@ export const en = {
   // Works shelf
   corpora: "Projects",
   newWork: "New project",
+  searchProjects: "Search projects",
+  view: "View",
+  viewDeck: "Deck",
+  viewGrid: "Grid",
+  noProjectFound: "No project found.",
+  deckPrevious: "Previous",
+  deckNext: "Next",
   untitledProject: "Untitled project",
   deleteProjectTitle: "Delete “{title}”?",
   deleteProjectNotes: "The project, its sections, and all its notes go. This cannot be undone.",

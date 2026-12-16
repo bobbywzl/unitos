@@ -17,18 +17,28 @@ import {
 import { useT } from "@/components/lang-provider";
 import { BOTTOM_STATUS, ProgressBar } from "@/components/progress-bar";
 import { WorkCard, type WorkItem } from "@/components/works/work-card";
+import { ProjectDeck } from "@/components/works/project-deck";
+import { SearchIcon } from "@/components/icons";
+import { rememberProjectsView, type ProjectsView } from "@/lib/projects-view";
 import { useEscapeLayer } from "@/lib/escape-layers";
 
 export type { WorkItem };
 
-// The works shelf: the front door (design 2a). Shared with you renders as its
-// own shelf under the reader's corpora.
+/** A cover's place in the deck: one cover wide, overlapping its neighbors. */
+const DECK_COVER =
+  "w-[var(--deck-cover)] shrink-0 snap-center -mx-[calc(var(--deck-cover)*0.06)] first:ml-0 last:mr-0 will-change-transform";
+const GRID = "grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4";
+
+// The works shelf: the front door (design 2a). Projects, centered, over one
+// row: the search field, New project, and the view switch. Shared with you
+// renders as its own shelf under the reader's corpora.
 export function WorksShelf({
   works,
   sharedWorks,
   myEmail,
   ultra,
   billing,
+  initialView,
 }: {
   works: WorkItem[];
   sharedWorks: WorkItem[];
@@ -39,9 +49,22 @@ export function WorksShelf({
   ultra: boolean;
   // Billing on (SPEC.md §24): the Ultra message offers the plan page.
   billing: boolean;
+  // The view the cookie holds; the deck until a pick.
+  initialView: ProjectsView;
 }) {
   const router = useRouter();
   const t = useT();
+  const [view, setView] = useState<ProjectsView>(initialView);
+  function pickView(next: ProjectsView) {
+    setView(next);
+    rememberProjectsView(next);
+  }
+  // Search by a project's name: both shelves show the projects whose title holds the words.
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const shown = (list: WorkItem[]) => (needle ? list.filter((w) => w.title.toLowerCase().includes(needle)) : list);
+  const shownWorks = shown(works);
+  const shownShared = shown(sharedWorks);
   const [creating, setCreating] = useState(false);
   // The new project's page is on its way: New project reads Working… and
   // takes no press until the page replaces the dashboard.
@@ -155,16 +178,30 @@ export function WorksShelf({
 
   return (
     <>
-      {/* Projects, and New project at the right of the heading: one row. */}
-      <div className="mb-6 flex items-center justify-between gap-4 sm:mb-8">
-        <h1 className="min-w-0 text-[34px] sm:text-[46px]">{t("works.corpora")}</h1>
+      <h1 className="mb-5 text-center text-[34px] sm:mb-7 sm:text-[46px]">{t("works.corpora")}</h1>
+
+      {/* One row under the heading: the search field, New project beside it,
+          and the view switch. */}
+      <div className="mx-auto mb-8 flex max-w-[760px] flex-wrap items-center justify-center gap-2.5 sm:mb-10 sm:flex-nowrap sm:gap-3">
+        <div className="relative min-w-0 flex-1 basis-56">
+          <SearchIcon size={16} className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-sand-500" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("works.searchProjects")}
+            aria-label={t("works.searchProjects")}
+            data-track="project-search"
+            className="h-11 w-full rounded-full bg-card pr-4 pl-11 text-[15px] text-ink shadow-soft outline-none placeholder:text-sand-500 [&::-webkit-search-cancel-button]:hidden"
+          />
+        </div>
 
         <button
           onClick={() => void create()}
           disabled={busy}
           data-track="new-project"
           data-nudge="project"
-          className="flex shrink-0 items-center gap-2 rounded-full bg-clay px-5 py-2.5 text-[14px] font-semibold text-clay-fg shadow-soft hover:bg-clay-600 disabled:opacity-40 sm:gap-2.5 sm:px-7 sm:py-3.5 sm:text-[15px]"
+          className="flex h-11 shrink-0 items-center gap-2 rounded-full bg-clay px-5 text-[14px] font-semibold text-clay-fg shadow-soft transition-colors hover:bg-clay-600 disabled:opacity-40 sm:text-[15px]"
         >
           <svg
             width="16"
@@ -181,36 +218,92 @@ export function WorksShelf({
           </svg>
           {busy ? t("common.working") : t("works.newWork")}
         </button>
+
+        <div role="radiogroup" aria-label={t("works.view")} className="flex h-11 shrink-0 items-center rounded-full bg-sand-200 p-1">
+          {(["deck", "grid"] as const).map((v) => (
+            <button
+              key={v}
+              role="radio"
+              aria-checked={view === v}
+              onClick={() => pickView(v)}
+              data-track={`projects-view:${v}`}
+              className={`flex h-full items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors ${
+                view === v ? "bg-card text-ink shadow-soft" : "text-sand-600 hover:text-clay-800"
+              }`}
+            >
+              <ViewGlyph view={v} />
+              {t(v === "deck" ? "works.viewDeck" : "works.viewGrid")}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <ul className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
-        {works.map((work, i) => (
-          <WorkCard
-            key={work.id}
-            work={work}
-            onRename={rename}
-            onDelete={remove}
-            offline={offlineOf(work.id)}
-            prefetchPage={i === 0}
-          />
-        ))}
-      </ul>
+      {needle && shownWorks.length === 0 && shownShared.length === 0 && (
+        <p className="py-10 text-center text-sm text-sand-600">{t("works.noProjectFound")}</p>
+      )}
 
-      {sharedWorks.length > 0 && (
-        <>
-          <h2 className="mt-16 mb-7 text-[28px]">{t("works.sharedWithYou")}</h2>
-          <ul className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
-            {sharedWorks.map((work) => (
+      {view === "deck" ? (
+        shownWorks.length > 0 && (
+          <ProjectDeck label={t("works.corpora")}>
+            {shownWorks.map((work, i) => (
               <WorkCard
                 key={work.id}
                 work={work}
                 onRename={rename}
                 onDelete={remove}
-                onLeave={leave}
                 offline={offlineOf(work.id)}
+                prefetchPage={i === 0}
+                className={DECK_COVER}
               />
             ))}
-          </ul>
+          </ProjectDeck>
+        )
+      ) : (
+        <ul className={GRID}>
+          {shownWorks.map((work, i) => (
+            <WorkCard
+              key={work.id}
+              work={work}
+              onRename={rename}
+              onDelete={remove}
+              offline={offlineOf(work.id)}
+              prefetchPage={i === 0}
+            />
+          ))}
+        </ul>
+      )}
+
+      {shownShared.length > 0 && (
+        <>
+          <h2 className={`mb-7 text-[28px] ${view === "deck" ? "mt-6 text-center" : "mt-16"}`}>{t("works.sharedWithYou")}</h2>
+          {view === "deck" ? (
+            <ProjectDeck label={t("works.sharedWithYou")}>
+              {shownShared.map((work) => (
+                <WorkCard
+                  key={work.id}
+                  work={work}
+                  onRename={rename}
+                  onDelete={remove}
+                  onLeave={leave}
+                  offline={offlineOf(work.id)}
+                  className={DECK_COVER}
+                />
+              ))}
+            </ProjectDeck>
+          ) : (
+            <ul className={GRID}>
+              {shownShared.map((work) => (
+                <WorkCard
+                  key={work.id}
+                  work={work}
+                  onRename={rename}
+                  onDelete={remove}
+                  onLeave={leave}
+                  offline={offlineOf(work.id)}
+                />
+              ))}
+            </ul>
+          )}
         </>
       )}
 
@@ -265,6 +358,28 @@ export function WorksShelf({
         </div>
       )}
     </>
+  );
+}
+
+/** The view switch's two signs: three covers in a row, and four tiles. */
+function ViewGlyph({ view }: { view: ProjectsView }) {
+  return (
+    <svg aria-hidden width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      {view === "deck" ? (
+        <>
+          <rect x="8" y="4" width="8" height="16" rx="2" />
+          <path d="M4 7v10" />
+          <path d="M20 7v10" />
+        </>
+      ) : (
+        <>
+          <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+          <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+          <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+          <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+        </>
+      )}
+    </svg>
   );
 }
 
