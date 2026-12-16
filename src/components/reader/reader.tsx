@@ -1230,6 +1230,7 @@ export function Reader({
                 canEdit: pages.canEdit,
                 reading: mode === "read",
                 first: i === firstPageIndex,
+                eager: firstPageIndex >= 0 && i < firstPageIndex + EAGER_PAGES,
                 last: i === lastPageIndex,
                 conversion: pages.conversion,
                 hasText: hasTextBlocks,
@@ -1622,6 +1623,10 @@ type RowActions = {
 };
 
 /** A handwritten document's page row (SPEC.md §16). */
+// The pages whose images load with the document, before the reader scrolls:
+// what the first screen shows.
+const EAGER_PAGES = 2;
+
 type RowPage = {
   notebookId: string;
   marks: PageMark[];
@@ -1631,6 +1636,8 @@ type RowPage = {
   reading: boolean;
   /** The first page carries the Highlight & ask hint. */
   first: boolean;
+  /** One of the first EAGER_PAGES pages: its image loads at once. */
+  eager: boolean;
   /** The conversion strip stands under the last page. */
   last: boolean;
   conversion: ConversionInfo;
@@ -1746,6 +1753,7 @@ const BlockRow = memo(function BlockRow({
           size={page.size}
           canEdit={page.canEdit && page.reading}
           hint={page.first}
+          eager={page.eager}
         />
         {page.last && (
           <ConversionStrip
