@@ -64,6 +64,7 @@ export function PageBlock({
   size,
   canEdit,
   hint,
+  eager,
 }: {
   documentId: string;
   notebookId: string;
@@ -75,6 +76,9 @@ export function PageBlock({
   size: PageSize | null;
   canEdit: boolean;
   hint: boolean; // first page only: the fading Highlight & ask hint
+  // The first pages of the document: their images load at once, ahead of
+  // every other image; the rest load as the reader nears them.
+  eager: boolean;
 }) {
   const t = useT();
   const ime = useImeGuard();
@@ -91,6 +95,14 @@ export function PageBlock({
   const [error, setError] = useState<string | null>(null);
   const [hintDone, setHintDone] = useState(false);
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  // Until the page image is in, the page pulses under it, so a page on its
+  // way does not read as an empty page. An image the browser already holds
+  // is in before React attaches onLoad, so the effect reads it too.
+  const imageRef = useRef<HTMLImageElement | null>(null);
+  const [imageIn, setImageIn] = useState(false);
+  useEffect(() => {
+    if (imageRef.current?.complete) setImageIn(true);
+  }, []);
   // The page's height in units of its width, times 100: the SVG's viewBox
   // is 100 wide and this tall, so a stroke's band is as wide down the page
   // as across it. From the stored image's pixels, else the drawn page.
@@ -321,16 +333,28 @@ export function PageBlock({
         {text}
       </p>
       <div className="relative overflow-hidden rounded-xl bg-card shadow-soft">
+        {/* Under the image: the image covers it the moment it paints. */}
+        {!imageIn && (
+          <div
+            aria-hidden
+            data-page-loading
+            className="pointer-events-none absolute inset-0 bg-sand-200 motion-safe:animate-pulse"
+          />
+        )}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
+          ref={imageRef}
           src={pageImageUrl(documentId, blockId)}
           alt=""
           width={size?.width}
           height={size?.height}
-          loading="lazy"
+          loading={eager ? "eager" : "lazy"}
+          fetchPriority={eager ? "high" : "auto"}
           decoding="async"
+          onLoad={() => setImageIn(true)}
+          onError={() => setImageIn(true)}
           draggable={false}
-          className="block h-auto w-full select-none"
+          className="relative block h-auto w-full select-none"
         />
         {/* Draw layer: the drag paints a stroke; a plain click opens the mark
             under it. Viewers draw nothing; their click still opens marks. */}
