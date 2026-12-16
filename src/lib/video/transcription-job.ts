@@ -4,7 +4,7 @@ import { refreshSkeleton } from "@/lib/graph/skeleton";
 import { cronSecret } from "@/lib/cron-auth";
 import { db } from "@/lib/db";
 import { parseSpeakers, parseTried, type Speaker } from "@/lib/video/types";
-import { parsePastedTranscript } from "@/lib/video/paste";
+import { type PastedTranscript, readPastedTranscript } from "@/lib/video/paste";
 import { transcriptLines } from "@/lib/video/tidy";
 import { geminiConfigured } from "@/lib/video/gemini";
 import { GEMINI_FILE_TTL_MS, geminiFileFresh, type GeminiFile } from "@/lib/video/gemini-files";
@@ -335,6 +335,31 @@ async function storeTranscript(
   return lines.length;
 }
 
+// A transcript without times (SPEC.md §11): the pasted words as they are,
+// one line per paragraph, matched to no moment of the recording. No cleanup
+// pass and no speakers pass: both read times.
+async function storePlainTranscript(documentId: string, assetId: string, paragraphs: string[]): Promise<number> {
+  await db.$transaction(async (tx) => {
+    await tx.block.deleteMany({ where: { documentId, type: "TRANSCRIPT" } });
+    await tx.block.createMany({
+      data: paragraphs.map((text, i) => ({
+        documentId,
+        order: i + 1, // the VIDEO block holds order 0
+        type: "TRANSCRIPT" as const,
+        text,
+      })),
+    });
+    await tx.videoAsset.update({
+      where: { id: assetId },
+      data: { transcriptStatus: "READY", transcriptError: null, transcriptTried: Prisma.DbNull },
+    });
+  });
+  console.log(`[transcribe] pasted without times: ${paragraphs.length} lines`);
+  await bumpDocument(documentId);
+  await refreshSkeleton(documentId, null).catch((err: unknown) => console.warn("[transcribe] skeleton failed:", err));
+  return paragraphs.length;
+}
+
 /** Speakers for a transcript that already exists (SPEC.md §11): Detect
     speakers on the pane, and the one path a pasted transcript takes to get
     names. Reads the media again and rewrites the lines' speaker, nothing
@@ -466,12 +491,22 @@ export async function storePastedTranscript(
     select: { id: true },
   });
   if (!asset) return { ok: false, status: 404, error: "This document has no video or audio" };
-  let segments: TranscriptSegment[];
+  let read: PastedTranscript;
   try {
-    segments = parsePastedTranscript(text);
+    read = readPastedTranscript(text);
   } catch (err) {
     return { ok: false, status: 400, error: err instanceof Error ? err.message : "unreadable" };
   }
+  if (!read.timed) {
+    try {
+      const lines = await storePlainTranscript(documentId, asset.id, read.paragraphs);
+      return { ok: true, continuing: false, lines, provider: "pasted" };
+    } catch (err) {
+      console.error("[transcribe] pasted transcript failed to store:", err);
+      return { ok: false, status: 500, error: "the transcript could not be stored" };
+    }
+  }
+  const segments = read.segments;
   try {
     const lines = await storeTranscript(documentId, asset.id, segments, "pasted", userId);
     return { ok: true, continuing: false, lines, provider: "pasted" };

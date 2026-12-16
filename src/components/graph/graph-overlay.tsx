@@ -8,7 +8,14 @@ import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
 import { AuthorChip } from "@/components/collab/person-badge";
 import { ReplyThread } from "@/components/collab/reply-thread";
-import { ArrowLeftIcon, PageIcon, UnlinkIcon } from "@/components/icons";
+import { ArrowLeftIcon, EyeIcon, EyeOffIcon, PageIcon, UnlinkIcon } from "@/components/icons";
+import { setRecommendedShown, useRecommendedShown } from "@/lib/graph/recommended-shown";
+import {
+  markSimilarLinksSeen,
+  readSeenSimilarLinks,
+  SIMILAR_LINKS_EVENT,
+  type SimilarLinksEvent,
+} from "@/lib/links/similar-ask";
 import { useT } from "@/components/lang-provider";
 import { Presence } from "@/components/presence";
 import { clipWords } from "@/lib/markdown-preview";
@@ -85,8 +92,46 @@ export function GraphOverlay({
       })
       .catch(() => {});
   }, [canEdit, notebookId, router]);
+  // Similar links (SPEC.md §13): a link the reader made gets one run for
+  // similar links. The notice says a run is looking, then how many similar
+  // links the reader has not been shown yet. Show opens the links panel of
+  // the document they start from.
+  const [looking, setLooking] = useState(0);
+  const [seenSimilar, setSeenSimilar] = useState<Set<string>>(() => readSeenSimilarLinks(notebookId));
+  useEffect(() => {
+    const onSimilar = (e: Event) => {
+      const detail = (e as CustomEvent<SimilarLinksEvent>).detail;
+      if (detail.notebookId !== notebookId) return;
+      setLooking((n) => Math.max(0, n + (detail.state === "looking" ? 1 : -1)));
+      if (detail.state === "done" && detail.linkCount > 0) router.refresh();
+    };
+    window.addEventListener(SIMILAR_LINKS_EVENT, onSimilar);
+    return () => window.removeEventListener(SIMILAR_LINKS_EVENT, onSimilar);
+  }, [notebookId, router]);
+  const newSimilar = useMemo(
+    () => recommended.filter((l) => l.similarToId !== null && !seenSimilar.has(l.id)),
+    [recommended, seenSimilar],
+  );
+  const closeSimilar = () => {
+    markSimilarLinksSeen(notebookId, newSimilar.map((l) => l.id));
+    setSeenSimilar(readSeenSimilarLinks(notebookId));
+  };
   const list = typeof side === "string" ? side : null;
   const listOpen = list === "recommended";
+  // The reader can hide the recommended links: the graph then draws the
+  // links alone. The lists keep them. Hiding removes no link.
+  const recommendedShown = useRecommendedShown();
+  const drawn = useMemo(
+    () =>
+      recommendedShown
+        ? edges
+        : edges.flatMap((e) => {
+            if (e.recommended === 0) return [e];
+            if (e.accepted === 0) return [];
+            return [{ ...e, recommended: 0, links: e.links.filter((l) => !l.recommended) }];
+          }),
+    [edges, recommendedShown],
+  );
   const stored = side !== null && typeof side !== "string" ? side : null;
   // A selection whose document left the graph closes with it.
   const selection = useMemo(() => {
@@ -212,6 +257,18 @@ export function GraphOverlay({
           {t("panes.recommendedLinks")}
           <span className={COUNT}>{recommended.length}</span>
         </button>
+        {recommended.length > 0 && (
+          <button
+            onClick={() => setRecommendedShown(!recommendedShown)}
+            data-track={recommendedShown ? "graph-recommended-hide" : "graph-recommended-show"}
+            aria-pressed={!recommendedShown}
+            aria-label={t(recommendedShown ? "panes.graphRecommendedHide" : "panes.graphRecommendedShow")}
+            data-tip={t(recommendedShown ? "panes.graphRecommendedHide" : "panes.graphRecommendedShow")}
+            className={`${PILL_OFF} !px-2.5${recommendedShown ? "" : " opacity-60"}`}
+          >
+            {recommendedShown ? <EyeIcon size={15} /> : <EyeOffIcon size={15} />}
+          </button>
+        )}
         <button
           onClick={() => setSide((v) => (v === "generated" ? null : "generated"))}
           data-track="graph-generated"
@@ -236,7 +293,7 @@ export function GraphOverlay({
               notebookId={notebookId}
               activeDocumentId={activeDocumentId}
               nodes={nodes}
-              edges={edges}
+              edges={drawn}
               selection={selection}
               onSelect={select}
               linkFromId={linkFromId}
@@ -245,6 +302,41 @@ export function GraphOverlay({
               picking={picking}
               onToggleSelect={canEdit ? toggleSelect : undefined}
             />
+          )}
+          {(newSimilar.length > 0 || looking > 0) && (
+            <div
+              data-similar-links={newSimilar.length}
+              role="status"
+              className="menu-in absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-card py-1.5 pr-1.5 pl-4 text-[13px] shadow-float"
+            >
+              {newSimilar.length > 0 ? (
+                <>
+                  <span className="font-semibold">
+                    {newSimilar.length === 1 ? t("panes.graphSimilarOne") : t("panes.graphSimilar", { n: newSimilar.length })}
+                  </span>
+                  <button
+                    onClick={() => {
+                      select({ nodeId: newSimilar[0].fromDocumentId });
+                      closeSimilar();
+                    }}
+                    data-track="graph-similar-show"
+                    className="rounded-full bg-clay px-3 py-1 text-[12px] font-semibold text-clay-fg"
+                  >
+                    {t("panes.graphSimilarShow")}
+                  </button>
+                  <button
+                    onClick={closeSimilar}
+                    data-track="graph-similar-close"
+                    aria-label={t("common.close")}
+                    className="flex h-6 w-6 items-center justify-center rounded-full text-sand-600 hover:bg-sand-100"
+                  >
+                    ✕
+                  </button>
+                </>
+              ) : (
+                <span className="pr-2.5 text-sand-600">{t("panes.graphSimilarLooking")}</span>
+              )}
+            </div>
           )}
           {nodes.length >= 2 && (
             <StitchBox
@@ -320,6 +412,16 @@ export function RecommendedLinkList({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  // An opened link shows from its top, as in the links panel.
+  useEffect(() => {
+    if (!openId) return;
+    const row = document.querySelector<HTMLElement>(`[data-link-row="${CSS.escape(openId)}"]`);
+    const box = row?.closest<HTMLElement>("aside");
+    if (!row || !box) return;
+    // A row taller than the panel shows from its top; a shorter one moves
+    // only as far as it takes to show whole.
+    row.scrollIntoView({ block: row.offsetHeight > box.clientHeight ? "start" : "nearest", behavior: "smooth" });
+  }, [openId]);
 
   async function mutate(id: string, run: () => Promise<unknown>) {
     if (busyId) return;
@@ -353,14 +455,14 @@ export function RecommendedLinkList({
       {links.map((l) => {
         const open = openId === l.id;
         return (
-        <div key={l.id} className="rounded-[18px] bg-card p-3.5 shadow-soft">
+        <div key={l.id} data-link-row={l.id} className="scroll-mt-1 rounded-[18px] bg-card p-3.5 shadow-soft">
           <button
             onClick={() => setOpenId(open ? null : l.id)}
             data-track="graph-link-expand"
             aria-expanded={open}
             className="block w-full rounded-lg text-left hover:bg-clay-100/60"
           >
-            <p className="text-[12.5px] leading-snug font-semibold">{l.reason ?? clipWords(l.quotedText, 80)}</p>
+            <p className="text-[12.5px] leading-snug font-semibold">{l.reason ?? l.title ?? clipWords(l.quotedText, 80)}</p>
             {!open && l.reason && (
               <p className="mt-1.5 line-clamp-2 border-l-2 border-clay-300 pl-2 text-xs text-sand-600">
                 {l.quotedText}

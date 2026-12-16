@@ -3,7 +3,7 @@ import { z } from "zod";
 import { documentAccess } from "@/lib/collab";
 import { db } from "@/lib/db";
 import { CROP_PAD, CROP_PAGE_WIDTH, WHOLE_PAGE_WIDTH } from "@/lib/figure-crop";
-import { cropPageRegion, renderPdfPage } from "@/lib/handwritten/pages";
+import { cropPageRegion, renderStoredPagePng } from "@/lib/handwritten/pages";
 import { serverT } from "@/lib/i18n/server";
 import { parseRegion } from "@/lib/video/types";
 
@@ -55,22 +55,18 @@ export async function GET(
   const access = await documentAccess(documentId, "viewer");
   if (access instanceof NextResponse) return access;
 
-  const document = await db.document.findUnique({
-    where: { id: documentId },
-    select: { fileData: true },
-  });
-  if (!document?.fileData) {
-    return NextResponse.json({ error: t("api.documentNotFound") }, { status: 404 });
-  }
-
   const region = parseRegion(figure.region);
-  const page = await renderPdfPage(
-    new Uint8Array(document.fileData),
+  // The PDF is read by range: the page's own bytes, never the whole file.
+  const page = await renderStoredPagePng(
+    documentId,
     figure.page,
     // A region's page renders wide, so the crop keeps the render's own
     // pixels at reading size (lib/figure-crop.ts).
     region ? CROP_PAGE_WIDTH : WHOLE_PAGE_WIDTH,
   );
+  if (!page) {
+    return NextResponse.json({ error: t("api.documentNotFound") }, { status: 404 });
+  }
   const png = region ? ((await cropPageRegion(page, region, { pad: CROP_PAD, scaleUp: false })) ?? page) : page;
   // Response wants an ArrayBuffer-backed array; the crop comes off a canvas buffer.
   const body = new Uint8Array(png.byteLength);

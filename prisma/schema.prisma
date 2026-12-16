@@ -745,6 +745,16 @@ model DocLink {
   // generated document to its passage stays a recommended link until then
   // (lib/links/stitch-link.ts).
   acceptedAt     DateTime?
+  // The link title (SPEC.md §13): the phrase AI writes once for a link with
+  // no description (lib/links/link-title.ts). Null until written.
+  title          String?
+  // Similar links (SPEC.md §13, lib/links/similar.ts). similarToId, on a
+  // recommended link: the link the reader made that it was proposed from; a
+  // soft reference, so the proposal stays when that link goes. similarAt,
+  // on a link the reader made: when its one run for similar links started.
+  // Both null on every other link and on rows made before the fields.
+  similarToId    String?
+  similarAt      DateTime?
   createdAt      DateTime @default(now())
 
   @@index([fromDocumentId])

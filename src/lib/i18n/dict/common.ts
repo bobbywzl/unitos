@@ -108,7 +108,7 @@ export const en = {
   rateDown: "Poor answer",
   rateWhatWasWrong: "What was wrong? (optional)",
   rateThanks: "Noted",
-  rateTakeBack: "Take the rating back",
+  rateTakeBack: "Undo rating",
   working: "Working…",
   loading: "Loading…",
   accept: "Accept",
@@ -185,7 +185,7 @@ export const en = {
   replyPlaceholder: "Reply…",
   resolve: "Resolve",
   reopen: "Reopen",
-  resolveTitle: "Close this reply; it moves under Resolved",
+  resolveTitle: "Resolve",
   reopenTitle: "Reopen this reply",
   replyTitle: "Start a reply",
   // The Undo pill after a reply's ×.

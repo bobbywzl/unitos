@@ -270,9 +270,7 @@ export function ContentsMenu({
                       onClick={() => void generate()}
                       data-track={generating ? "contents-stop" : "contents-generate"}
                       data-tip={
-                        generating
-                          ? t("reader.contentsStopTitle")
-                          : `${t("reader.contentsGenerateTitle")} ${t("reader.contentsDisclaimer")}`
+                        generating ? t("reader.contentsStopTitle") : t("reader.contentsGenerateTitle")
                       }
                       className="flex w-full items-center gap-1.5 rounded-full px-2 py-1.5 text-left text-[12px] font-semibold text-clay-800 hover:bg-clay-100/70"
                     >

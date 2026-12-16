@@ -74,7 +74,7 @@ function Passage({ quote, blockText }: { quote: string; blockText: string | null
   );
 }
 
-/** An annotation or a note at an end: a kind box with its first words. */
+/** An annotation or a note at an end: a kind box with its words, whole. */
 function EndNote({ note }: { note: LinkNote }) {
   const t = useT();
   const kind = note.kind;
@@ -92,7 +92,7 @@ function EndNote({ note }: { note: LinkNote }) {
           {kind === "note" ? t("reader.note") : t(ANNOTATION_KIND_KEY[kind])}
         </span>
       </div>
-      <p className="line-clamp-4 px-2.5 py-1.5 text-[12.5px] leading-snug text-ink">{note.text}</p>
+      <p className="px-2.5 py-1.5 text-[12.5px] leading-snug break-words text-ink">{note.text}</p>
     </div>
   );
 }
@@ -126,8 +126,8 @@ function LinkEnd({
   const linked = notes.some((n) => n.linked);
   return (
     <div className="flex flex-col gap-1.5 rounded-xl bg-sand-100 p-2.5">
-      <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-ink">{title}</span>
+      <div className="flex items-start gap-2">
+        <span className="min-w-0 flex-1 text-[12px] leading-snug font-semibold break-words text-ink">{title}</span>
         <button
           onClick={onOpen}
           data-track="graph-link-open"
@@ -191,18 +191,24 @@ export function LinkDetail({
   return (
     <div className="flex flex-col gap-2" data-track-surface="link-detail">
       {edit && (
-        <input
+        // The description shows whole: the box grows with its words.
+        <textarea
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           onBlur={saveReason}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
           }}
           placeholder={t("panes.linkDescription")}
           aria-label={t("panes.linkDescription")}
           maxLength={2000}
+          rows={1}
           data-link-description
-          className="rounded-full bg-sand-100 px-3 py-1.5 text-[13px] outline-none placeholder:text-sand-500 focus:ring-2 focus:ring-clay-300"
+          style={{ fieldSizing: "content" } as React.CSSProperties}
+          className="resize-none rounded-2xl bg-sand-100 px-3 py-1.5 text-[13px] leading-snug outline-none placeholder:text-sand-500 focus:ring-2 focus:ring-clay-300"
         />
       )}
       <LinkEnd

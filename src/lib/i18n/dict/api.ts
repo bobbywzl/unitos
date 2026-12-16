@@ -178,9 +178,9 @@ export const en = {
   findNeedsTranscript: "Transcribe the video first — Find searches the transcription",
   formalizeNeedsTranscript: "Transcribe first — Formalize rewrites the transcription",
   noStoredArticle: "This document has no article yet. Formalize the transcription first.",
-  pastedTranscriptNoTimes:
-    "The pasted text has no times. Copy the lines from YouTube's transcript panel, each with its time.",
-  pastedTranscriptNoWords: "The pasted text has times but no words under them.",
+  transcriptFileTooLarge: "File is larger than 4 MB",
+  transcriptFileNotText: "File is not a PDF, a Word file, or a text file",
+  pastedTranscriptNoWords: "The text has no words.",
   pastedTranscriptTooLong: "The pasted text is too long.",
   youtubeUnavailable:
     "This YouTube video did not load. It may be private, removed, or embedding-disabled.",

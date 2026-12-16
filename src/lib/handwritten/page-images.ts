@@ -5,6 +5,7 @@ import {
   pageImageWidth,
   pdfPageSizes,
   renderPdfPagesJpeg,
+  renderStoredPageJpeg,
   type PageSize,
   type RenderWidth,
 } from "@/lib/handwritten/pages";
@@ -12,8 +13,10 @@ import {
 // The stored page images of a handwritten document (SPEC.md §16): PageImage,
 // one row per PAGE block. The sizes land with the document, so the reader
 // lays the pages out before any image arrives and loads them lazily; the
-// renders fill in after the response (renderPageImages, in after()), and the
-// page image route renders any page still missing on its first request. A
+// renders fill in after the response, in page order (renderPageImages, in
+// after()), and the page image route renders any page still missing on its
+// first request, then the pages after it. A render reads the PDF by range
+// (lib/handwritten/pages.ts), never the whole file. A
 // document from before pages were kept gets its sizes on the reader's next
 // open (pageSizesFor) and its renders on request, the same way.
 
@@ -56,53 +59,117 @@ async function storeSizes(blocks: PageBlock[], bytes: Uint8Array, width: RenderW
   await db.pageImage.createMany({ data: rows, skipDuplicates: true });
 }
 
-/** Every PAGE block without a stored render, rendered and stored in page
-    order. Stops at budgetMs — the route renders the rest on request. */
+// Pages render in page order (SPEC.md §16). One run per document per
+// process: the add starts it at page 1 with no last page, and the page image
+// route starts it at the page after the one it served, for the next
+// AHEAD_PAGES pages, so the pages the reader is about to reach are stored
+// before the reader reaches them. A call while a run is going moves the run
+// to the new page, where the reader now is, and returns.
+export const AHEAD_PAGES = 12;
+
+type Run = { next: number; until: number };
+const runs = new Map<string, Run>();
+
+/** PAGE blocks without a stored render, rendered and stored in page order
+    from page `from` (1 when left out), `pages` pages at most (every page
+    when left out). Stops at budgetMs — the route renders the rest on
+    request. */
 export async function renderPageImages(
   documentId: string,
-  opts: { budgetMs?: number } = {},
+  opts: { from?: number; pages?: number; budgetMs?: number } = {},
 ): Promise<void> {
-  const blocks = await pageBlocksOf(documentId);
-  if (blocks.length === 0) return;
-  const stored = await db.pageImage.findMany({
-    where: { blockId: { in: blocks.map((b) => b.id) }, data: { not: null } },
-    select: { blockId: true },
-  });
-  const done = new Set(stored.map((r) => r.blockId));
-  const todo = blocks.filter((b) => b.page !== null && !done.has(b.id));
-  if (todo.length === 0) return;
-  const document = await db.document.findUnique({
-    where: { id: documentId },
-    select: { fileData: true },
-  });
-  if (!document?.fileData) return;
-  const bytes = new Uint8Array(document.fileData);
-  const blockByPage = new Map(todo.map((b) => [b.page as number, b.id]));
-  const widths = await storedWidths(todo.map((b) => b.id));
-  const width = (_w: number, _h: number, page: number) => widths.get(blockByPage.get(page) ?? "") ?? PAGE_IMAGE_WIDTH;
-  const started = Date.now();
-  await renderPdfPagesJpeg(bytes, [...blockByPage.keys()], width, async (page, image, size) => {
-    await storeRender(blockByPage.get(page) as string, image, size);
-    return opts.budgetMs === undefined || Date.now() - started < opts.budgetMs;
-  });
+  const next = opts.from ?? 1;
+  const until = opts.pages === undefined ? Infinity : next + opts.pages - 1;
+  const going = runs.get(documentId);
+  if (going) {
+    going.next = next;
+    going.until = Math.max(going.until, until);
+    return;
+  }
+  const run: Run = { next, until };
+  runs.set(documentId, run);
+  try {
+    const started = Date.now();
+    // Pages that did not render: left for their own requests, not tried again here.
+    const failed: string[] = [];
+    while (opts.budgetMs === undefined || Date.now() - started < opts.budgetMs) {
+      // The first page without a render at or after the run's place, read
+      // now: a request may have stored pages, or moved the run, since the
+      // last one. A run with no last page goes back for the pages before it.
+      const block =
+        (await nextPageBlock(documentId, run.next, run.until, failed)) ??
+        (run.until === Infinity ? await nextPageBlock(documentId, 1, run.next - 1, failed) : null);
+      if (!block) return;
+      run.next = block.page + 1;
+      const rendered = await renderPageImage(documentId, block.id, block.page);
+      if (rendered === "no-file") return;
+      if (!rendered) failed.push(block.id);
+    }
+  } finally {
+    runs.delete(documentId);
+  }
 }
 
-/** One page rendered and stored now, for the route's first request of a
-    page without a render, or with one an older renderer drew
-    (PageImage.renderRev). Null when the render failed: a stored image
-    stays as it was. */
-export async function renderPageImage(
-  blockId: string,
-  bytes: Uint8Array,
-  page: number,
-): Promise<Uint8Array<ArrayBuffer> | null> {
-  let rendered: Uint8Array<ArrayBuffer> | null = null;
-  const width = (await storedWidths([blockId])).get(blockId) ?? PAGE_IMAGE_WIDTH;
-  await renderPdfPagesJpeg(bytes, [page], width, async (_page, image, size) => {
-    await storeRender(blockId, image, size);
-    rendered = image;
+/** The first PAGE block without a stored render among pages from..until. */
+async function nextPageBlock(
+  documentId: string,
+  from: number,
+  until: number,
+  except: string[],
+): Promise<{ id: string; page: number } | null> {
+  if (until < from) return null;
+  const block = await db.block.findFirst({
+    where: {
+      documentId,
+      type: "PAGE",
+      id: { notIn: except },
+      page: Number.isFinite(until) ? { gte: from, lte: until } : { gte: from },
+      OR: [{ pageImage: null }, { pageImage: { data: null } }],
+    },
+    select: { id: true, page: true },
+    orderBy: { page: "asc" },
   });
-  return rendered;
+  return block && block.page !== null ? { id: block.id, page: block.page } : null;
+}
+
+// A page two requests want at once renders once: the second waits for the
+// first's render.
+const rendering = new Map<string, Promise<Uint8Array<ArrayBuffer> | "no-file" | null>>();
+
+/** One page rendered from the document's stored PDF and stored now: the
+    route's first request of a page without a render, or with one an older
+    renderer drew (PageImage.renderRev), and each page of a run. Null when
+    the render failed: a stored image stays as it was. "no-file" when the
+    document has no stored file. */
+export function renderPageImage(
+  documentId: string,
+  blockId: string,
+  page: number,
+): Promise<Uint8Array<ArrayBuffer> | "no-file" | null> {
+  const going = rendering.get(blockId);
+  if (going) return going;
+  const render = (async () => {
+    try {
+      const width = (await storedWidths([blockId])).get(blockId) ?? PAGE_IMAGE_WIDTH;
+      const rendered = await renderStoredPageJpeg(documentId, page, width);
+      if (!rendered) return (await hasStoredFile(documentId)) ? null : "no-file";
+      await storeRender(blockId, rendered.image, rendered.size);
+      return rendered.image;
+    } catch (err) {
+      console.warn(`[handwritten] page render failed (page ${page}):`, err);
+      return null;
+    } finally {
+      rendering.delete(blockId);
+    }
+  })();
+  rendering.set(blockId, render);
+  return render;
+}
+
+async function hasStoredFile(documentId: string): Promise<boolean> {
+  const rows = await db.$queryRaw<{ has: boolean }[]>`
+    SELECT ("fileData" IS NOT NULL) AS has FROM "Document" WHERE "id" = ${documentId}`;
+  return rows[0]?.has === true;
 }
 
 /** The width each block's page image was sized at, by block id. A block

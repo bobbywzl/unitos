@@ -284,12 +284,13 @@ async function webPage(editor: Editor, doc: PMNode, title: string, setup: PageSe
 }
 
 /** Download the document in `format`, named by its title. */
-export async function downloadDocument(editor: Editor, format: DownloadFormat): Promise<void> {
+export async function downloadDocument(editor: Editor, format: DownloadFormat | "print"): Promise<void> {
   const ctx = insertContext(editor);
   if (!ctx) return;
   const withNotes = downloadWithNotes();
-  if (format === "pdf") {
-    toast(ctx.t("docsPage.choosePdf"), editor);
+  // Print and PDF are one print dialog; PDF says which printer to pick.
+  if (format === "pdf" || format === "print") {
+    if (format === "pdf") toast(ctx.t("docsPage.choosePdf"), editor);
     // The notes print on pages of their own after the document's last
     // (.docs-print-notes, css/page.css): on the page for the print only.
     const notes = withNotes ? await notesPart(ctx.documentId, ctx.notebookId, "html") : "";
@@ -308,7 +309,7 @@ export async function downloadDocument(editor: Editor, format: DownloadFormat): 
       window.setTimeout(drop, 10 * 60_000);
     }
     // The toast shows before the print dialog takes the page.
-    window.setTimeout(() => window.print(), 300);
+    window.setTimeout(() => window.print(), format === "pdf" ? 300 : 0);
     return;
   }
   const title = documentTitle(editor);
