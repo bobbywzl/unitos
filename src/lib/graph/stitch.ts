@@ -28,7 +28,7 @@ import { ensureSkeleton, type Skeleton } from "@/lib/graph/skeleton";
 import { jevRouteParts, jevSelectLines } from "@/lib/graph/stitch-jev";
 import { jevEnabled, mapLimit } from "@/lib/jev";
 import { rank } from "@/lib/graph/rank";
-import { STITCH_LINKS_MAX, STITCH_LINKS_PER_PASSAGE, STITCH_SOURCES_PER_PART } from "@/lib/graph/stitch-limits";
+import { STITCH_LINKS_MAX, STITCH_LINKS_PER_PART, STITCH_LINKS_PER_PASSAGE, STITCH_SOURCES_PER_PART } from "@/lib/graph/stitch-limits";
 import { stitchPrompt, stitchRoutePrompt, stitchSelectPrompt, type StitchDocumentCtx } from "@/lib/prompts/stitch";
 import type { StitchDocument, StitchResult } from "@/lib/types";
 import { transcriptIsStale } from "@/lib/video/types";
@@ -1044,6 +1044,11 @@ export async function stitch(input: {
   // the strongest first, and the rest of a passage's links are left out.
   const perPassage = new Map<string, number>();
   const kept: LinkEnds[] = [];
+  // A pair's links spread over the parts of each document
+  // (STITCH_LINKS_PER_PART): a part of a document takes one link to one
+  // other document, so a command's links never crowd into one part.
+  const partOf = partsOfBlocks(rendered.map((r) => r.blocks));
+  const perPart = new Map<string, number>();
   for (const link of proposed) {
     if (linkCount >= MAX_LINKS) break;
     const from = resolveQuote(blockByRef, link.fromBlockId, link.fromQuote);
@@ -1062,6 +1067,12 @@ export async function stitch(input: {
       (perPassage.get(to.blockId) ?? 0) >= STITCH_LINKS_PER_PASSAGE
     )
       continue;
+    const partKeys = [
+      [partOf.get(from.blockId), to.documentId],
+      [partOf.get(to.blockId), from.documentId],
+    ].flatMap(([part, other]) => (part ? [`${part}|${other}`] : []));
+    if (partKeys.some((k) => (perPart.get(k) ?? 0) >= STITCH_LINKS_PER_PART)) continue;
+    for (const k of partKeys) perPart.set(k, (perPart.get(k) ?? 0) + 1);
     perPassage.set(from.blockId, (perPassage.get(from.blockId) ?? 0) + 1);
     perPassage.set(to.blockId, (perPassage.get(to.blockId) ?? 0) + 1);
     seen.add(key);
@@ -1280,4 +1291,21 @@ export function overlappingLinks(a: LinkEnds, b: LinkEnds): boolean {
     (overlappingPassages(a.from, b.from) && overlappingPassages(a.to, b.to)) ||
     (overlappingPassages(a.from, b.to) && overlappingPassages(a.to, b.from))
   );
+}
+
+/** The part each block sits in, for the spread of a command's links: the
+    id of the last heading at or before the block, "start:<first block>"
+    before the first heading. A document with fewer than two headings has no
+    parts, and none of its blocks is in the map. */
+export function partsOfBlocks(documents: { id: string; type: string }[][]): Map<string, string> {
+  const partOf = new Map<string, string>();
+  for (const blocks of documents) {
+    if (blocks.filter((b) => b.type === "HEADING").length < 2) continue;
+    let part = `start:${blocks[0].id}`;
+    for (const block of blocks) {
+      if (block.type === "HEADING") part = block.id;
+      partOf.set(block.id, part);
+    }
+  }
+  return partOf;
 }
