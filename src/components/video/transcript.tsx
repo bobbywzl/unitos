@@ -141,7 +141,6 @@ export function TranscriptEmpty({
   failedMessage,
   onTranscribe,
   onPaste,
-  pasteHelp,
 }: {
   documentId: string;
   audio: boolean;
@@ -152,8 +151,6 @@ export function TranscriptEmpty({
   onTranscribe: () => void;
   /** Stores a pasted transcript; resolves true when it landed. */
   onPaste: (text: string) => Promise<boolean>;
-  /** How to copy the transcription from where the video is; null = no tip. */
-  pasteHelp: string | null;
 }) {
   const t = useT();
   const { canEdit } = useCollab();
@@ -273,7 +270,6 @@ export function TranscriptEmpty({
                 onChange={(e) => setPasteText(e.target.value)}
                 placeholder={t("video.pastePlaceholder")}
                 aria-label={t("video.pastePlaceholder")}
-                data-tip={pasteHelp ?? undefined}
                 rows={8}
                 className={`w-full resize-y rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed outline-none placeholder:text-sand-500 ${
                   over ? "bg-clay-100 ring-2 ring-clay" : "bg-sand-100"

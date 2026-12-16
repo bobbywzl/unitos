@@ -115,8 +115,6 @@ export const en = {
   triedSoFar: "Tried: {list}",
   transcriptionFailed: "Transcription failed",
   lastRunUnfinished: "The last run did not finish.",
-  pasteHelpYoutube:
-    "On YouTube: ...more under the video, Show transcript, select all the lines, copy.",
   pastePlaceholder: "Paste the transcription, or drop a file",
   chooseFile: "Choose file",
   editTranscript: "Edit",

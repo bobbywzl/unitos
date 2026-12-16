@@ -1059,7 +1059,6 @@ export function VideoPane({
             failedMessage={transcriptFailedMessage}
             onTranscribe={() => void transcribe()}
             onPaste={pasteTranscript}
-            pasteHelp={video.kind === "YOUTUBE" ? t("video.pasteHelpYoutube") : null}
           />
         )}
         {transcript.length > 0 && transcriptFailedMessage && (

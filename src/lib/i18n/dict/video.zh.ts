@@ -104,8 +104,6 @@ export const zh: Record<keyof typeof en, string> = {
   triedSoFar: "已尝试：{list}",
   transcriptionFailed: "转写失败",
   lastRunUnfinished: "上一次转写没有完成。",
-  pasteHelpYoutube:
-    "在 YouTube：视频下方的“…更多”，“显示转录稿”，全选各行，复制。",
   pastePlaceholder: "粘贴逐字稿，或拖入文件",
   chooseFile: "选择文件",
   editTranscript: "编辑",
