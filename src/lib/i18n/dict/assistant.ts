@@ -58,7 +58,7 @@ export const en = {
   conversationUnpin: "Unpin",
   conversationPinFailed: "Not pinned. Try again.",
   conversationsLoading: "Loading conversations…",
-  conversationsEmpty: "No conversations yet. Ask something to start one.",
+  conversationsEmpty: "No conversations yet.",
   conversationOpenTitle: "Open this conversation",
   conversationDelete: "Delete this conversation",
   conversationDeleteFailed: "Not deleted. The conversation is back; try again.",

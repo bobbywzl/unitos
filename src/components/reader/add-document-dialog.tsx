@@ -525,7 +525,7 @@ export function AddDocumentDialog({
                 ref={urlRef}
                 value={url}
                 onChange={(e) => typeUrl(e.target.value)}
-                placeholder="https://…"
+                placeholder={t("panes.pasteLink")}
                 data-autofocus={caret && !projectTitle ? "" : undefined}
                 aria-label={t("panes.documentUrl")}
                 data-track="add-url"

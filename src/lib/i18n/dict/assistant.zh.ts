@@ -51,7 +51,7 @@ export const zh: Record<keyof typeof en, string> = {
   conversationUnpin: "取消置顶",
   conversationPinFailed: "没有置顶，请重试。",
   conversationsLoading: "正在加载对话…",
-  conversationsEmpty: "还没有对话。提个问题就开始了。",
+  conversationsEmpty: "还没有对话。",
   conversationOpenTitle: "打开这段对话",
   conversationDelete: "删除这段对话",
   conversationDeleteFailed: "没有删除。对话已恢复，请重试。",

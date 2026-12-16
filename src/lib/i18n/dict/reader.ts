@@ -154,10 +154,8 @@ export const en = {
   fontSerif: "Serif",
   fontMono: "Mono",
   backToReading: "Back",
-  editHint:
-    "Double-click any paragraph to edit it. Click the title to edit it. Click a figure, or hold and draw a small circle on a table, for its tools.",
-  touchHint:
-    "Draw a finger along a line to select its words, or hold a word and drag the handles. The tools open next to the selection. Double-tap any paragraph to edit it. Tap the title to edit it. Tap a figure, or hold and draw a small circle on a table, for its tools.",
+  editHint: "Double-click a paragraph to edit it.",
+  touchHint: "Slide a finger along a line to select. Double-tap a paragraph to edit it.",
   jot: "Jot",
   jotOnHint: "Jot",
   jotPen: "Pen",
@@ -168,8 +166,8 @@ export const en = {
   jotUndo: "Undo",
   jotDone: "Done",
   jotOffHint: "Done",
-  editHintSlides: "Double-click a line of a slide to edit it. Enter saves, Esc puts it back. Click the title to edit it.",
-  editHintSheets: "Double-click a cell to edit it. Enter saves, Esc puts it back. Click the title to edit it.",
+  editHintSlides: "Double-click a line to edit it.",
+  editHintSheets: "Double-click a cell to edit it.",
   formulaCell: "This cell is a formula: it computes its value. Edit the cells it reads.",
   documentTitle: "Document title",
   renameDocumentTitle: "Rename",

@@ -256,6 +256,7 @@ export const en = {
   untitledDocument: "Untitled document",
   urlHint: "Any link",
   documentUrl: "Document URL",
+  pasteLink: "Paste a link",
   queuedCount: "{n} queued",
   queueNotAdded: "Not added",
   queueHint: "Add more links or files, then press Continue. Each opens on its own page.",

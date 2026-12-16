@@ -230,6 +230,7 @@ export const zh: Record<keyof typeof en, string> = {
   untitledDocument: "未命名文档",
   urlHint: "任意链接",
   documentUrl: "文档 URL",
+  pasteLink: "粘贴链接",
   queuedCount: "已加入 {n} 项",
   queueNotAdded: "未添加",
   queueHint: "继续添加链接或文件，然后按继续。每项在自己的页面打开。",

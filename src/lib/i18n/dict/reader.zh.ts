@@ -132,10 +132,8 @@ export const zh: Record<keyof typeof en, string> = {
   fontSerif: "衬线",
   fontMono: "等宽",
   backToReading: "返回",
-  editHint:
-    "双击任意段落即可编辑。点击标题即可编辑。点击插图，或在表格上按住并画一个小圈，可打开它的工具。",
-  touchHint:
-    "用手指沿一行划过即可选中其中的词，也可以长按一个词并拖动选择柄；工具出现在选中内容旁边。双击任意段落即可编辑。点击标题即可编辑。点击插图，或在表格上按住并画一个小圈，可打开它的工具。",
+  editHint: "双击段落即可编辑。",
+  touchHint: "手指沿一行划过即可选中。双击段落即可编辑。",
   jot: "写画",
   jotOnHint: "写画",
   jotPen: "笔",
@@ -146,8 +144,8 @@ export const zh: Record<keyof typeof en, string> = {
   jotUndo: "撤销",
   jotDone: "完成",
   jotOffHint: "完成",
-  editHintSlides: "双击幻灯片的一行即可编辑。回车保存，Esc 恢复原样。点击标题即可编辑。",
-  editHintSheets: "双击一个单元格即可编辑。回车保存，Esc 恢复原样。点击标题即可编辑。",
+  editHintSlides: "双击一行即可编辑。",
+  editHintSheets: "双击单元格即可编辑。",
   formulaCell: "这个单元格是公式：它的值由计算得出。请编辑它引用的单元格。",
   documentTitle: "文档标题",
   renameDocumentTitle: "重命名",
