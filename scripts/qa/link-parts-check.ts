@@ -1,6 +1,6 @@
 // The links panel's groups (lib/graph/link-parts.ts): run with
 //   npx tsx scripts/qa/link-parts-check.ts
-import { groupByDocument, groupByPart, partAt } from "../../src/lib/graph/link-parts";
+import { groupByDocument, linkPlace, partAt } from "../../src/lib/graph/link-parts";
 import type { GraphEdge, GraphEdgeLink } from "../../src/lib/types";
 
 let failed = 0;
@@ -37,11 +37,10 @@ function link(id: string, over: Partial<GraphEdgeLink>): GraphEdgeLink {
     toPart: null,
     reason: null,
     recommended: false,
-    stitch: false,
     ...over,
   };
 }
-const edge = (a: string, b: string, links: GraphEdgeLink[]): GraphEdge => ({ a, b, accepted: links.length, recommended: 0, stitch: 0, links });
+const edge = (a: string, b: string, links: GraphEdgeLink[]): GraphEdge => ({ a, b, accepted: links.length, recommended: 0, links });
 const edges = [
   edge("a", "b", [
     link("1", { fromPart: parts[1] }),
@@ -57,19 +56,19 @@ const edges = [
   edge("b", "c", [link("10", { fromDocumentId: "b", toDocumentId: "c" })]),
 ];
 check(
-  "groups in reading order, documents by count",
-  groupByPart("a", edges).map((g) => [g.kind, g.title, g.count, g.documents.map((d) => `${d.otherId}:${d.links.map((l) => l.id).join(",")}`)]),
-  [
-    ["whole", null, 2, ["b:3,6"]],
-    ["start", null, 1, ["b:4"]],
-    ["part", "One", 2, ["b:2", "a:9"]],
-    ["part", "Two", 4, ["b:1,5", "c:7,8"]],
-  ],
+  "by document, most links first, each in reading order",
+  groupByDocument("a", edges).map((d) => `${d.otherId}:${d.links.map((l) => l.id).join(",")}`),
+  ["b:3,6,4,2,1,5", "c:7,8", "a:9"],
 );
 check(
-  "by document alone",
-  groupByDocument("a", edges).map((d) => `${d.otherId}:${d.links.length}`),
-  ["b:6", "c:2", "a:1"],
+  "the place of each end in this document",
+  edges[0].links.map((l) => { const p = linkPlace("a", l); return `${l.id}:${p.kind}:${p.title ?? ""}`; }),
+  ["1:part:Two", "2:part:One", "3:whole:", "4:start:", "5:part:Two", "6:whole:"],
 );
-check("a document with no links", groupByPart("z", edges), []);
+check(
+  "only the links that pass",
+  groupByDocument("a", edges, (l) => l.id === "7" || l.id === "9").map((d) => `${d.otherId}:${d.links.map((l) => l.id).join(",")}`),
+  ["c:7", "a:9"],
+);
+check("a document with no links", groupByDocument("z", edges), []);
 process.exit(failed ? 1 : 0);

@@ -10,18 +10,19 @@ import { useT } from "@/components/lang-provider";
 import { clipWords } from "@/lib/markdown-preview";
 import { graphNavigate } from "@/components/graph/graph-history";
 import { LinkDetail, type LinkEndName } from "@/components/graph/link-detail";
-import { groupByDocument, groupByPart } from "@/lib/graph/link-parts";
+import { groupByDocument, linkPlace, type DocumentGroup } from "@/lib/graph/link-parts";
 import { storeLinkPick } from "@/lib/links/pick";
 
 // The links panel (SPEC.md §13): the box at the right of the graph that a
-// click on a node or on a curve opens. A node's panel lists every link of
-// that document in folded groups: by the part of the document the link
-// sits in, then by the document at the other end. A group opens on a click.
-// A document with no parts lists the other documents alone. A curve's panel
-// lists the links of its pair. A row opens the link: why it was made and the
-// passage at each end. An editor adds a link to another document here and
-// removes one: the red ✕ asks first. A recommended link takes Accept or
-// Dismiss.
+// click on a node or on a curve opens. It lists the links under Links and
+// the recommended links under Recommended, each with the line the graph
+// draws for it. A node's panel folds each list into one group per document
+// at the other end; a group opens on a click, and its rows stand in the
+// reading order of the panel's document, each run under the name of its
+// part. A curve's panel lists the links of its pair. A row opens the link:
+// why it was made and the passage at each end. An editor adds a link to
+// another document here and removes one: the red ✕ asks first. A recommended
+// link takes Accept or Dismiss.
 
 /** What the panel shows: one document's links, or one pair's. */
 export type LinkSelection = { nodeId: string } | { a: string; b: string };
@@ -79,18 +80,15 @@ export function LinkPanel({
   const router = useRouter();
   const { canEdit } = useCollab();
   const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
-  // The groups the reader opened ("part" and "part|document" keys). Every
-  // group starts folded, but the ones that hold the link the panel opens on.
+  // The groups the reader opened ("links|document" and
+  // "recommended|document" keys). Every group starts folded, but the one
+  // that holds the link the panel opens on.
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => {
     const open = new Set<string>();
     if (!initialOpenId || !("nodeId" in selection)) return open;
-    for (const part of groupByPart(selection.nodeId, edges)) {
-      for (const d of part.documents) {
-        if (!d.links.some((l) => l.id === initialOpenId)) continue;
-        open.add(part.key);
-        open.add(`${part.key}|${d.otherId}`);
-        open.add(`|${d.otherId}`);
-      }
+    for (const d of groupByDocument(selection.nodeId, edges)) {
+      const link = d.links.find((l) => l.id === initialOpenId);
+      if (link) open.add(`${link.recommended ? "recommended" : "links"}|${d.otherId}`);
     }
     return open;
   });
@@ -102,15 +100,12 @@ export function LinkPanel({
   const titleOf = new Map(nodes.map((n) => [n.id, n.title]));
   const nodeId = "nodeId" in selection ? selection.nodeId : null;
   const pair = "a" in selection ? selection : null;
-  // One group per document at the other end; a pair is one group.
-  const groups = edges
-    .filter((e) => (nodeId ? e.a === nodeId || e.b === nodeId : e.a === pair?.a && e.b === pair?.b))
-    .map((e) => ({ edge: e, otherId: nodeId ? (e.a === nodeId ? e.b : e.a) : e.b }))
-    .sort((x, y) => y.edge.links.length - x.edge.links.length);
-  const count = groups.reduce((sum, g) => sum + g.edge.links.length, 0);
-  const parts = nodeId ? groupByPart(nodeId, edges) : [];
-  // A document with no parts: the other documents alone.
-  const byPart = parts.some((p) => p.kind === "part");
+  const shown = edges.filter((e) => (nodeId ? e.a === nodeId || e.b === nodeId : e.a === pair?.a && e.b === pair?.b));
+  const every = shown.flatMap((e) => e.links);
+  const made = every.filter((l) => !l.recommended);
+  const recommended = every.filter((l) => l.recommended);
+  // A document with parts names the part over each run of rows.
+  const byPart = nodeId !== null && every.some((l) => linkPlace(nodeId, l).kind === "part");
 
   function toggleGroup(key: string) {
     setOpenGroups((prev) => {
@@ -120,42 +115,93 @@ export function LinkPanel({
     });
   }
 
-  // One folded group's head: the chevron, the name, and how many links.
-  function groupHead(key: string, label: string, n: number, level: "part" | "document") {
-    const isOpen = openGroups.has(key);
+  // One list's head: the line the graph draws for it, its name, how many.
+  function listHead(kind: "links" | "recommended", n: number) {
     return (
-      <button
-        onClick={() => toggleGroup(key)}
-        data-track={level === "part" ? "graph-panel-part" : "graph-panel-other"}
-        data-link-group={key}
-        aria-expanded={isOpen}
-        className={`flex w-full items-center gap-2 rounded-[14px] px-3 py-2 text-left text-[13px] font-semibold hover:bg-clay-100 hover:text-clay-800 ${
-          level === "part" ? "bg-card text-sand-800 shadow-soft" : "bg-sand-200 text-sand-700"
-        }`}
-      >
-        <ChevronRightIcon size={13} className={`shrink-0 transition-transform ${isOpen ? "rotate-90" : ""}`} />
-        <span className="min-w-0 flex-1 truncate">{label}</span>
+      <h2 data-link-list={kind} className="flex items-center gap-2 px-1 pt-1 text-[12.5px] font-semibold text-sand-800">
+        <svg width="26" height="8" aria-hidden className="shrink-0">
+          <path
+            d="M 2 4 H 24"
+            stroke={kind === "links" ? "var(--clay-600)" : "var(--sand-500)"}
+            strokeWidth={kind === "links" ? 3 : 2.4}
+            strokeLinecap="round"
+            strokeDasharray={kind === "links" ? undefined : "0.01 7"}
+          />
+        </svg>
+        {t(kind === "links" ? "panels.links" : "panes.linkRecommended")}
         <span className="text-[12px] font-normal text-sand-500">{n}</span>
-      </button>
+      </h2>
     );
   }
 
+  // The rows of one group, each run under the name of its part.
+  function rows(links: GraphEdgeLink[]) {
+    let last: string | null = null;
+    return links.map((l) => {
+      if (!nodeId || !byPart) return row(l);
+      const place = linkPlace(nodeId, l);
+      const label =
+        place.kind === "whole"
+          ? t("panes.linkEndWholeDocument")
+          : place.kind === "start"
+            ? t("panes.linkPartStart")
+            : t("panes.linkPart", { part: place.title ?? "" });
+      const head = label === last ? null : label;
+      last = label;
+      return (
+        <div key={l.id} className="flex flex-col gap-1.5">
+          {head && (
+            <span data-link-part className="truncate px-1 pt-0.5 text-[11px] text-sand-500">
+              {head}
+            </span>
+          )}
+          {row(l)}
+        </div>
+      );
+    });
+  }
+
   // The documents at the other end, each a folded group of its links.
-  function documentGroups(partKey: string, documents: { otherId: string; links: GraphEdgeLink[] }[]) {
+  function documentGroups(kind: "links" | "recommended", documents: DocumentGroup[]) {
     return documents.map((d) => {
-      const key = `${partKey}|${d.otherId}`;
+      const key = `${kind}|${d.otherId}`;
+      const isOpen = openGroups.has(key);
       return (
         <section key={key} className="flex flex-col gap-2">
-          {groupHead(
-            key,
-            d.otherId === nodeId ? t("panes.linkSameDocument") : (titleOf.get(d.otherId) ?? ""),
-            d.links.length,
-            "document",
-          )}
-          {openGroups.has(key) && d.links.map(row)}
+          <button
+            onClick={() => toggleGroup(key)}
+            data-track="graph-panel-other"
+            data-link-group={key}
+            aria-expanded={isOpen}
+            className="flex w-full items-center gap-2 rounded-[14px] bg-card px-3 py-2 text-left text-[13px] font-semibold text-sand-800 shadow-soft hover:bg-clay-100 hover:text-clay-800"
+          >
+            <ChevronRightIcon size={13} className={`shrink-0 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+            <span className="min-w-0 flex-1 truncate">
+              {d.otherId === nodeId ? t("panes.linkSameDocument") : (titleOf.get(d.otherId) ?? "")}
+            </span>
+            <span className="text-[12px] font-normal text-sand-500">{d.links.length}</span>
+          </button>
+          {isOpen && <div className="flex flex-col gap-2 pl-3">{rows(d.links)}</div>}
         </section>
       );
     });
+  }
+
+  // One list: its head, then the groups of a document's panel, or the rows
+  // of a pair's.
+  function list(kind: "links" | "recommended", links: GraphEdgeLink[]) {
+    if (links.length === 0) return null;
+    return (
+      <section className="flex flex-col gap-2">
+        {listHead(kind, links.length)}
+        {nodeId
+          ? documentGroups(
+              kind,
+              groupByDocument(nodeId, edges, (l) => l.recommended === (kind === "recommended")),
+            )
+          : links.map(row)}
+      </section>
+    );
   }
   const title = nodeId
     ? (titleOf.get(nodeId) ?? "")
@@ -222,31 +268,24 @@ export function LinkPanel({
             </button>
           )}
         </div>
-        {l.recommended && (
-          <div className="mt-2 flex items-center gap-2">
-            <span className="mr-auto rounded-full bg-clay-100 px-2 py-0.5 text-[11px] font-semibold text-clay-800">
-              {t("panes.linkRecommended")}
-            </span>
-            {canEdit && (
-              <>
-                <button
-                  onClick={() => void run(() => api(`/api/links/${l.id}`, "PATCH", { accept: true }))}
-                  data-track="link-accept"
-                  disabled={busy}
-                  className="rounded-full bg-sage-600 px-3 py-1 text-[12px] font-semibold text-sage-fg hover:bg-sage-700 disabled:opacity-40"
-                >
-                  {t("panes.acceptLink")}
-                </button>
-                <button
-                  onClick={() => void run(() => api(`/api/links/${l.id}`, "DELETE"))}
-                  data-track="link-dismiss"
-                  disabled={busy}
-                  className={PANEL_BUTTON}
-                >
-                  {t("panes.dismissLink")}
-                </button>
-              </>
-            )}
+        {l.recommended && canEdit && (
+          <div className="mt-2 flex items-center justify-end gap-2">
+            <button
+              onClick={() => void run(() => api(`/api/links/${l.id}`, "PATCH", { accept: true }))}
+              data-track="link-accept"
+              disabled={busy}
+              className="rounded-full bg-sage-600 px-3 py-1 text-[12px] font-semibold text-sage-fg hover:bg-sage-700 disabled:opacity-40"
+            >
+              {t("panes.acceptLink")}
+            </button>
+            <button
+              onClick={() => void run(() => api(`/api/links/${l.id}`, "DELETE"))}
+              data-track="link-dismiss"
+              disabled={busy}
+              className={PANEL_BUTTON}
+            >
+              {t("panes.dismissLink")}
+            </button>
           </div>
         )}
         {confirmId === l.id && (
@@ -295,27 +334,22 @@ export function LinkPanel({
 
   return (
     <aside data-track-surface="graph-links" data-link-panel className={PANEL_SHELL}>
-      <PanelHead title={title} count={count} onClose={onClose} />
-      {nodeId && (
+      <PanelHead title={title} onClose={onClose} />
+      {nodeId && canEdit && targets.length > 0 && (
         <div className="flex items-center gap-2 px-1">
-          <button onClick={() => open(nodeId)} data-track="graph-open-document" className={PANEL_BUTTON}>
-            {t("panes.linkOpenDocument")}
+          <button
+            onClick={() => onAddingChange(!adding)}
+            data-track="graph-link-add"
+            aria-pressed={adding}
+            className={
+              adding
+                ? "flex items-center gap-1 rounded-full bg-clay px-3 py-1 text-[12px] font-semibold text-clay-fg shadow-soft"
+                : `flex items-center gap-1 ${PANEL_BUTTON}`
+            }
+          >
+            <PlusIcon size={12} />
+            {t("panes.linkAdd")}
           </button>
-          {canEdit && targets.length > 0 && (
-            <button
-              onClick={() => onAddingChange(!adding)}
-              data-track="graph-link-add"
-              aria-pressed={adding}
-              className={
-                adding
-                  ? "flex items-center gap-1 rounded-full bg-clay px-3 py-1 text-[12px] font-semibold text-clay-fg shadow-soft"
-                  : `flex items-center gap-1 ${PANEL_BUTTON}`
-              }
-            >
-              <PlusIcon size={12} />
-              {t("panes.linkAdd")}
-            </button>
-          )}
         </div>
       )}
       {errorText && <p className="px-1 text-[12.5px] text-red-600">{errorText}</p>}
@@ -352,26 +386,9 @@ export function LinkPanel({
         </div>
       )}
 
-      {count === 0 && !adding && <p className="px-1 text-[13px] text-sand-600">{t("panes.linkNone")}</p>}
-      {!nodeId && groups.map(({ edge }) => (
-        <section key={`${edge.a}|${edge.b}`} className="flex flex-col gap-2">
-          {edge.links.map(row)}
-        </section>
-      ))}
-      {nodeId && !byPart && documentGroups("", groupByDocument(nodeId, edges))}
-      {nodeId &&
-        byPart &&
-        parts.map((p) => (
-          <section key={p.key} className="flex flex-col gap-2">
-            {groupHead(
-              p.key,
-              p.kind === "whole" ? t("panes.linkEndWholeDocument") : p.kind === "start" ? t("panes.linkPartStart") : (p.title ?? ""),
-              p.count,
-              "part",
-            )}
-            {openGroups.has(p.key) && <div className="flex flex-col gap-2 pl-3">{documentGroups(p.key, p.documents)}</div>}
-          </section>
-        ))}
+      {every.length === 0 && !adding && <p className="px-1 text-[13px] text-sand-600">{t("panes.linkNone")}</p>}
+      {list("links", made)}
+      {list("recommended", recommended)}
     </aside>
   );
 }

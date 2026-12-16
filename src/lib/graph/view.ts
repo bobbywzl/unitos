@@ -43,7 +43,7 @@ export async function documentsGraph(
   documents: { id: string; title: string; hasVideo: boolean; generated?: boolean }[],
 ): Promise<{ nodes: GraphNode[]; edges: GraphEdge[]; recommended: RecommendedLinkView[] }> {
   const ids = documents.map((d) => d.id);
-  const [links, recommendedRows] = await Promise.all([
+  const [links, proposedRows] = await Promise.all([
     db.docLink.findMany({
       where: { fromDocumentId: { in: ids }, toDocumentId: { in: ids } },
       orderBy: [{ recommended: "asc" }, { createdAt: "asc" }],
@@ -61,14 +61,21 @@ export async function documentsGraph(
         toNoteId: true,
         fromWhole: true,
         recommended: true,
+        acceptedAt: true,
         reason: true,
         quotedText: true,
         toQuotedText: true,
       },
     }),
+    // The recommended links, and the links that may be Stitch links: those
+    // are recommended links too (lib/links/stitch-link.ts), told below.
     db.docLink.findMany({
-      where: { recommended: true, fromDocumentId: { in: ids }, toDocumentId: { in: ids } },
-      orderBy: { createdAt: "desc" },
+      where: {
+        fromDocumentId: { in: ids },
+        toDocumentId: { in: ids },
+        OR: [{ recommended: true }, { acceptedAt: null, fromDocument: { generatedCommand: { not: null } } }],
+      },
+      orderBy: [{ recommended: "desc" }, { createdAt: "desc" }],
       include: {
         fromDocument: { select: { title: true } },
         toDocument: { select: { title: true } },
@@ -76,6 +83,10 @@ export async function documentsGraph(
       },
     }),
   ]);
+  const generatedIds = new Set(documents.filter((d) => d.generated).map((d) => d.id));
+  const recommendedRows = proposedRows.filter(
+    (l) => l.recommended || isStitchLink(l, generatedIds.has(l.fromDocumentId)),
+  );
   // The block each end's quote sits in: the passage an expanded link shows
   // around the quote (SPEC.md §13). A block a re-parse replaced is gone
   // until the reader opens the document and the link heals; the end then
@@ -93,18 +104,22 @@ export async function documentsGraph(
   const partOf = await linkParts(endBlocks);
   const ends = await linkEnds(notebookId, [...links, ...recommendedRows], blockText);
   const titleOf = new Map(documents.map((d) => [d.id, d.title]));
-  const nodes: GraphNode[] = documents.map((d) => ({ id: d.id, title: d.title, hasVideo: d.hasVideo }));
+  const nodes: GraphNode[] = documents.map((d) => ({
+    id: d.id,
+    title: d.title,
+    hasVideo: d.hasVideo,
+    generated: d.generated ?? false,
+  }));
   const edgeByPair = new Map<string, GraphEdge>();
   // A link with both ends in one document is an edge from the node to
   // itself: a loop on that node (SPEC.md §13).
-  const generatedIds = new Set(documents.filter((d) => d.generated).map((d) => d.id));
   for (const link of links) {
     const [a, b] = [link.fromDocumentId, link.toDocumentId].sort();
-    const edge = edgeByPair.get(`${a}|${b}`) ?? { a, b, accepted: 0, recommended: 0, stitch: 0, links: [] };
-    const stitch = isStitchLink(link, generatedIds.has(link.fromDocumentId));
-    if (link.recommended) edge.recommended++;
+    const edge = edgeByPair.get(`${a}|${b}`) ?? { a, b, accepted: 0, recommended: 0, links: [] };
+    // A Stitch link is a recommended link until a reader accepts it.
+    const recommended = link.recommended || isStitchLink(link, generatedIds.has(link.fromDocumentId));
+    if (recommended) edge.recommended++;
     else edge.accepted++;
-    if (stitch) edge.stitch++;
     edge.links.push({
       id: link.id,
       fromDocumentId: link.fromDocumentId,
@@ -119,8 +134,7 @@ export async function documentsGraph(
       fromPart: partOf(link.fromBlockId),
       toPart: link.toBlockId ? partOf(link.toBlockId) : null,
       reason: link.reason,
-      recommended: link.recommended,
-      stitch,
+      recommended,
     });
     edgeByPair.set(`${a}|${b}`, edge);
   }
