@@ -40,11 +40,14 @@ export function WorkCard({
   onLeave,
   offline,
   prefetchPage = false,
+  className = "",
 }: {
   work: WorkItem;
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => void;
   onLeave?: (id: string) => void;
+  // The deck's cover: its width and its place in the sliding row (project-deck.tsx).
+  className?: string;
   // The card prefetches its reader page whole (the first card does).
   prefetchPage?: boolean;
   // Offline copy (SPEC.md §17, Unitos Ultra): the card's state and the toggle.
@@ -90,7 +93,7 @@ export function WorkCard({
   useEscapeLayer(menuOpen, () => setMenuOpen(false));
 
   return (
-    <li className="work relative list-none">
+    <li className={`work relative list-none ${className}`}>
       <Instruments />
 
       <Link
