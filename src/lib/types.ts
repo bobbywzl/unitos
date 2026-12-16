@@ -433,6 +433,8 @@ export type GraphEdgeLink = {
   fromPart: { title: string; order: number } | null;
   toPart: { title: string; order: number } | null;
   reason: string | null;
+  /** The link title AI wrote for a link with no description. */
+  title: string | null;
   /** A recommended link: awaiting Accept. A Stitch link is one
       (lib/links/stitch-link.ts). */
   recommended: boolean;
@@ -466,6 +468,7 @@ export type RecommendedLinkView = {
   fromNotes: LinkNote[];
   toNotes: LinkNote[];
   reason: string | null;
+  title: string | null;
   createdById: string | null;
   replies: ReplyView[];
 };
