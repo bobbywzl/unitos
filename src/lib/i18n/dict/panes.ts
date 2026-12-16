@@ -593,4 +593,15 @@ export const en = {
   // A figure's video that has not loaded (figure-media.tsx)
   videoLoading: "Loading the video…",
   videoNotLoading: "This figure is a video. It is not loading.",
+  // Select in the document list (document-select.tsx)
+  selectDocuments: "Select",
+  selectDone: "Done",
+  selectAll: "All",
+  selectNone: "None",
+  selectDelete: "Delete",
+  selectDeleteCount: "Delete {n}",
+  selectDeleteAsk: "Delete {n}?",
+  selectAnnotations: "{n} annotations go too.",
+  selectAnnotationsOne: "1 annotation goes too.",
+  selectEveryProject: "They leave your other projects too.",
 };
