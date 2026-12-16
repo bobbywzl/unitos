@@ -1043,6 +1043,7 @@ export async function stitch(input: {
   // A passage takes few links (STITCH_LINKS_PER_PASSAGE): the model lists
   // the strongest first, and the rest of a passage's links are left out.
   const perPassage = new Map<string, number>();
+  const kept: LinkEnds[] = [];
   for (const link of proposed) {
     if (linkCount >= MAX_LINKS) break;
     const from = resolveQuote(blockByRef, link.fromBlockId, link.fromQuote);
@@ -1053,6 +1054,9 @@ export async function stitch(input: {
     if (sameText(from.quotedText, to.quotedText)) continue;
     const key = `${from.blockId}|${from.quotedText}|${to.blockId}`;
     if (seen.has(key)) continue;
+    // Every link of a command makes a different point: a link whose two
+    // passages overlap the two passages of a link kept before it is left out.
+    if (kept.some((k) => overlappingLinks(k, { from, to }))) continue;
     if (
       (perPassage.get(from.blockId) ?? 0) >= STITCH_LINKS_PER_PASSAGE ||
       (perPassage.get(to.blockId) ?? 0) >= STITCH_LINKS_PER_PASSAGE
@@ -1061,6 +1065,7 @@ export async function stitch(input: {
     perPassage.set(from.blockId, (perPassage.get(from.blockId) ?? 0) + 1);
     perPassage.set(to.blockId, (perPassage.get(to.blockId) ?? 0) + 1);
     seen.add(key);
+    kept.push({ from, to });
     await db.docLink.create({
       data: {
         recommended: true,
@@ -1254,4 +1259,25 @@ export function sameText(a: string, b: string): boolean {
   const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const x = plain(a);
   return x !== "" && x === plain(b);
+}
+
+type PassageSpan = { blockId: string; startOffset: number; endOffset: number };
+type LinkEnds = { from: PassageSpan; to: PassageSpan };
+
+/** Two passages overlap: the same block, and more than half of the shorter
+    passage lies inside the other. */
+export function overlappingPassages(a: PassageSpan, b: PassageSpan): boolean {
+  if (a.blockId !== b.blockId) return false;
+  const shared = Math.min(a.endOffset, b.endOffset) - Math.max(a.startOffset, b.startOffset);
+  const shorter = Math.min(a.endOffset - a.startOffset, b.endOffset - b.startOffset);
+  return shorter > 0 && shared * 2 > shorter;
+}
+
+/** Two links overlap: each passage of one overlaps a passage of the other,
+    in either direction. */
+export function overlappingLinks(a: LinkEnds, b: LinkEnds): boolean {
+  return (
+    (overlappingPassages(a.from, b.from) && overlappingPassages(a.to, b.to)) ||
+    (overlappingPassages(a.from, b.to) && overlappingPassages(a.to, b.from))
+  );
 }
