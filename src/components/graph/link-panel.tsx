@@ -79,6 +79,17 @@ export function LinkPanel({
   const router = useRouter();
   const { canEdit } = useCollab();
   const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
+  // An opened link shows from its top: the panel scrolls the row's head
+  // into view, so no part of it starts above the panel's edge.
+  useEffect(() => {
+    if (!openId) return;
+    const row = document.querySelector<HTMLElement>(`[data-link-row="${CSS.escape(openId)}"]`);
+    const box = row?.closest<HTMLElement>("aside");
+    if (!row || !box) return;
+    // A row taller than the panel shows from its top; a shorter one moves
+    // only as far as it takes to show whole.
+    row.scrollIntoView({ block: row.offsetHeight > box.clientHeight ? "start" : "nearest", behavior: "smooth" });
+  }, [openId]);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -182,7 +193,7 @@ export function LinkPanel({
     // An editor's open link shows its description in the box under it.
     const boxed = isOpen && canEdit && !l.recommended && Boolean(l.reason);
     return (
-      <div key={l.id} data-link-row={l.id} className="rounded-[18px] bg-card p-3 shadow-soft">
+      <div key={l.id} data-link-row={l.id} className="scroll-mt-1 rounded-[18px] bg-card p-3 shadow-soft">
         <button
           onClick={() => {
             setOpenId(isOpen ? null : l.id);
@@ -192,7 +203,9 @@ export function LinkPanel({
           aria-expanded={isOpen}
           className="block w-full text-left hover:text-clay-800"
         >
-          {!boxed && <span className="line-clamp-2 block text-[13px] leading-snug font-semibold">{title}</span>}
+          {!boxed && (
+            <span className={`block text-[13px] leading-snug font-semibold break-words${isOpen ? "" : " line-clamp-2"}`}>{title}</span>
+          )}
         </button>
         {isOpen && (
           <div className="mt-2.5">

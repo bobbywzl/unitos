@@ -347,6 +347,16 @@ export function RecommendedLinkList({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  // An opened link shows from its top, as in the links panel.
+  useEffect(() => {
+    if (!openId) return;
+    const row = document.querySelector<HTMLElement>(`[data-link-row="${CSS.escape(openId)}"]`);
+    const box = row?.closest<HTMLElement>("aside");
+    if (!row || !box) return;
+    // A row taller than the panel shows from its top; a shorter one moves
+    // only as far as it takes to show whole.
+    row.scrollIntoView({ block: row.offsetHeight > box.clientHeight ? "start" : "nearest", behavior: "smooth" });
+  }, [openId]);
 
   async function mutate(id: string, run: () => Promise<unknown>) {
     if (busyId) return;
@@ -380,7 +390,7 @@ export function RecommendedLinkList({
       {links.map((l) => {
         const open = openId === l.id;
         return (
-        <div key={l.id} className="rounded-[18px] bg-card p-3.5 shadow-soft">
+        <div key={l.id} data-link-row={l.id} className="scroll-mt-1 rounded-[18px] bg-card p-3.5 shadow-soft">
           <button
             onClick={() => setOpenId(open ? null : l.id)}
             data-track="graph-link-expand"

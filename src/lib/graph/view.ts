@@ -258,8 +258,9 @@ type EndsRow = {
 
 /** How many annotations and notes an end lists. */
 const END_NOTES_MAX = 4;
-/** How much of an annotation's or a note's text an end shows. */
-const END_NOTE_CHARS = 240;
+// An annotation or a note at a link's end shows whole in an open link; a very
+// long one is cut here so the graph's data stays small.
+const END_NOTE_CHARS = 4_000;
 
 /** What the links panel shows at each end of a link beside its quote
     (SPEC.md §13): whether the from end is the document as a whole, and the
