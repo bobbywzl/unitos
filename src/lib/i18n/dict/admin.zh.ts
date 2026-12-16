@@ -20,7 +20,7 @@ export const zh: Record<keyof typeof en, string> = {
   feedbackEmpty: "没有反馈。",
   feedbackEmptyFiltered: "没有{filter}的反馈。",
   feedbackFrom: "来自 {name}",
-  feedbackPhoto: "此反馈的第 {n} 张图片；点击打开",
+  feedbackPhoto: "照片 {n}",
   reply: "回复",
   replyPh: "写回复。它会作为通知发送给该账户。支持 Markdown。",
   replyNoAccount: "没有可通知的账户。",
