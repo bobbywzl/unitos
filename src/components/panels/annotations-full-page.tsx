@@ -3,26 +3,18 @@
 import { formatTimeRange } from "@/lib/video/types";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { AnnotationItem, SectionView } from "@/lib/types";
 import type { AnnotationGroup } from "@/lib/annotations/load";
 import { ANNOTATION_KIND_KEY, annotationKindColor } from "@/lib/annotations/kind";
-import { sectionOf, type AnnotationSectionView } from "@/lib/annotations/sections";
-import {
-  createAnnotationSection,
-  deleteAnnotationSection,
-  placeAnnotation,
-  useAnnotationSections,
-} from "@/lib/annotations/sections-store";
 import { deleteNoteWithUndo, deletedKey, useRemovedNotes } from "@/lib/notes/undo-pill";
 import { refreshWhenOnline } from "@/lib/offline/queue";
 import { TOOL_KINDS, type ToolKind } from "@/lib/conversation";
-import { isImeKey } from "@/lib/ime";
 import type { TKey } from "@/lib/i18n/dictionaries";
 import { stripSimplifyMarkers } from "@/lib/sentences";
 import { CollabProvider, type CollabState } from "@/components/collab/collab-context";
 import { SyncRefresh } from "@/components/collab/sync-refresh";
-import { FilmIcon, PlusIcon, SparkleIcon, TrashIcon } from "@/components/icons";
+import { FilmIcon, SparkleIcon } from "@/components/icons";
 import { PinButton } from "@/components/pin-button";
 import { setAnnotationPinned, useAnnotationPins, withPins } from "@/lib/annotations/pins";
 import { pinnedFirst } from "@/lib/notes/pinned";
@@ -40,8 +32,6 @@ import {
   CONVERSATION_TITLE,
   hasConversation,
 } from "@/components/panels/annotation-card";
-import { SectionPlus } from "@/components/panels/section-plus";
-import { SectionTitle } from "@/components/panels/section-title";
 import { ToolSymbol } from "@/components/reader/block-view";
 import { ConversationView } from "@/components/reader/conversation-view";
 import { PostedUndoPill } from "@/components/outline/merge-undo";
@@ -59,7 +49,7 @@ import { inLayer, LayerSwitch, type AnnotationLayer } from "@/components/panels/
 // plus. A document's resolved comments list last in its box.
 
 export type AnnotationScope = "article" | "project" | "all";
-type SortBy = "type" | "section" | "document";
+type SortBy = "type" | "document";
 
 export type ProjectView = {
   notebookId: string;
@@ -83,9 +73,6 @@ type Box = {
   key: string;
   title: React.ReactNode;
   tiles: Tile[];
-  /** A box that takes a dropped tile: the section it places the annotation in, or null for No section. */
-  drop?: { sectionId: string | null };
-  section?: AnnotationSectionView;
 };
 
 const SORT_STORE = "unitos-annotations-sort";
@@ -124,27 +111,26 @@ export function AnnotationsFullPage({
 }) {
   const router = useRouter();
   const t = useT();
-  const sectionState = useAnnotationSections();
   const [errorText, setErrorText] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   // The annotation read as a full conversation over the page (SPEC.md §21).
   const [expandedId, setExpandedId] = useState<string | null>(null);
   // The whole text and the collapsed view keep their own annotations (SPEC.md §28).
   const [layer, setLayer] = useState<AnnotationLayer>("whole");
-  // What a box is. The reader's own choice is kept in this browser; until
-  // there is one, by section once the account has a section, else by type.
+  // What a box is: a type or a document. The reader's own choice is kept in
+  // this browser; by type until there is one. A browser that kept By section
+  // (annotation sections are gone from the app) reads as by type.
   const [chosen, setChosen] = useState<SortBy | null>(null);
   useEffect(() => {
     try {
       const stored = localStorage.getItem(SORT_STORE);
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (stored === "type" || stored === "section" || stored === "document") setChosen(stored);
+      if (stored === "type" || stored === "document") setChosen(stored);
     } catch {
       // storage unavailable: the default stands
     }
   }, []);
-  const ownSections = sectionState.sections.filter((s) => s.color === null);
-  const sortBy: SortBy = chosen ?? (ownSections.length > 0 ? "section" : "type");
+  const sortBy: SortBy = chosen ?? "type";
   function choose(next: SortBy) {
     setChosen(next);
     try {
@@ -153,11 +139,6 @@ export function AnnotationsFullPage({
       // storage unavailable: the choice lasts until the page reloads
     }
   }
-  const [naming, setNaming] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  // The tile being dragged, and the box under it.
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
 
   // A deleted annotation's tile goes at once; Undo brings it back.
   const removed = useRemovedNotes();
@@ -181,25 +162,7 @@ export function AnnotationsFullPage({
   const several = projects.length > 1;
 
   let boxes: Box[];
-  if (sortBy === "section") {
-    const sectionIdOf = (x: Tile) => (x.item.resolved ? null : (sectionOf(sectionState, x.item)?.id ?? null));
-    boxes = [
-      ...sectionState.sections.map((section) => ({
-        key: section.id,
-        title: <SectionTitle section={section} />,
-        tiles: tiles.filter((x) => sectionIdOf(x) === section.id),
-        section,
-        // A color's label holds the color's highlights; nothing is dropped on it.
-        ...(section.color === null ? { drop: { sectionId: section.id } } : {}),
-      })),
-      {
-        key: "none",
-        title: t("panels.noSection"),
-        tiles: tiles.filter((x) => sectionIdOf(x) === null),
-        drop: { sectionId: null },
-      },
-    ].filter((b) => b.key !== "none" || b.tiles.length > 0 || sectionState.sections.length === 0);
-  } else if (sortBy === "type") {
+  if (sortBy === "type") {
     // Video annotations (SPEC.md §11) have a box of their own, first.
     const onVideo = tiles.filter((x) => x.item.video !== null && !x.item.resolved);
     const rest = tiles.filter((x) => x.item.video === null || x.item.resolved);
@@ -249,105 +212,11 @@ export function AnnotationsFullPage({
     ).filter((b) => b.tiles.length > 0);
   }
 
-  const boxesRef = useRef(boxes);
-  useEffect(() => {
-    boxesRef.current = boxes;
-  });
-
-  async function place(noteId: string, sectionId: string | null) {
-    setErrorText(null);
-    try {
-      await placeAnnotation(noteId, sectionId);
-    } catch (err) {
-      setErrorText(err instanceof Error ? err.message : t("common.requestFailed"));
-    }
-  }
-
-  // A tile drags by the pointer: a ghost follows it, the box under it lights
-  // up, and the release places the annotation. A press without a move opens
-  // the annotation's card.
-  function startDrag(e: React.PointerEvent<HTMLElement>, tile: Tile) {
-    if (e.button !== 0 || e.pointerType === "touch") return;
-    const droppable = sortBy === "section";
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const source = e.currentTarget;
-    const box = source.getBoundingClientRect();
-    const grabX = e.clientX - box.left;
-    const grabY = e.clientY - box.top;
-    let ghost: HTMLElement | null = null;
-    let target: string | null = null;
-    const boxAt = (x: number, y: number) => {
-      for (const el of document.elementsFromPoint(x, y)) {
-        const box = el.closest<HTMLElement>("[data-section-drop]");
-        if (box) return box.dataset.sectionDrop ?? null;
-      }
-      return null;
-    };
-    const onMove = (ev: PointerEvent) => {
-      if (!ghost) {
-        if (!droppable || Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
-        // The tile itself follows the pointer: a copy of it, lifted and
-        // tilted, held where it was pressed.
-        ghost = source.cloneNode(true) as HTMLElement;
-        ghost.removeAttribute("data-annotation-tile");
-        ghost.style.cssText = `position:fixed;left:0;top:0;z-index:60;width:${box.width}px;height:${box.height}px;margin:0;pointer-events:none;box-shadow:var(--shadow-float);rotate:2deg;scale:1.03;opacity:1;will-change:transform;`;
-        document.body.append(ghost);
-        setDragging(tile.item.id);
-        window.getSelection()?.removeAllRanges();
-      }
-      ghost.style.transform = `translate(${ev.clientX - grabX}px, ${ev.clientY - grabY}px)`;
-      target = boxAt(ev.clientX, ev.clientY);
-      setOver(target);
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      if (!ghost) {
-        setOpenId(tile.item.id);
-        return;
-      }
-      ghost.remove();
-      setDragging(null);
-      setOver(null);
-      const box = boxesRef.current.find((b) => b.key === target);
-      if (!box?.drop || box.tiles.some((x) => x.item.id === tile.item.id)) return;
-      void place(tile.item.id, box.drop.sectionId);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-  }
-
   async function pin(id: string, pinned: boolean) {
     setErrorText(null);
     try {
       await setAnnotationPinned(id, pinned);
       refreshWhenOnline(router);
-    } catch (err) {
-      setErrorText(err instanceof Error ? err.message : t("common.requestFailed"));
-    }
-  }
-
-  async function newSection() {
-    const title = newTitle.trim();
-    if (!title) return;
-    setErrorText(null);
-    try {
-      await createAnnotationSection({ title });
-      setNaming(false);
-      setNewTitle("");
-      choose("section");
-    } catch (err) {
-      setErrorText(err instanceof Error ? err.message : t("common.requestFailed"));
-    }
-  }
-
-  async function removeSection(section: AnnotationSectionView) {
-    if (!window.confirm(t("panels.deleteSectionConfirm"))) return;
-    try {
-      await deleteAnnotationSection(section.id);
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : t("common.requestFailed"));
     }
@@ -381,7 +250,6 @@ export function AnnotationsFullPage({
   ];
   const sorts: { sort: SortBy; labelKey: TKey }[] = [
     { sort: "type", labelKey: "panels.byType" },
-    { sort: "section", labelKey: "panels.bySection" },
     { sort: "document", labelKey: "panels.byDocument" },
   ];
   const home = projects[0];
@@ -429,13 +297,6 @@ export function AnnotationsFullPage({
                 showKind
                 notebookId={open.project.notebookId}
                 menu={
-                  <>
-                    <SectionPlus
-                      noteId={open.item.id}
-                      kind={open.item.kind}
-                      color={open.item.color}
-                      className="flex size-6 items-center justify-center rounded-full text-sand-600 hover:bg-card hover:text-clay-800"
-                    />
                     <AnnotationMenu
                       annotation={open.item}
                       notebookId={open.project.notebookId}
@@ -443,7 +304,6 @@ export function AnnotationsFullPage({
                       sections={open.project.sections}
                       onDelete={deleteAnnotation}
                     />
-                  </>
                 }
               >
                 <AnnotationBody annotation={open.item} />
@@ -498,41 +358,17 @@ export function AnnotationsFullPage({
 
       <div className="columns-1 gap-5 pt-[22px] md:columns-2 xl:columns-3">
         {boxes.map((box) => {
-          const lit = dragging !== null && over === box.key && box.drop !== undefined;
           return (
             <section
               key={box.key}
               data-annotation-box={box.key}
-              data-section-drop={box.drop ? box.key : undefined}
-              className={`group/box mb-5 flex break-inside-avoid flex-col gap-3 rounded-[28px] border-2 p-4 transition-[background-color,border-color,box-shadow] duration-200 ${
-                lit
-                  ? "border-clay bg-clay-100 shadow-float"
-                  : dragging !== null && box.drop
-                    ? "border-sand-300 bg-sand-100"
-                    : "border-transparent bg-sand-100"
-              }`}
+              className="mb-5 flex break-inside-avoid flex-col gap-3 rounded-[28px] bg-sand-100 p-4"
             >
               <div className="flex items-center gap-2 px-1">
                 <span className="min-w-0 font-display text-[19px]">{box.title}</span>
                 <span className="text-[12.5px] text-sand-600">{box.tiles.length}</span>
-                {box.section && (
-                  <button
-                    type="button"
-                    onClick={() => void removeSection(box.section!)}
-                    data-track="annotation-section-delete"
-                    aria-label={t("panels.deleteSection")}
-                    data-tip={t("panels.deleteSection")}
-                    className="ml-auto flex size-7 items-center justify-center rounded-full text-sand-500 opacity-0 group-hover/box:opacity-100 hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100"
-                  >
-                    <TrashIcon size={13} />
-                  </button>
-                )}
               </div>
-              {box.tiles.length === 0 ? (
-                <p className="rounded-2xl bg-card/60 px-3 py-5 text-center text-[12.5px] text-sand-500">
-                  {box.drop ? t("panels.dropHere") : ""}
-                </p>
-              ) : (
+              {box.tiles.length > 0 && (
                 <div className="grid grid-cols-2 gap-2.5">
                   {box.tiles.map((x) => (
                     <AnnotationTile
@@ -540,8 +376,6 @@ export function AnnotationsFullPage({
                       tile={x}
                       showProject={several}
                       showDocument={sortBy !== "document"}
-                      lifted={dragging === x.item.id}
-                      onPointerDown={(e) => startDrag(e, x)}
                       onOpen={() => setOpenId(x.item.id)}
                       onPin={(pinned) => void pin(x.item.id, pinned)}
                     />
@@ -551,43 +385,6 @@ export function AnnotationsFullPage({
             </section>
           );
         })}
-        {/* A new section: the box that makes one. */}
-        <section className="mb-5 break-inside-avoid rounded-[28px] bg-card p-4 shadow-soft transition-colors hover:bg-clay-100">
-          {naming ? (
-            <input
-              autoFocus
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              onBlur={() => !newTitle.trim() && setNaming(false)}
-              onKeyDown={(e) => {
-                if (isImeKey(e)) return;
-                if (e.key === "Escape") {
-                  setNaming(false);
-                  setNewTitle("");
-                }
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void newSection();
-                }
-              }}
-              maxLength={80}
-              placeholder={t("panels.sectionName")}
-              aria-label={t("panels.newSection")}
-              className="w-full bg-transparent px-1 font-display text-[19px] outline-none placeholder:text-sand-500"
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setNaming(true)}
-              data-track="annotation-section-new"
-              data-new-section
-              className="flex w-full items-center gap-2 px-1 text-[14px] font-semibold text-sand-600 hover:text-clay-800"
-            >
-              <PlusIcon size={14} />
-              {t("panels.newSection")}
-            </button>
-          )}
-        </section>
       </div>
       {tiles.length === 0 && <p className="text-sm text-sand-600">{t("panels.annotationsPageEmpty")}</p>}
       {/* The notes' Undo pill: a delete here offers Undo for 12 seconds. */}
@@ -603,16 +400,12 @@ function AnnotationTile({
   tile,
   showProject,
   showDocument,
-  lifted,
-  onPointerDown,
   onOpen,
   onPin,
 }: {
   tile: Tile;
   showProject: boolean;
   showDocument: boolean;
-  lifted: boolean;
-  onPointerDown: (e: React.PointerEvent<HTMLElement>) => void;
   onOpen: () => void;
   onPin: (pinned: boolean) => void;
 }) {
@@ -625,16 +418,14 @@ function AnnotationTile({
       tabIndex={0}
       data-annotation-tile={item.id}
       data-annotation-kind={item.kind}
-      onPointerDown={onPointerDown}
+      onClick={onOpen}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onOpen();
         }
       }}
-      className={`kind-box flex min-h-[112px] cursor-grab flex-col gap-1.5 !rounded-[18px] p-3 text-left shadow-soft transition-transform select-none hover:-translate-y-0.5 active:cursor-grabbing ${
-        lifted ? "opacity-40" : item.resolved ? "opacity-60" : ""
-      }`}
+      className={`kind-box flex min-h-[112px] cursor-pointer flex-col gap-1.5 !rounded-[18px] p-3 text-left shadow-soft transition-transform select-none hover:-translate-y-0.5 ${item.resolved ? "opacity-60" : ""}`}
       style={{ "--kind": annotationKindColor(item.kind, item.color) } as React.CSSProperties}
     >
       <span className="kind-box-name">
@@ -642,7 +433,7 @@ function AnnotationTile({
           {item.kind === "highlight" ? <ColorDot color={item.color} /> : <AnnotationKindIcon kind={item.kind} size={12} />}
         </span>
         {item.resolved ? t("panels.resolved") : t(ANNOTATION_KIND_KEY[item.kind])}
-        {!item.resolved && !lifted && (
+        {!item.resolved && (
           <PinButton
             pinned={item.pinned}
             canEdit={tile.project.collab.canEdit}
@@ -664,7 +455,7 @@ function AnnotationTile({
         )}
         {from && <span className="min-w-0 flex-1 truncate text-[10.5px] text-sand-500">{from}</span>}
         {/* While a link is pending, the annotation can be its other end (SPEC.md §13). */}
-        {!item.resolved && !lifted && tile.project.collab.canEdit && (
+        {!item.resolved && tile.project.collab.canEdit && (
           <LinkHere notebookId={tile.project.notebookId} noteId={item.id} className="ml-auto" />
         )}
       </span>
