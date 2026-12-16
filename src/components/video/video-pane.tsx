@@ -337,6 +337,22 @@ export function VideoPane({
     return () => clearInterval(timer);
   }, [video.transcriptStatus, video.transcriptStale, transcribing, router]);
 
+  // A transcript pasted without times (SPEC.md §11): nothing seeks from its
+  // lines, nothing follows playback, and the tools that read times are off.
+  const timed = video.transcriptTimed;
+  const timedLines = timed && transcript.length > 0;
+  // Edit (SPEC.md §11): the lines as text boxes; leaving a box saves it.
+  const [editing, setEditing] = useState(false);
+  async function editLine(lineId: string, text: string): Promise<boolean> {
+    try {
+      await api(`/api/blocks/${lineId}`, "PATCH", { text });
+      router.refresh();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   const transcriptPending =
     transcribing || (video.transcriptStatus === "PENDING" && !video.transcriptStale);
   // Stored transcription errors are language-neutral English diagnostics; the
@@ -615,12 +631,13 @@ export function VideoPane({
   // way a highlighted span does in the reader, and its hover tools open it.
   const annotationByLine = useMemo(() => {
     const map = new Map<string, VideoAnnotationItem>();
+    if (!timed) return map;
     for (const line of transcript) {
       const hit = all.find((a) => a.startTime < line.endTime && a.endTime > line.startTime);
       if (hit) map.set(line.id, hit);
     }
     return map;
-  }, [transcript, all]);
+  }, [transcript, all, timed]);
   const annotatedLineIds = useMemo(() => new Set(annotationByLine.keys()), [annotationByLine]);
 
   const lineAction =
@@ -681,7 +698,7 @@ export function VideoPane({
             // the last one that started, never the first range containing t,
             // which lights the wrong line wherever the provider's ranges
             // overlap (lib/video/types.ts).
-            const line = activeLineAt(transcript, t);
+            const line = timed ? activeLineAt(transcript, t) : null;
             setActiveLineId((prev) => (prev === (line?.id ?? null) ? prev : (line?.id ?? null)));
           }}
           onAnnotate={toggleAnnotate}
@@ -706,7 +723,8 @@ export function VideoPane({
           notebookId={notebookId}
           documentId={documentId}
           audio={audio}
-          hasTranscript={transcript.length > 0}
+          hasTranscript={timedLines}
+          needsTimes={!timed}
           sectionChoices={sectionChoices}
           onSeek={(startTime) => {
             playerRef.current?.seek(startTime);
@@ -782,7 +800,7 @@ export function VideoPane({
           notebookId={notebookId}
           documentId={documentId}
           audio={audio}
-          hasTranscript={transcript.length > 0}
+          hasTranscript={timedLines}
           defaultStart={askRange.start}
           defaultEnd={askRange.end}
           sectionChoices={sectionChoices}
@@ -795,7 +813,7 @@ export function VideoPane({
         <MediaAssistant
           notebookId={notebookId}
           documentId={documentId}
-          hasTranscript={transcript.length > 0}
+          hasTranscript={timedLines}
           sectionChoices={sectionChoices}
           spot={assistantSpot}
           captureFrame={captureFrame}
@@ -979,6 +997,21 @@ export function VideoPane({
             articleActions.actions
           ) : transcript.length > 0 && !transcriptPending ? (
             <>
+              {canEdit && (
+                <button
+                  onClick={() => setEditing((on) => !on)}
+                  data-track="video-transcript-edit"
+                  aria-pressed={editing}
+                  className={
+                    editing
+                      ? "rounded-full bg-clay px-2.5 py-0.5 text-[11px] font-semibold text-clay-fg"
+                      : "rounded-full px-2 py-0.5 text-[11px] font-semibold text-sand-600 hover:bg-clay-100 hover:text-clay-800"
+                  }
+                >
+                  {t(editing ? "video.editTranscriptDone" : "video.editTranscript")}
+                </button>
+              )}
+              {timed && (
               <ChaptersMenu
                 documentId={documentId}
                 lines={transcript}
@@ -987,12 +1020,13 @@ export function VideoPane({
                   setActiveLineId(line.id);
                 }}
               />
+              )}
               <TranscriptActions
                 audio={audio}
                 busy={speakersBusy}
                 note={speakersNote}
                 onTranscribe={() => void transcribe()}
-                onDetectSpeakers={canEdit ? () => void detectSpeakers() : null}
+                onDetectSpeakers={canEdit && timed ? () => void detectSpeakers() : null}
                 onStopSpeakers={() => speakersAbort.current?.abort()}
               />
             </>
@@ -1018,13 +1052,13 @@ export function VideoPane({
       <>
         {transcript.length === 0 && (
           <TranscriptEmpty
+            documentId={documentId}
             audio={audio}
             pending={transcriptPending}
             tried={video.transcriptTried.map((r) => ({ rung: r.rung, reason: describeTranscriptError(r.reason) }))}
             failedMessage={transcriptFailedMessage}
             onTranscribe={() => void transcribe()}
             onPaste={pasteTranscript}
-            pasteHelp={t(video.kind === "YOUTUBE" ? "video.pasteHelpYoutube" : "video.pasteHelpFile")}
           />
         )}
         {transcript.length > 0 && transcriptFailedMessage && (
@@ -1040,9 +1074,13 @@ export function VideoPane({
     onRenameSpeaker: canEdit ? renameSpeaker : undefined,
     activeLineId,
     onSeek: (line) => {
+      if (!timed) return;
       playerRef.current?.seek(line.startTime);
       setActiveLineId(line.id);
     },
+    untimed: !timed,
+    editing: editing && canEdit,
+    onEditLine: editLine,
     annotatedLineIds,
     lineTools,
     prelude,

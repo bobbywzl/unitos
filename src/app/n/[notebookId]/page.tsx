@@ -1072,17 +1072,22 @@ export default async function NotebookPage(props: {
           transcriptTried:
             document.video.transcriptStatus === "PENDING" ? parseTried(document.video.transcriptTried) : [],
           speakers: parseSpeakers(document.video.speakers),
+          transcriptTimed: true, // set with the lines, below
         }
       : null;
-    const transcript: TranscriptLine[] = document.blocks
-      .filter((b) => b.type === "TRANSCRIPT" && b.startTime !== null && b.endTime !== null)
-      .map((b) => ({
-        id: b.id,
-        text: b.text,
-        startTime: b.startTime!,
-        endTime: b.endTime!,
-        speaker: b.speaker,
-      }));
+    // A transcript pasted without times (SPEC.md §11): no line has a time,
+    // and every line shows. Else the lines with times, as before.
+    const lineBlocks = document.blocks.filter((b) => b.type === "TRANSCRIPT");
+    const timedBlocks = lineBlocks.filter((b) => b.startTime !== null && b.endTime !== null);
+    const transcriptTimed = timedBlocks.length > 0 || lineBlocks.length === 0;
+    const transcript: TranscriptLine[] = (transcriptTimed ? timedBlocks : lineBlocks).map((b) => ({
+      id: b.id,
+      text: b.text,
+      startTime: b.startTime ?? 0,
+      endTime: b.endTime ?? 0,
+      speaker: b.speaker,
+    }));
+    if (video) video.transcriptTimed = transcriptTimed;
     const videoAnnotations: VideoAnnotationItem[] = notebook!.sections
       .filter((s) => s.hidden)
       .flatMap((s) => s.notes)
