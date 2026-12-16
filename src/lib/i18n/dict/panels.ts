@@ -43,6 +43,8 @@ export const en = {
   explanations: "Explanations",
   analyses: "Analyses",
   visualizations: "Visualizations",
+  videoAnnotations: "Video annotations",
+  jumpToMoment: "Jump to this moment",
   assistant: "Assistant",
   simplified: "Simplified",
   links: "Links",

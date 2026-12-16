@@ -55,6 +55,7 @@ export const zh: Record<keyof typeof en, string> = {
 
   // Composer and annotation cards
   newAnnotation: "新批注",
+  annotationTitle: "标题（可选）",
   startTime: "开始时间",
   endTime: "结束时间",
   to: "至",

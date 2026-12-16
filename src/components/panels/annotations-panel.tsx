@@ -43,7 +43,7 @@ import { SectionTitle } from "@/components/panels/section-title";
 import { SectionPlus } from "@/components/panels/section-plus";
 import { createAnnotationSection } from "@/lib/annotations/sections-store";
 import { isImeKey } from "@/lib/ime";
-import { ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeOffIcon, PlusIcon } from "@/components/icons";
+import { ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeOffIcon, FilmIcon, PlusIcon } from "@/components/icons";
 import { setStitchLinksShown, useStitchLinksShown } from "@/lib/links/stitch-links-shown";
 
 // A link's card carries the link kind color (lib/annotations/kind.ts).
@@ -223,7 +223,11 @@ export function AnnotationsPanel({
     // A section made here shows while it is still empty.
     .filter((g) => g.items.length > 0 || madeHere.includes(g.section.id));
   const inSection = new Set(sectionGroups.flatMap((g) => g.items.map((a) => a.id)));
-  const annotations = inThisLayer.filter((a) => !inSection.has(a.id));
+  const unsectioned = inThisLayer.filter((a) => !inSection.has(a.id));
+  // Video annotations (SPEC.md §11) list under their own label, in the
+  // video's order: a comment or an explanation on a moment of the video.
+  const videoAnnotations = unsectioned.filter((a) => a.video !== null && !a.resolved);
+  const annotations = unsectioned.filter((a) => a.video === null || a.resolved);
   const highlights = annotations.filter((a) => a.kind === "highlight");
   // Recommended links list in the graph (SPEC.md §13); only accepted ones
   // here, with the whole text's annotations: a link joins the texts.
@@ -432,7 +436,8 @@ export function AnnotationsPanel({
 
   // The groups, one per kind, in the tab's order, each under its kind's
   // symbol; the resolved comments under Resolved (SPEC.md §29).
-  const kindGroups: { kind: AnnotationItem["kind"]; labelKey: TKey; items: AnnotationItem[] }[] = [
+  const kindGroups: { kind: AnnotationItem["kind"]; labelKey: TKey; items: AnnotationItem[]; icon?: React.ReactNode }[] = [
+    { kind: "comment", labelKey: "panels.videoAnnotations", items: videoAnnotations, icon: <FilmIcon size={12} /> },
     { kind: "highlight", labelKey: "panels.highlights", items: highlights },
     { kind: "comment", labelKey: "panels.comments", items: comments },
     { kind: "comment", labelKey: "panels.resolved", items: resolved },
@@ -537,7 +542,7 @@ export function AnnotationsPanel({
         (group) =>
           group.items.length > 0 && (
             <div key={group.labelKey} className="flex flex-col gap-2">
-              <GroupLabel icon={<AnnotationKindIcon kind={group.kind} size={12} />}>{t(group.labelKey)}</GroupLabel>
+              <GroupLabel icon={group.icon ?? <AnnotationKindIcon kind={group.kind} size={12} />}>{t(group.labelKey)}</GroupLabel>
               {group.items.map((a) => (
                 <AnnotationCard
                   key={a.id}

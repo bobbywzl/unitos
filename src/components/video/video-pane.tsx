@@ -94,6 +94,7 @@ type ExplainAnchor = { startTime: number; endTime: number; region: Region | null
 
 type Composer = {
   region: Region | null;
+  title: string;
   startTime: string;
   endTime: string;
   text: string;
@@ -435,6 +436,7 @@ export function VideoPane({
     const t = Math.floor(playerRef.current?.time() ?? 0);
     setComposer({
       region,
+      title: "",
       startTime: formatTime(t),
       endTime: formatTime(t + 4),
       text: "",
@@ -461,7 +463,13 @@ export function VideoPane({
       const note = await api<CreatedNote>("/api/annotations", "POST", {
         notebookId,
         documentId,
-        video: { startTime, endTime, region: composer.region ?? undefined, comment: text },
+        video: {
+          startTime,
+          endTime,
+          region: composer.region ?? undefined,
+          comment: text,
+          title: composer.title.trim() || undefined,
+        },
       });
       const sourceId = note.sources[0]?.id;
       if (sourceId) {
@@ -471,7 +479,7 @@ export function VideoPane({
             noteId: note.id,
             sourceId,
             kind: "comment",
-            content: text,
+            content: composer.title.trim() ? `# ${composer.title.trim()}\n\n${text}` : text,
             startTime,
             endTime,
             region: composer.region,
@@ -909,6 +917,15 @@ export function VideoPane({
               ✕
             </button>
           </div>
+          <input
+            value={composer.title}
+            onChange={(e) => setComposer({ ...composer, title: e.target.value })}
+            maxLength={120}
+            placeholder={t("video.annotationTitle")}
+            aria-label={t("video.annotationTitle")}
+            data-video-annotation-title
+            className="mb-2 w-full rounded-full bg-sand-100 px-3.5 py-1.5 text-[13px] font-semibold outline-none placeholder:font-normal placeholder:text-sand-500"
+          />
           <textarea
             autoFocus
             value={composer.text}

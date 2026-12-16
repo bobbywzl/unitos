@@ -617,6 +617,7 @@ export default async function NotebookPage(props: {
             pinned: n.pinned,
             replies: toReplyViews(n.replies),
             conversation: conversationTurns(n),
+            video: null,
           };
         }
         return {
@@ -638,6 +639,7 @@ export default async function NotebookPage(props: {
           pinned: n.pinned,
           replies: toReplyViews(n.replies),
           conversation: conversationTurns(n),
+          video: source.startTime !== null ? { startTime: source.startTime, endTime: source.endTime ?? source.startTime + 4 } : null,
         };
       })
       .filter((a): a is AnnotationItem => a !== null);
