@@ -19,7 +19,8 @@ import type { TKey } from "@/lib/i18n/dictionaries";
 // the page editor's own code (docs/page/download.ts), from the page as it
 // is. Every other document comes from the server
 // (/api/documents/[documentId]/export), made from its blocks; its PDF is
-// the web page printed, with the browser's Save as PDF.
+// the web page printed, with the browser's Save as PDF. Print, the menu's
+// first row, opens the same print dialog with no word about a PDF.
 //
 // With notes on (the menu's one choice, kept per browser:
 // lib/export/notes-choice.ts) a file ends with the document's annotations
@@ -31,9 +32,9 @@ import type { TKey } from "@/lib/i18n/dictionaries";
 /** Opens the menu from outside the header: the phone's More menu. */
 export const DOWNLOAD_OPEN_EVENT = "dissect:open-download";
 
-type Format = "docx" | "pdf" | "html" | "md" | "txt" | "original";
+type Format = "print" | "docx" | "pdf" | "html" | "md" | "txt" | "original";
 
-const ROWS: { format: Exclude<Format, "original">; label: TKey }[] = [
+const ROWS: { format: Exclude<Format, "original" | "print">; label: TKey }[] = [
   { format: "docx", label: "panes.downloadDocx" },
   { format: "pdf", label: "panes.downloadPdf" },
   { format: "html", label: "panes.downloadHtml" },
@@ -153,10 +154,10 @@ export function DownloadMenu({ document: doc, notebookId }: { document: Attached
         await downloadDocument(editor, format);
         return;
       }
-      if (format === "pdf") {
+      if (format === "pdf" || format === "print") {
         const res = await fetch(`${base}?format=html&inline=1${notes}`);
         if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "");
-        setStatus(t("docsPage.choosePdf"));
+        if (format === "pdf") setStatus(t("docsPage.choosePdf"));
         await printPage(await res.text());
         return;
       }
@@ -196,6 +197,10 @@ export function DownloadMenu({ document: doc, notebookId }: { document: Attached
           <p className="px-3 pt-1.5 pb-1 text-[10.5px] font-bold tracking-[0.08em] text-sand-500 uppercase">
             {t(doc.hasVideo ? "panes.downloadTranscript" : "panes.download")}
           </p>
+          <button role="menuitem" onClick={() => void download("print")} data-track="download:print" className={row}>
+            {t("docs.print")}
+          </button>
+          <div className="my-1 border-t border-line" />
           {ROWS.map(({ format, label }) => (
             <button key={format} role="menuitem" onClick={() => void download(format)} data-track={`download:${format}`} className={row}>
               {t(label)}

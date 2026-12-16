@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTimeRange } from "@/lib/video/types";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import type { AnnotationItem } from "@/lib/types";
@@ -160,6 +161,8 @@ export function annotationReferenceOf(
   };
 }
 
+const videoTime = "shrink-0 rounded-full bg-sand-200 px-2 text-[10.5px] leading-[18px] font-semibold tabular-nums text-sand-700";
+
 export function AnnotationCard({
   annotation,
   documentId,
@@ -252,6 +255,21 @@ export function AnnotationCard({
           </span>
           {showKind && t(ANNOTATION_KIND_KEY[annotation.kind])}
         </span>
+        {/* A video annotation's time range (SPEC.md §11): a press jumps the
+            video to its start. */}
+        {annotation.video &&
+          (notebookId && sourceId && canJumpTo(annotation, documentId) ? (
+            <button
+              onClick={() => jumpToAnnotation(router, notebookId, documentId, sourceId)}
+              data-track="annotation-video-time"
+              data-tip={t("panels.jumpToMoment")}
+              className={videoTime + " hover:bg-clay-100 hover:text-clay-800"}
+            >
+              {formatTimeRange(annotation.video.startTime, annotation.video.endTime)}
+            </button>
+          ) : (
+            <span className={videoTime}>{formatTimeRange(annotation.video.startTime, annotation.video.endTime)}</span>
+          ))}
         {/* The id is on the open card; a collapsed row is its line. */}
         {!collapsed && <NoteId id={annotation.id} annotation />}
         {collapsed && (

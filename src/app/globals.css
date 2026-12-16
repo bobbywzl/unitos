@@ -253,6 +253,24 @@ select,
     box-shadow 0.15s ease,
     opacity 0.15s ease;
 }
+/* A press answers under the finger: a button gives a little while it is held
+   down and springs back on release. Only the scale moves, so a button that a
+   drag moves (a document's row) follows the pointer with no lag. The page
+   editor's toolbar keeps Google Docs' own press. */
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition:
+      color 0.15s ease,
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      box-shadow 0.15s ease,
+      opacity 0.15s ease,
+      scale 0.12s ease;
+  }
+  button:not(:disabled):active:not([data-docs-editor] *, [data-docs-menu] *) {
+    scale: 0.97;
+  }
+}
 :focus-visible {
   outline: 2px solid var(--clay);
   outline-offset: 2px;

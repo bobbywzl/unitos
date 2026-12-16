@@ -20,18 +20,13 @@ export function CollapsedViewToggle({
   const t = useT();
   const next: CollapsedView = view === "collapsed" ? "expanded" : "collapsed";
   const label = next === "expanded" ? t("outline.expandAll") : t("outline.collapseAll");
-  const annotations = track === "annotations-view";
-  const tip =
-    next === "expanded"
-      ? t(annotations ? "outline.expandAllAnnotationsTitle" : "outline.expandAllTitle")
-      : t(annotations ? "outline.collapseAllAnnotationsTitle" : "outline.collapseAllTitle");
   return (
     <button
       type="button"
       onClick={() => onChange(next)}
       data-track={`${track}:${next}`}
       aria-label={label}
-      data-tip={`${label}\n${tip}`}
+      data-tip={label}
       className="flex size-8 shrink-0 items-center justify-center rounded-full bg-card text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800"
     >
       <svg

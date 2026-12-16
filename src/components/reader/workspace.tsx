@@ -996,7 +996,7 @@ export function Workspace({
         <span aria-hidden className="hidden size-[5px] shrink-0 rounded-full bg-sand-400 sm:block" />
         {/* No overflow clipping here: the document list and the + menu drop
             below the header. The one pill truncates instead of scrolling. */}
-        <div className="mr-auto flex min-w-0">
+        <div className="flex min-w-0">
           <DocumentBar
             notebookId={notebook.id}
             title={notebook.title}
@@ -1008,28 +1008,33 @@ export function Workspace({
             browserConfigured={browserConfigured}
           />
         </div>
+        {/* Download and History stand beside the document's title: they act
+            on the document, and the header's right end keeps the people and
+            the guide. The menu drops from the button's left edge. */}
+        <div className="mr-auto flex shrink-0 items-center gap-1.5 md:[&_[role=menu]]:right-auto md:[&_[role=menu]]:left-0">
+          {/* Download (SPEC.md §15): the open document as a file. Below md it
+              is a row of the bar's More menu, which opens the same list. */}
+          <DownloadMenu document={documents.find((d) => d.id === activeDocumentId) ?? null} notebookId={notebook.id} />
+          {/* History (SPEC.md §12): opens the tray on History. Below md it
+              is a row of the bar's More menu. */}
+          <button
+            onClick={toggleHistory}
+            data-track="history"
+            aria-expanded={isOpen("history")}
+            aria-label={t("panes.history")}
+            data-tip={t("panes.historyTitle")}
+            className={`hidden size-[34px] shrink-0 items-center justify-center rounded-full border md:flex ${
+              isOpen("history")
+                ? "border-clay-300 bg-clay-200 text-clay-800"
+                : "border-line text-sand-600 hover:bg-clay-100 hover:text-clay-800"
+            }`}
+          >
+            <EditsIcon size={16} />
+          </button>
+        </div>
         <OfflineStatus />
         <SaveIndicator />
         <ShareControl notebookId={notebook.id} presence={presence} />
-        {/* Download (SPEC.md §15): the open document as a file. Below md it
-            is a row of the bar's More menu, which opens the same list. */}
-        <DownloadMenu document={documents.find((d) => d.id === activeDocumentId) ?? null} notebookId={notebook.id} />
-        {/* History (SPEC.md §12): opens the tray on History. Below md it
-            is a row of the bar's More menu. */}
-        <button
-          onClick={toggleHistory}
-          data-track="history"
-          aria-expanded={isOpen("history")}
-          aria-label={t("panes.history")}
-          data-tip={t("panes.historyTitle")}
-          className={`hidden size-[34px] shrink-0 items-center justify-center rounded-full border md:flex ${
-            isOpen("history")
-              ? "border-clay-300 bg-clay-200 text-clay-800"
-              : "border-line text-sand-600 hover:bg-clay-100 hover:text-clay-800"
-          }`}
-        >
-          <EditsIcon size={16} />
-        </button>
         {/* Save for offline (SPEC.md §17, Unitos Ultra): an icon in the
             header, its name in the tooltip; saved, it is filled and a press
             removes the copy. Below md it is a row of the bar's More menu.
