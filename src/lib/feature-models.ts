@@ -29,6 +29,7 @@ import {
   VISUALIZE_MODEL,
   VOICE_CLEAN_MODEL,
   CONVERSATION_TITLE_MODEL,
+  LINK_TITLE_MODEL,
   SPEAKER_VOICES_MODEL,
   VOICE_MODEL,
   ORGANIZE_MODEL,
@@ -70,6 +71,7 @@ export type Feature =
   | "suggest"
   | "starter"
   | "conversation-title"
+  | "link-title"
   | "visualize"
   | "assistant"
   | "act"
@@ -113,6 +115,7 @@ export const FEATURE_DEFAULTS: Record<Feature, string> = {
   suggest: SUGGEST_MODEL,
   starter: STARTER_MODEL,
   "conversation-title": CONVERSATION_TITLE_MODEL,
+  "link-title": LINK_TITLE_MODEL,
   visualize: VISUALIZE_MODEL,
   assistant: DERIVATION_MODEL.SYNTHESIS,
   act: DERIVATION_MODEL.SYNTHESIS,
@@ -167,6 +170,7 @@ export const FEATURE_ORDER: Feature[] = [
   "suggest",
   "starter",
   "conversation-title",
+  "link-title",
   "find",
   "ask",
   "formalize",
