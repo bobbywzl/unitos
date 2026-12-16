@@ -8,7 +8,8 @@ import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
 import { AuthorChip } from "@/components/collab/person-badge";
 import { ReplyThread } from "@/components/collab/reply-thread";
-import { ArrowLeftIcon, PageIcon, UnlinkIcon } from "@/components/icons";
+import { ArrowLeftIcon, EyeIcon, EyeOffIcon, PageIcon, UnlinkIcon } from "@/components/icons";
+import { setRecommendedShown, useRecommendedShown } from "@/lib/graph/recommended-shown";
 import { useT } from "@/components/lang-provider";
 import { Presence } from "@/components/presence";
 import { clipWords } from "@/lib/markdown-preview";
@@ -87,6 +88,20 @@ export function GraphOverlay({
   }, [canEdit, notebookId, router]);
   const list = typeof side === "string" ? side : null;
   const listOpen = list === "recommended";
+  // The reader can hide the recommended links: the graph then draws the
+  // links alone. The lists keep them. Hiding removes no link.
+  const recommendedShown = useRecommendedShown();
+  const drawn = useMemo(
+    () =>
+      recommendedShown
+        ? edges
+        : edges.flatMap((e) => {
+            if (e.recommended === 0) return [e];
+            if (e.accepted === 0 && e.sources === 0) return [];
+            return [{ ...e, recommended: 0, links: e.links.filter((l) => !l.recommended) }];
+          }),
+    [edges, recommendedShown],
+  );
   const stored = side !== null && typeof side !== "string" ? side : null;
   // A selection whose document left the graph closes with it.
   const selection = useMemo(() => {
@@ -212,6 +227,18 @@ export function GraphOverlay({
           {t("panes.recommendedLinks")}
           <span className={COUNT}>{recommended.length}</span>
         </button>
+        {recommended.length > 0 && (
+          <button
+            onClick={() => setRecommendedShown(!recommendedShown)}
+            data-track={recommendedShown ? "graph-recommended-hide" : "graph-recommended-show"}
+            aria-pressed={!recommendedShown}
+            aria-label={t(recommendedShown ? "panes.graphRecommendedHide" : "panes.graphRecommendedShow")}
+            data-tip={t(recommendedShown ? "panes.graphRecommendedHide" : "panes.graphRecommendedShow")}
+            className={`${PILL_OFF} !px-2.5${recommendedShown ? "" : " opacity-60"}`}
+          >
+            {recommendedShown ? <EyeIcon size={15} /> : <EyeOffIcon size={15} />}
+          </button>
+        )}
         <button
           onClick={() => setSide((v) => (v === "generated" ? null : "generated"))}
           data-track="graph-generated"
@@ -236,7 +263,7 @@ export function GraphOverlay({
               notebookId={notebookId}
               activeDocumentId={activeDocumentId}
               nodes={nodes}
-              edges={edges}
+              edges={drawn}
               selection={selection}
               onSelect={select}
               linkFromId={linkFromId}

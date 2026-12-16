@@ -43,7 +43,7 @@ export async function documentsGraph(
   documents: { id: string; title: string; hasVideo: boolean; generated?: boolean }[],
 ): Promise<{ nodes: GraphNode[]; edges: GraphEdge[]; recommended: RecommendedLinkView[] }> {
   const ids = documents.map((d) => d.id);
-  const [links, proposedRows] = await Promise.all([
+  const [links, recommendedRows] = await Promise.all([
     db.docLink.findMany({
       where: { fromDocumentId: { in: ids }, toDocumentId: { in: ids } },
       orderBy: [{ recommended: "asc" }, { createdAt: "asc" }],
@@ -67,15 +67,9 @@ export async function documentsGraph(
         toQuotedText: true,
       },
     }),
-    // The recommended links, and the links that may be Stitch links: those
-    // are recommended links too (lib/links/stitch-link.ts), told below.
     db.docLink.findMany({
-      where: {
-        fromDocumentId: { in: ids },
-        toDocumentId: { in: ids },
-        OR: [{ recommended: true }, { acceptedAt: null, fromDocument: { generatedCommand: { not: null } } }],
-      },
-      orderBy: [{ recommended: "desc" }, { createdAt: "desc" }],
+      where: { recommended: true, fromDocumentId: { in: ids }, toDocumentId: { in: ids } },
+      orderBy: { createdAt: "desc" },
       include: {
         fromDocument: { select: { title: true } },
         toDocument: { select: { title: true } },
@@ -84,9 +78,6 @@ export async function documentsGraph(
     }),
   ]);
   const generatedIds = new Set(documents.filter((d) => d.generated).map((d) => d.id));
-  const recommendedRows = proposedRows.filter(
-    (l) => l.recommended || isStitchLink(l, generatedIds.has(l.fromDocumentId)),
-  );
   // The block each end's quote sits in: the passage an expanded link shows
   // around the quote (SPEC.md §13). A block a re-parse replaced is gone
   // until the reader opens the document and the link heals; the end then
@@ -115,9 +106,16 @@ export async function documentsGraph(
   // itself: a loop on that node (SPEC.md §13).
   for (const link of links) {
     const [a, b] = [link.fromDocumentId, link.toDocumentId].sort();
-    const edge = edgeByPair.get(`${a}|${b}`) ?? { a, b, accepted: 0, recommended: 0, links: [] };
-    // A Stitch link is a recommended link until a reader accepts it.
-    const recommended = link.recommended || isStitchLink(link, generatedIds.has(link.fromDocumentId));
+    const edge = edgeByPair.get(`${a}|${b}`) ?? { a, b, accepted: 0, recommended: 0, sources: 0, links: [] };
+    edgeByPair.set(`${a}|${b}`, edge);
+    // A Stitch link joins a part of a generated document to the passage it
+    // copied: identical text, so it is no link. The pair counts it as a
+    // source and lists nothing for it.
+    if (isStitchLink(link, generatedIds.has(link.fromDocumentId))) {
+      edge.sources++;
+      continue;
+    }
+    const recommended = link.recommended;
     if (recommended) edge.recommended++;
     else edge.accepted++;
     edge.links.push({

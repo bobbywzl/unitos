@@ -94,12 +94,14 @@ export function gridLayout(nodes: GraphNode[], edges: GraphEdge[], aspect: numbe
     const a = index.get(e.a);
     const b = index.get(e.b);
     if (a === undefined || b === undefined) continue;
-    degree[a] += e.links.length;
+    // What joins the pair: its links, its recommended links, its sources.
+    const joined = e.links.length + e.sources;
+    degree[a] += joined;
     if (a === b) continue;
-    degree[b] += e.links.length;
+    degree[b] += joined;
     neighbors[a].add(b);
     neighbors[b].add(a);
-    segments.push({ a, b, weight: 1 + Math.log2(Math.max(1, e.links.length)) / 3 });
+    segments.push({ a, b, weight: 1 + Math.log2(Math.max(1, joined)) / 3 });
   }
 
   // The start: a walk over the links from the most linked document, in rows

@@ -5,24 +5,22 @@ import { useState } from "react";
 import type { GraphEdge, GraphEdgeLink, GraphNode } from "@/lib/types";
 import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
-import { ChevronRightIcon, PlusIcon } from "@/components/icons";
+import { PlusIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { clipWords } from "@/lib/markdown-preview";
 import { graphNavigate } from "@/components/graph/graph-history";
 import { LinkDetail, type LinkEndName } from "@/components/graph/link-detail";
-import { groupByDocument, linkPlace, type DocumentGroup } from "@/lib/graph/link-parts";
+import { groupByDocument } from "@/lib/graph/link-parts";
 import { storeLinkPick } from "@/lib/links/pick";
 
 // The links panel (SPEC.md §13): the box at the right of the graph that a
-// click on a node or on a curve opens. It lists the links under Links and
-// the recommended links under Recommended, each with the line the graph
-// draws for it. A node's panel folds each list into one group per document
-// at the other end; a group opens on a click, and its rows stand in the
-// reading order of the panel's document, each run under the name of its
-// part. A curve's panel lists the links of its pair. A row opens the link:
-// why it was made and the passage at each end. An editor adds a link to
-// another document here and removes one: the red ✕ asks first. A recommended
-// link takes Accept or Dismiss.
+// click on a node or on a curve opens. It holds two flat lists and nothing
+// else: Links, then Recommended, each under a head with the line the graph
+// draws for it. A row is the document at the other end and one line on what
+// the link is about: its reason, else its quote. A document's rows stand by
+// the document at the other end, the most links first. A click opens a row:
+// the passage at each end, and for an editor Remove, or Accept and Dismiss.
+// An editor adds a link to another document here.
 
 /** What the panel shows: one document's links, or one pair's. */
 export type LinkSelection = { nodeId: string } | { a: string; b: string };
@@ -80,18 +78,6 @@ export function LinkPanel({
   const router = useRouter();
   const { canEdit } = useCollab();
   const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
-  // The groups the reader opened ("links|document" and
-  // "recommended|document" keys). Every group starts folded, but the one
-  // that holds the link the panel opens on.
-  const [openGroups, setOpenGroups] = useState<Set<string>>(() => {
-    const open = new Set<string>();
-    if (!initialOpenId || !("nodeId" in selection)) return open;
-    for (const d of groupByDocument(selection.nodeId, edges)) {
-      const link = d.links.find((l) => l.id === initialOpenId);
-      if (link) open.add(`${link.recommended ? "recommended" : "links"}|${d.otherId}`);
-    }
-    return open;
-  });
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -102,19 +88,11 @@ export function LinkPanel({
   const pair = "a" in selection ? selection : null;
   const shown = edges.filter((e) => (nodeId ? e.a === nodeId || e.b === nodeId : e.a === pair?.a && e.b === pair?.b));
   const every = shown.flatMap((e) => e.links);
-  const made = every.filter((l) => !l.recommended);
-  const recommended = every.filter((l) => l.recommended);
-  // A document with parts names the part over each run of rows.
-  const byPart = nodeId !== null && every.some((l) => linkPlace(nodeId, l).kind === "part");
-
-  function toggleGroup(key: string) {
-    setOpenGroups((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
-  }
-
+  // A document's rows stand by the document at the other end.
+  const ordered = (recommended: boolean) =>
+    nodeId
+      ? groupByDocument(nodeId, edges, (l) => l.recommended === recommended).flatMap((d) => d.links)
+      : every.filter((l) => l.recommended === recommended);
   // One list's head: the line the graph draws for it, its name, how many.
   function listHead(kind: "links" | "recommended", n: number) {
     return (
@@ -134,72 +112,14 @@ export function LinkPanel({
     );
   }
 
-  // The rows of one group, each run under the name of its part.
-  function rows(links: GraphEdgeLink[]) {
-    let last: string | null = null;
-    return links.map((l) => {
-      if (!nodeId || !byPart) return row(l);
-      const place = linkPlace(nodeId, l);
-      const label =
-        place.kind === "whole"
-          ? t("panes.linkEndWholeDocument")
-          : place.kind === "start"
-            ? t("panes.linkPartStart")
-            : t("panes.linkPart", { part: place.title ?? "" });
-      const head = label === last ? null : label;
-      last = label;
-      return (
-        <div key={l.id} className="flex flex-col gap-1.5">
-          {head && (
-            <span data-link-part className="truncate px-1 pt-0.5 text-[11px] text-sand-500">
-              {head}
-            </span>
-          )}
-          {row(l)}
-        </div>
-      );
-    });
-  }
-
-  // The documents at the other end, each a folded group of its links.
-  function documentGroups(kind: "links" | "recommended", documents: DocumentGroup[]) {
-    return documents.map((d) => {
-      const key = `${kind}|${d.otherId}`;
-      const isOpen = openGroups.has(key);
-      return (
-        <section key={key} className="flex flex-col gap-2">
-          <button
-            onClick={() => toggleGroup(key)}
-            data-track="graph-panel-other"
-            data-link-group={key}
-            aria-expanded={isOpen}
-            className="flex w-full items-center gap-2 rounded-[14px] bg-card px-3 py-2 text-left text-[13px] font-semibold text-sand-800 shadow-soft hover:bg-clay-100 hover:text-clay-800"
-          >
-            <ChevronRightIcon size={13} className={`shrink-0 transition-transform ${isOpen ? "rotate-90" : ""}`} />
-            <span className="min-w-0 flex-1 truncate">
-              {d.otherId === nodeId ? t("panes.linkSameDocument") : (titleOf.get(d.otherId) ?? "")}
-            </span>
-            <span className="text-[12px] font-normal text-sand-500">{d.links.length}</span>
-          </button>
-          {isOpen && <div className="flex flex-col gap-2 pl-3">{rows(d.links)}</div>}
-        </section>
-      );
-    });
-  }
-
-  // One list: its head, then the groups of a document's panel, or the rows
-  // of a pair's.
-  function list(kind: "links" | "recommended", links: GraphEdgeLink[]) {
+  // One list: its head, then its rows.
+  function list(kind: "links" | "recommended") {
+    const links = ordered(kind === "recommended");
     if (links.length === 0) return null;
     return (
       <section className="flex flex-col gap-2">
         {listHead(kind, links.length)}
-        {nodeId
-          ? documentGroups(
-              kind,
-              groupByDocument(nodeId, edges, (l) => l.recommended === (kind === "recommended")),
-            )
-          : links.map(row)}
+        {links.map(row)}
       </section>
     );
   }
@@ -239,71 +159,35 @@ export function LinkPanel({
 
   function row(l: GraphEdgeLink) {
     const isOpen = openId === l.id;
+    // What the link is about: its reason, else its quote.
+    const about = l.reason ?? (l.fromWhole ? (l.toQuotedText ?? "") : l.quotedText);
+    // In a document's panel a row is named by the document at the other end.
+    const otherId = nodeId ? (l.fromDocumentId === nodeId ? l.toDocumentId : l.fromDocumentId) : null;
+    const other = otherId === null ? null : otherId === nodeId ? t("panes.linkSameDocument") : (titleOf.get(otherId) ?? "");
     return (
       <div key={l.id} data-link-row={l.id} className="rounded-[18px] bg-card p-3 shadow-soft">
-        <div className="flex items-start gap-2">
-          <button
-            onClick={() => setOpenId(isOpen ? null : l.id)}
-            data-track="graph-link-expand"
-            aria-expanded={isOpen}
-            className="min-w-0 flex-1 text-left hover:text-clay-800"
-          >
-            <span className="block text-[13px] leading-snug font-semibold">
-              {(isOpen && canEdit && !l.recommended ? null : l.reason) ??
-                (l.fromWhole ? l.toTitle : clipWords(l.quotedText, 80))}
+        <button
+          onClick={() => {
+            setOpenId(isOpen ? null : l.id);
+            setConfirmId(null);
+          }}
+          data-track="graph-link-expand"
+          aria-expanded={isOpen}
+          className="block w-full text-left hover:text-clay-800"
+        >
+          {other !== null && <span className="block truncate text-[13px] leading-snug font-semibold">{other}</span>}
+          {about && !(isOpen && canEdit && !l.recommended && l.reason) && (
+            <span
+              className={
+                other === null
+                  ? "line-clamp-2 block text-[13px] leading-snug font-semibold"
+                  : "mt-0.5 line-clamp-2 block text-[12px] leading-snug text-sand-600"
+              }
+            >
+              {clipWords(about, 140)}
             </span>
-            {!isOpen && l.reason && (
-              <span className="mt-1 line-clamp-2 block text-[12px] leading-snug text-sand-600">{l.quotedText}</span>
-            )}
-          </button>
-          {canEdit && !l.recommended && (
-            <button
-              onClick={() => setConfirmId(confirmId === l.id ? null : l.id)}
-              data-track="graph-link-remove"
-              aria-label={t("panes.linkRemove")}
-              data-tip={t("panes.linkRemove")}
-              className="flex size-6 shrink-0 items-center justify-center rounded-full text-red-600 hover:bg-red-600 hover:text-white"
-            >
-              ✕
-            </button>
           )}
-        </div>
-        {l.recommended && canEdit && (
-          <div className="mt-2 flex items-center justify-end gap-2">
-            <button
-              onClick={() => void run(() => api(`/api/links/${l.id}`, "PATCH", { accept: true }))}
-              data-track="link-accept"
-              disabled={busy}
-              className="rounded-full bg-sage-600 px-3 py-1 text-[12px] font-semibold text-sage-fg hover:bg-sage-700 disabled:opacity-40"
-            >
-              {t("panes.acceptLink")}
-            </button>
-            <button
-              onClick={() => void run(() => api(`/api/links/${l.id}`, "DELETE"))}
-              data-track="link-dismiss"
-              disabled={busy}
-              className={PANEL_BUTTON}
-            >
-              {t("panes.dismissLink")}
-            </button>
-          </div>
-        )}
-        {confirmId === l.id && (
-          <div className="mt-2 flex items-center gap-2">
-            <span className="mr-auto text-[12px] text-sand-700">{t("panes.linkRemoveAsk")}</span>
-            <button
-              onClick={() => void run(() => api(`/api/links/${l.id}`, "DELETE"))}
-              data-track="graph-link-remove-confirm"
-              disabled={busy}
-              className="rounded-full bg-red-600 px-3 py-1 text-[12px] font-semibold text-white hover:bg-red-700 disabled:opacity-40"
-            >
-              {t("panes.linkRemoveYes")}
-            </button>
-            <button onClick={() => setConfirmId(null)} className={PANEL_BUTTON}>
-              {t("common.cancel")}
-            </button>
-          </div>
-        )}
+        </button>
         {isOpen && (
           <div className="mt-2.5">
             <LinkDetail
@@ -323,6 +207,54 @@ export function LinkPanel({
                   : undefined
               }
             />
+          </div>
+        )}
+        {isOpen && canEdit && confirmId !== l.id && (
+          <div className="mt-2.5 flex items-center justify-end gap-2">
+            {l.recommended ? (
+              <>
+                <button
+                  onClick={() => void run(() => api(`/api/links/${l.id}`, "PATCH", { accept: true }))}
+                  data-track="link-accept"
+                  disabled={busy}
+                  className="rounded-full bg-sage-600 px-3 py-1 text-[12px] font-semibold text-sage-fg hover:bg-sage-700 disabled:opacity-40"
+                >
+                  {t("panes.acceptLink")}
+                </button>
+                <button
+                  onClick={() => void run(() => api(`/api/links/${l.id}`, "DELETE"))}
+                  data-track="link-dismiss"
+                  disabled={busy}
+                  className={PANEL_BUTTON}
+                >
+                  {t("panes.dismissLink")}
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => setConfirmId(l.id)}
+                data-track="graph-link-remove"
+                className="rounded-full px-3 py-1 text-[12px] font-semibold text-red-600 hover:bg-red-600 hover:text-white"
+              >
+                {t("panes.linkRemove")}
+              </button>
+            )}
+          </div>
+        )}
+        {isOpen && confirmId === l.id && (
+          <div className="mt-2.5 flex items-center gap-2">
+            <span className="mr-auto text-[12px] text-sand-700">{t("panes.linkRemoveAsk")}</span>
+            <button
+              onClick={() => void run(() => api(`/api/links/${l.id}`, "DELETE"))}
+              data-track="graph-link-remove-confirm"
+              disabled={busy}
+              className="rounded-full bg-red-600 px-3 py-1 text-[12px] font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+            >
+              {t("panes.linkRemoveYes")}
+            </button>
+            <button onClick={() => setConfirmId(null)} className={PANEL_BUTTON}>
+              {t("common.cancel")}
+            </button>
           </div>
         )}
       </div>
@@ -387,8 +319,8 @@ export function LinkPanel({
       )}
 
       {every.length === 0 && !adding && <p className="px-1 text-[13px] text-sand-600">{t("panes.linkNone")}</p>}
-      {list("links", made)}
-      {list("recommended", recommended)}
+      {list("links")}
+      {list("recommended")}
     </aside>
   );
 }

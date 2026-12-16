@@ -40,7 +40,7 @@ function link(id: string, over: Partial<GraphEdgeLink>): GraphEdgeLink {
     ...over,
   };
 }
-const edge = (a: string, b: string, links: GraphEdgeLink[]): GraphEdge => ({ a, b, accepted: links.length, recommended: 0, links });
+const edge = (a: string, b: string, links: GraphEdgeLink[]): GraphEdge => ({ a, b, accepted: links.length, recommended: 0, sources: 0, links });
 const edges = [
   edge("a", "b", [
     link("1", { fromPart: parts[1] }),

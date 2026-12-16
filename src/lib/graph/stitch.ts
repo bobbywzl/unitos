@@ -1048,6 +1048,9 @@ export async function stitch(input: {
     const from = resolveQuote(blockByRef, link.fromBlockId, link.fromQuote);
     const to = resolveQuote(blockByRef, link.toBlockId, link.toQuote);
     if (!from || !to || from.documentId === to.documentId) continue;
+    // A link joins two passages by meaning. The same text twice is a copy,
+    // not a link.
+    if (sameText(from.quotedText, to.quotedText)) continue;
     const key = `${from.blockId}|${from.quotedText}|${to.blockId}`;
     if (seen.has(key)) continue;
     if (
@@ -1243,4 +1246,12 @@ async function materializeGenerated(input: {
   });
   await attachDocument(input.notebookId, created.id);
   return { id: created.id, title: created.title };
+}
+
+/** Two quotes hold the same text: equal once case, punctuation, and spacing
+    are set aside. */
+export function sameText(a: string, b: string): boolean {
+  const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const x = plain(a);
+  return x !== "" && x === plain(b);
 }

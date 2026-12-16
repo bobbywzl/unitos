@@ -94,7 +94,14 @@ type DocumentNodeData = {
 
 /** One curve: the pair's links, or its recommended links. `both`: the pair
     draws the two curves, so each bows to its own side. */
-type LinkEdgeData = { count: number; recommended: boolean; both: boolean };
+type LinkEdgeData = {
+  count: number;
+  recommended: boolean;
+  both: boolean;
+  /** The pair holds only a generated document's sources: one faint dotted
+      line with no count, which opens nothing. */
+  source?: boolean;
+};
 
 function DocumentNode({ id, data }: NodeProps<DocumentNodeData>) {
   const t = useT();
@@ -245,7 +252,7 @@ function placePills(curves: FlowEdge<LinkEdgeData>[], boxes: Map<string, Box>): 
     );
   const apart = (p: Point) => ![...pills.values()].some((q) => Math.hypot(p.x - q.x, p.y - q.y) < PILL_APART);
   for (const curve of curves) {
-    if (!curve.data?.recommended) continue;
+    if (!curve.data?.recommended || curve.data.source) continue;
     const from = boxes.get(curve.source);
     const to = boxes.get(curve.target);
     if (!from || !to) continue;
@@ -269,6 +276,7 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
   const count = data?.count ?? 1;
   const recommended = data?.recommended ?? false;
   const both = data?.both ?? false;
+  const sourceOnly = data?.source ?? false;
   const pair = pairOf(id);
   const selected =
     selection !== null &&
@@ -290,7 +298,7 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
     ? `M ${sourceX} ${sourceY} C ${sourceX - loopHalf} ${sourceY - loopHeight}, ${sourceX + loopHalf} ${sourceY - loopHeight}, ${sourceX} ${sourceY}`
     : `M ${sourceX} ${sourceY} Q ${controlX} ${controlY} ${targetX} ${targetY}`;
   const depth = Math.min(1, Math.max(0, count - 1) / 7);
-  const width = recommended ? 2.4 + (lit ? 0.6 : 0) : 2.2 + depth * 5 + (lit ? 0.8 : 0);
+  const width = sourceOnly ? 1.4 : recommended ? 2.4 + (lit ? 0.6 : 0) : 2.2 + depth * 5 + (lit ? 0.8 : 0);
   const tip = recommended
     ? count === 1
       ? t("panes.graphRecommendedOne")
@@ -299,11 +307,11 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
   return (
     <g
       data-graph-edge={id}
-      data-graph-edge-kind={recommended ? "recommended" : "link"}
+      data-graph-edge-kind={sourceOnly ? "source" : recommended ? "recommended" : "link"}
       style={{
-        opacity: dim ? 0.12 : 1,
+        opacity: dim ? 0.12 : sourceOnly && !lit ? 0.5 : 1,
         transition: "opacity 0.2s ease",
-        cursor: "pointer",
+        cursor: sourceOnly ? "default" : "pointer",
       }}
     >
       <path
@@ -311,7 +319,7 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
         fill="none"
         stroke={recommended ? (lit ? "var(--clay)" : "var(--sand-500)") : edgeTone(lit ? Math.max(depth, 0.5) : depth)}
         strokeLinecap="round"
-        strokeDasharray={recommended ? DOTS : undefined}
+        strokeDasharray={sourceOnly ? "0.01 5" : recommended ? DOTS : undefined}
         style={{
           strokeWidth: width,
           transition: "stroke-width 0.2s ease, stroke 0.2s ease",
@@ -319,7 +327,7 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
       />
       {/* A wide invisible twin, so the curve is easy to press. */}
       <path d={path} fill="none" stroke="transparent" strokeWidth={24} className="react-flow__edge-interaction" />
-      {recommended && (
+      {recommended && !sourceOnly && (
         // How many recommended links the pair holds, on a pill at the dotted
         // curve's middle, in the label layer: over every curve. Its tooltip
         // says what the number counts.
@@ -563,6 +571,12 @@ function GraphCanvas({
             both,
           },
         });
+        if (e.recommended === 0 && e.accepted === 0) {
+          // Only a generated document's sources join the pair.
+          return e.sources > 0
+            ? [{ ...curve(true), data: { count: 0, recommended: true, both: false, source: true } }]
+            : [];
+        }
         return [...(e.recommended > 0 ? [curve(true)] : []), ...(e.accepted > 0 ? [curve(false)] : [])];
       }),
     [edges],
@@ -640,7 +654,10 @@ function GraphCanvas({
             }
             onSelect({ nodeId: node.id });
           }}
-          onEdgeClick={(_, edge) => onSelect({ a: edge.source, b: edge.target })}
+          onEdgeClick={(_, edge) => {
+            // A source line holds no link to list.
+            if (!(edge.data as LinkEdgeData | undefined)?.source) onSelect({ a: edge.source, b: edge.target });
+          }}
           onNodeMouseEnter={(_, node) => setHoverId(node.id)}
           onNodeMouseLeave={() => setHoverId(null)}
           onEdgeMouseEnter={(_, edge) => setHoverId(edge.id)}
