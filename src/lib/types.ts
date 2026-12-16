@@ -472,6 +472,8 @@ export type RecommendedLinkView = {
   toNotes: LinkNote[];
   reason: string | null;
   title: string | null;
+  /** A similar link: the link the reader made that it was proposed from. */
+  similarToId: string | null;
   createdById: string | null;
   replies: ReplyView[];
 };

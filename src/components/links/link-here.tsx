@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
+import { askSimilarLinks } from "@/lib/links/similar-ask";
 import { LinkIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { setPendingLink, usePendingLink } from "@/lib/links/pending";
@@ -27,7 +28,7 @@ export function LinkHere({ notebookId, noteId, className = "" }: { notebookId: s
     setBusy(true);
     try {
       const { anchor } = pending;
-      await api("/api/links", "POST", {
+      const created = await api<{ id: string }>("/api/links", "POST", {
         fromDocumentId: pending.fromDocumentId,
         ...(anchor.blockId
           ? {
@@ -44,6 +45,7 @@ export function LinkHere({ notebookId, noteId, className = "" }: { notebookId: s
         ...(pending.noteId ? { fromNoteId: pending.noteId } : {}),
         toNoteId: noteId,
       });
+      askSimilarLinks(notebookId, created.id);
       setState("done");
       setPendingLink(notebookId, null);
       router.refresh();

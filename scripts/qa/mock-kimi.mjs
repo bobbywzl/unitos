@@ -521,6 +521,24 @@ function buildResponse(all) {
       ],
     });
   }
+  // Similar links (lib/prompts/similar-links.ts): one similar link in each
+  // of the first four documents shown, on the second block of each, so the
+  // stand-in proposes more than the route keeps.
+  if (all.includes("A reader just made a link between two passages")) {
+    const byDocument = new Map();
+    for (const m of all.matchAll(/\[block ([A-Z]+)(\d+)\]/g)) {
+      const blocks = byDocument.get(m[1]) ?? [];
+      blocks.push(`${m[1]}${m[2]}`);
+      byDocument.set(m[1], blocks);
+    }
+    const links = [...byDocument.values()].slice(0, 4).map((blocks, i) => ({
+      end: i % 2 === 0 ? "from" : "to",
+      blockId: blocks[1] ?? blocks[0],
+      reason: `Similar point, document ${i + 1}`,
+    }));
+    console.log("[mock similar links]", links.length);
+    return JSON.stringify({ links });
+  }
   // The link title (lib/prompts/link-title.ts): a title per listed link,
   // the first five words of its first passage.
   if (all.includes('{"titles"') && all.includes("[link ")) {

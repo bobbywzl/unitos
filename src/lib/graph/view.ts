@@ -153,6 +153,7 @@ export async function documentsGraph(
     ...ends(link),
     reason: link.reason,
     title: link.title,
+    similarToId: link.similarToId,
     createdById: link.createdById,
     replies: link.replies.map((r) => ({
       id: r.id,

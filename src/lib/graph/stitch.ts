@@ -415,7 +415,8 @@ function renderDocuments(docs: Doc[]): { rendered: Rendered[]; length: number } 
 
 /** Every document whole, as one system message: what the answer pass reads
     when the documents are short enough to skip the select pass. */
-function wholeSystem(rendered: Rendered[]): string {
+/** Every document whole as one system message. */
+export function wholeSystem(rendered: Rendered[]): string {
   return [...CONTEXT_HEAD, "Every document follows.", "", rendered.map((r) => r.section).join("\n\n")].join("\n");
 }
 
