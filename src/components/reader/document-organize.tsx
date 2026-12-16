@@ -119,7 +119,16 @@ export function categoryLabels(t: TFunc) {
 
 /** Sort by, at the top of the document list: a pill that opens the sorts
     under it, the current one checked. */
-export function DocumentsSort({ sort, onSort }: { sort: DocumentSort; onSort: (s: DocumentSort) => void }) {
+export function DocumentsSort({
+  sort,
+  onSort,
+  end,
+}: {
+  sort: DocumentSort;
+  onSort: (s: DocumentSort) => void;
+  /** What stands at the row's right end (Select, document-select.tsx). */
+  end?: ReactNode;
+}) {
   const t = useT();
   const [picking, setPicking] = useState(false);
   // The sorts are a layer of their own: Escape closes them, not the list.
@@ -148,6 +157,7 @@ export function DocumentsSort({ sort, onSort }: { sort: DocumentSort; onSort: (s
             className={`shrink-0 text-sand-400 transition-transform duration-150 ${picking ? "rotate-180" : ""}`}
           />
         </button>
+        {end && <div className="ml-auto flex shrink-0 pl-2">{end}</div>}
       </div>
       <Collapse open={picking}>
         {picking && (

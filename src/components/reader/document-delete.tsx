@@ -26,7 +26,7 @@ const reachReads = new Map<string, { at: number; read: Promise<DocumentReach | n
 
 // fresh: a read already answered is read again (its answer still shows
 // meanwhile); one in flight is shared.
-function readReach(documentId: string, fresh = false): Promise<DocumentReach | null> {
+export function readDocumentReach(documentId: string, fresh = false): Promise<DocumentReach | null> {
   const kept = reachReads.get(documentId);
   if (kept && Date.now() - kept.at < REACH_KEEP_MS && !(fresh && kept.reach !== undefined)) return kept.read;
   const entry: { at: number; read: Promise<DocumentReach | null>; reach?: DocumentReach | null } = {
@@ -52,7 +52,7 @@ function readReach(documentId: string, fresh = false): Promise<DocumentReach | n
 
 /** Start reading a document's footprint before its menu opens. */
 export function prefetchDocumentReach(documentId: string): void {
-  void readReach(documentId);
+  void readDocumentReach(documentId);
 }
 
 /** The answer already in, if a read finished within REACH_KEEP_MS. */
@@ -81,7 +81,7 @@ export function useDocumentReach(documentId: string | null): { reach: DocumentRe
     if (!documentId) return;
     let cancelled = false;
     // The counts a confirm names are read again when it opens.
-    void readReach(documentId, true).then((reach) => {
+    void readDocumentReach(documentId, true).then((reach) => {
       if (!cancelled) setState((s) => (s.id === documentId ? { ...s, reach, loading: false } : s));
     });
     return () => {

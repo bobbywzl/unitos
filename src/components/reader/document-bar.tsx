@@ -42,6 +42,7 @@ import {
   DocumentDeleteConfirm,
   useDocumentReach,
 } from "@/components/reader/document-delete";
+import { SelectBar, SelectButton, SelectCircle } from "@/components/reader/document-select";
 import { ReparseLossList, useReparseLosses } from "@/components/reader/reparse-losses";
 import type { DocumentKind } from "@/lib/document-order";
 import { DocumentKindIcon } from "@/components/reader/document-kind-icon";
@@ -333,6 +334,16 @@ export function DocumentBar({
   // actions themselves never depend on it: they draw at the press.
   const [deleteAsk, setDeleteAsk] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Select (document-select.tsx): the rows are picks, and the bar at the
+  // list's foot deletes the picked documents after one confirm.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [selectAsk, setSelectAsk] = useState(false);
+  const [selectError, setSelectError] = useState<string | null>(null);
+  // The documents a delete took, until the refreshed list drops them: their
+  // rows fold away at once.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  if (gone.size > 0 && !documents.some((d) => gone.has(d.id))) setGone(new Set());
   const { reach: menuReach, loading: menuReachLoading } = useDocumentReach(canEdit ? pillMenu : null);
   // The ask before Replace the edits names the quotes it costs.
   const { losing: reparseLosing, loading: reparseLosingLoading } = useReparseLosses(
@@ -404,6 +415,35 @@ export function DocumentBar({
     setMoveChoice(null);
     setEditedAsk(null);
     setDeleteAsk(null);
+    endSelect();
+  }
+  function endSelect() {
+    setSelecting(false);
+    setSelected(new Set());
+    setSelectAsk(false);
+    setSelectError(null);
+  }
+  function toggleSelect() {
+    if (selecting) {
+      endSelect();
+      return;
+    }
+    // A row's open actions and its name box close: the rows are picks now.
+    setPillMenu(null);
+    setMoveChoice(null);
+    setEditedAsk(null);
+    setDeleteAsk(null);
+    setRenaming(null);
+    setSelecting(true);
+  }
+  function pick(documentId: string) {
+    setSelectAsk(false);
+    setSelectError(null);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(documentId)) next.add(documentId);
+      return next;
+    });
   }
   // A row of the list is being dragged (document-folders.tsx): the list
   // stays open while the pointer is outside it, until the drop.
@@ -414,7 +454,8 @@ export function DocumentBar({
       listOpenTimer.current = null;
     }
     if (!listOpen || listPressed.current) return;
-    if (listDragging.current) return;
+    // Picked rows are kept: the list stays until a press outside or Done.
+    if (listDragging.current || selecting) return;
     if (listCloseTimer.current) clearTimeout(listCloseTimer.current);
     listCloseTimer.current = setTimeout(closeList, 220);
   }
@@ -509,6 +550,7 @@ export function DocumentBar({
   // Escape closes the list as one layer (lib/escape-layers.ts), and a row's
   // open actions as one more, first.
   useEscapeLayer(listOpen, closeList);
+  useEscapeLayer(listOpen && selecting, endSelect);
   useEscapeLayer(listOpen && pillMenu !== null, () => {
     setPillMenu(null);
     setMoveChoice(null);
@@ -1256,6 +1298,57 @@ export function DocumentBar({
     }
   }
 
+  // Delete, in the Select bar, after its confirm: each picked document goes
+  // through Delete document's own route, one at a time, so a document
+  // another account's project holds only leaves the reader's projects. A
+  // document the route refuses stays picked, with the reason in the bar.
+  async function deleteSelected() {
+    const ids = documents.filter((d) => selected.has(d.id)).map((d) => d.id);
+    if (ids.length === 0) return;
+    setSelectError(null);
+    setDeleting(true);
+    const done: string[] = [];
+    let failed: string | null = null;
+    for (const id of ids) {
+      try {
+        await api(`/api/documents/${id}`, "DELETE");
+        done.push(id);
+        setGone((prev) => new Set(prev).add(id));
+      } catch (err) {
+        failed = err instanceof Error ? err.message : t("panes.deleteFailed");
+      }
+    }
+    setDeleting(false);
+    if (failed) {
+      setSelected(new Set(ids.filter((id) => !done.includes(id))));
+      setSelectAsk(false);
+      setSelectError(failed);
+    } else if (activeId && done.includes(activeId)) {
+      closeList();
+    } else {
+      endSelect();
+    }
+    if (done.length === 0) return;
+    if (!activeId || !done.includes(activeId)) {
+      router.refresh();
+      return;
+    }
+    // The open document went: the next one still in the list opens.
+    const left = new Set(done);
+    const at = documents.findIndex((d) => d.id === activeId);
+    const next =
+      documents.slice(at + 1).find((d) => !left.has(d.id)) ??
+      documents.slice(0, at).reverse().find((d) => !left.has(d.id)) ??
+      null;
+    if (next) {
+      setLeftFor(next.id);
+      open(next.id);
+    } else {
+      setLeftFor("");
+      startOpening(() => router.push(`/n/${notebookId}`));
+    }
+  }
+
   // The open document left the project (deleted or removed): the next one
   // in the list opens at once, in place of a round trip to the project's
   // page, which then picked one (NAV13-18); the pill reads the next title
@@ -1355,9 +1448,18 @@ export function DocumentBar({
     // The title a rename just saved, until the list carries it.
     const kept = renamed[listed.id];
     const d = kept !== undefined && kept !== listed.title ? { ...listed, title: kept } : listed;
+    const picked = selected.has(d.id);
+    const left = gone.has(d.id);
     return (
-    <div className="flex flex-col">
-      <div className="flex items-center">
+    // A deleted row folds away.
+    <div
+      className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        left ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"
+      }`}
+      inert={left || undefined}
+    >
+    <div className={`flex min-h-0 flex-col ${left ? "overflow-hidden" : ""}`}>
+      <div className={`flex items-center transition-colors duration-200 ${selecting && picked ? "bg-clay-100/70" : ""}`}>
         {renaming === d.id ? (
           <div className="flex min-w-0 flex-1 flex-col" data-no-drag>
             <FolderNameInput
@@ -1376,10 +1478,18 @@ export function DocumentBar({
         ) : (
         <button
           onClick={() => {
+            if (selecting) {
+              pick(d.id);
+              return;
+            }
             closeList();
             open(d.id);
           }}
           data-track="document-open"
+          role={selecting ? "checkbox" : undefined}
+          aria-checked={selecting ? picked : undefined}
+          // A pick is a press, never the start of a drag.
+          data-no-drag={selecting || undefined}
           data-doc-row={d.id}
           data-active-row={d.id === activeId || undefined}
           className={`flex min-w-0 flex-1 items-center gap-2 overflow-hidden px-4 py-2 text-left text-[13px] whitespace-nowrap ${
@@ -1391,6 +1501,7 @@ export function DocumentBar({
           data-tip={isStale(d) ? t("panes.reparseStaleTitle") : d.title}
           onPointerEnter={isStale(d) ? undefined : (e) => tipWhenCut(e.currentTarget, d.title, 44)}
         >
+          {canEdit && <SelectCircle shown={selecting} on={picked} />}
           <DocumentKindIcon kind={d.kind} className="shrink-0" />
           {/* No min-width: a cut title overflows the button, which tipWhenCut reads. */}
           <span className="shrink-0">
@@ -1415,7 +1526,11 @@ export function DocumentBar({
           aria-label={t("panes.documentActionsFor", { title: d.title })}
           aria-expanded={pillMenu === d.id}
           data-tip={t("panes.documentActions")}
-          className="mr-2 flex size-6 shrink-0 items-center justify-center rounded-full text-sand-500 hover:bg-clay-100 hover:text-clay-800 pointer-coarse:size-9"
+          // Away while the rows are picks.
+          disabled={selecting}
+          className={`mr-2 flex size-6 shrink-0 items-center justify-center rounded-full text-sand-500 transition-[opacity,scale] duration-200 hover:bg-clay-100 hover:text-clay-800 pointer-coarse:size-9 ${
+            selecting ? "scale-75 opacity-0" : ""
+          }`}
         >
           <MoreIcon size={13} />
         </button>
@@ -1610,6 +1725,7 @@ export function DocumentBar({
       )}
       </Collapse>
     </div>
+    </div>
     );
   };
 
@@ -1641,7 +1757,7 @@ export function DocumentBar({
           >
             <span className="overflow-hidden whitespace-nowrap">{pillDoc ? clipWords(pillDoc.title, 56) : t("panes.documentList")}</span>
             <span className="shrink-0 rounded-full bg-paper/20 px-1.5 text-[11px] tabular-nums">
-              {opening ? <LoadingDots /> : documents.length}
+              {opening ? <LoadingDots /> : documents.length - gone.size}
             </span>
             <ChevronDownIcon
               size={13}
@@ -1659,7 +1775,13 @@ export function DocumentBar({
               className="menu-in absolute top-full left-0 z-40 mt-2 flex max-h-[calc(100dvh-160px)] w-80 md:max-h-[calc(100dvh-96px)] max-w-[calc(100vw-96px)] flex-col overflow-y-auto overscroll-contain rounded-2xl bg-card py-1.5 shadow-float"
             >
               <DocumentTree
-                header={<DocumentsSort sort={documentSort} onSort={setDocumentSort} />}
+                header={
+                  <DocumentsSort
+                    sort={documentSort}
+                    onSort={setDocumentSort}
+                    end={canEdit ? <SelectButton selecting={selecting} onToggle={toggleSelect} /> : undefined}
+                  />
+                }
                 notebookId={notebookId}
                 folders={folders}
                 documents={documents}
@@ -1682,6 +1804,25 @@ export function DocumentBar({
                   }
                 }}
               />
+              <Collapse open={selecting} className="sticky -bottom-1.5 z-10 shrink-0 bg-card">
+                {selecting && (
+                  <SelectBar
+                    notebookId={notebookId}
+                    ids={documents.filter((d) => selected.has(d.id)).map((d) => d.id)}
+                    allIds={documents.filter((d) => d.folderId === null && !gone.has(d.id)).map((d) => d.id)}
+                    asking={selectAsk}
+                    busy={deleting}
+                    error={selectError}
+                    onAll={(ids) => {
+                      setSelectAsk(false);
+                      setSelectError(null);
+                      setSelected(new Set(ids));
+                    }}
+                    onAsk={setSelectAsk}
+                    onDelete={() => void deleteSelected()}
+                  />
+                )}
+              </Collapse>
             </div>
           )}
           </Presence>

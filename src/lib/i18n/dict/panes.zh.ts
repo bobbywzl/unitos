@@ -526,4 +526,15 @@ export const zh: Record<keyof typeof en, string> = {
   // A figure's video that has not loaded (figure-media.tsx)
   videoLoading: "正在加载视频…",
   videoNotLoading: "此图为视频。视频未能加载。",
+  // Select in the document list (document-select.tsx)
+  selectDocuments: "选择",
+  selectDone: "完成",
+  selectAll: "全选",
+  selectNone: "全不选",
+  selectDelete: "删除",
+  selectDeleteCount: "删除 {n} 个",
+  selectDeleteAsk: "删除 {n} 个？",
+  selectAnnotations: "{n} 条批注一并删除。",
+  selectAnnotationsOne: "1 条批注一并删除。",
+  selectEveryProject: "它们也会从你的其他项目中移除。",
 };
