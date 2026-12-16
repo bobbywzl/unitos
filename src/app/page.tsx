@@ -20,7 +20,9 @@ import { currentLang } from "@/lib/i18n/server";
 import { ensureReleaseNotifications, releaseKeyFilter } from "@/lib/releases-server";
 import { ReaderWarmup } from "@/components/works/reader-warmup";
 import { WelcomeFlow } from "@/components/works/welcome-flow";
+import { cookies } from "next/headers";
 import { WorksShelf, type WorkItem } from "@/components/works/works-shelf";
+import { PROJECTS_VIEW_COOKIE, projectsViewOf } from "@/lib/projects-view";
 
 export const dynamic = "force-dynamic";
 
@@ -207,6 +209,7 @@ export default async function Home() {
           myEmail={user.email}
           ultra={tier === "ultra"}
           billing={billing}
+          initialView={projectsViewOf((await cookies()).get(PROJECTS_VIEW_COOKIE)?.value)}
         />
         {/* The steps around the dissection that Unitos does not do (SPEC.md §23). */}
         <Companions />

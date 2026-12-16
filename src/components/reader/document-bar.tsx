@@ -1391,7 +1391,7 @@ export function DocumentBar({
           data-tip={isStale(d) ? t("panes.reparseStaleTitle") : d.title}
           onPointerEnter={isStale(d) ? undefined : (e) => tipWhenCut(e.currentTarget, d.title, 44)}
         >
-          <DocumentKindIcon kind={d.kind} size={14} className="shrink-0 text-sand-500" />
+          <DocumentKindIcon kind={d.kind} className="shrink-0" />
           {/* No min-width: a cut title overflows the button, which tipWhenCut reads. */}
           <span className="shrink-0">
             {clipWords(d.title, 44)}

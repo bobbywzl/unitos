@@ -241,6 +241,9 @@ export type AnnotationItem = {
   // (Explain+, Simplify+, Analyze+, Visualize+), or the assistant
   // conversation's own; [] for every other annotation.
   conversation: ChatTurn[];
+  // A video annotation (SPEC.md §11): the time range of the video or the
+  // audio it is anchored to, seconds; null for every other annotation.
+  video: { startTime: number; endTime: number } | null;
 };
 
 export type LinkOut = {
@@ -433,6 +436,8 @@ export type GraphEdgeLink = {
   fromPart: { title: string; order: number } | null;
   toPart: { title: string; order: number } | null;
   reason: string | null;
+  /** The link title AI wrote for a link with no description. */
+  title: string | null;
   /** A recommended link: awaiting Accept. A Stitch link is one
       (lib/links/stitch-link.ts). */
   recommended: boolean;
@@ -466,6 +471,7 @@ export type RecommendedLinkView = {
   fromNotes: LinkNote[];
   toNotes: LinkNote[];
   reason: string | null;
+  title: string | null;
   createdById: string | null;
   replies: ReplyView[];
 };

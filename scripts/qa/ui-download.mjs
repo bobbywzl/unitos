@@ -1,7 +1,8 @@
 // Download (SPEC.md §15) in a real browser: the header's Download button on
 // a document without rich text (an article) and on one with rich text (a
 // blank document or an import). Every row saves a file named by the title,
-// PDF prints (the article in a frame of its own, the page editor its page),
+// Print and PDF print (the article in a frame of its own, the page editor
+// its page),
 // and no file holds a word of a note or an annotation.
 //
 //   node scripts/qa/ui-download.mjs <notebookId> <articleId> <richTextId> [noteWord]
@@ -68,11 +69,20 @@ for (const [kind, documentId] of [["article", ARTICLE], ["rich text", RICH]]) {
     window.__printed = 0;
     window.print = () => void (window.__printed += 1);
   });
+  // Print, the first row, is the same dialog with no word about a PDF.
+  await menu();
+  check(`${kind}: Print is the first row`, rows[0] === "Print", rows[0]);
+  await page.click('[data-track="download:print"]');
+  await page.waitForTimeout(2500);
+  const printFrames = await page.locator("iframe[sandbox]:not([sandbox~='allow-scripts'])").count();
+  const printPrinted = await page.evaluate(() => window.__printed);
+  check(`${kind}: Print opens the print dialog`, kind === "article" ? printFrames === 1 : printPrinted === 1, `frames ${printFrames}, page printed ${printPrinted}`);
+  check(`${kind}: Print says nothing about a PDF`, (await page.locator("text=Choose Save as PDF").count()) === 0);
   await menu();
   await page.click('[data-track="download:pdf"]');
   await page.waitForTimeout(2500);
-  const frames = await page.locator("iframe[sandbox]:not([sandbox~='allow-scripts'])").count();
-  const printed = await page.evaluate(() => window.__printed);
+  const frames = (await page.locator("iframe[sandbox]:not([sandbox~='allow-scripts'])").count()) - printFrames;
+  const printed = (await page.evaluate(() => window.__printed)) - printPrinted;
   check(`${kind}: PDF opens the print dialog`, kind === "article" ? frames === 1 : printed === 1, `frames ${frames}, page printed ${printed}`);
 }
 check("no page error", errors.length === 0 && (await page.locator("text=stopped on an error").count()) === 0, errors[0] ?? "");

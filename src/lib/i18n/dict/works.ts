@@ -7,6 +7,13 @@ export const en = {
   // Works shelf
   corpora: "Projects",
   newWork: "New project",
+  searchProjects: "Search projects",
+  view: "View",
+  viewDeck: "Deck",
+  viewGrid: "Grid",
+  noProjectFound: "No project found.",
+  deckPrevious: "Previous",
+  deckNext: "Next",
   untitledProject: "Untitled project",
   deleteProjectTitle: "Delete “{title}”?",
   deleteProjectNotes: "The project, its sections, and all its notes go. This cannot be undone.",
@@ -188,7 +195,7 @@ export const en = {
   feedbackSend: "Send",
   // Photos and links on feedback (SPEC.md §18)
   feedbackAddPhoto: "Add photo",
-  feedbackAddPhotoTitle: "Attach a photo: a screenshot of what happened",
+  feedbackAddPhotoTitle: "Add photo",
   feedbackAddLink: "Add link",
   feedbackLinkPlaceholder: "Paste a link, then press Enter",
   feedbackLinkInvalid: "That is not a link. It must start with http:// or https://.",

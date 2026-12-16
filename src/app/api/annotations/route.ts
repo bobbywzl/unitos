@@ -31,6 +31,9 @@ const videoSchema = z.object({
   endTime: z.number().min(0),
   region: regionSchema.optional(),
   comment: z.string().min(1).max(10_000),
+  // The title, when the reader gave one: the comment's first line, as a
+  // note's title is (a level-one heading), and the collapsed row's phrase.
+  title: z.string().max(120).optional(),
 });
 
 // A page annotation (SPEC.md §16): a drawn region on a PAGE block, and the
@@ -231,6 +234,7 @@ async function createVideoAnnotation(
     return NextResponse.json({ error: t("api.noVideo") }, { status: 404 });
   }
   const { startTime } = video;
+  const title = video.title?.replace(/\s+/g, " ").trim() ?? "";
   let endTime = video.endTime;
   if (asset.duration !== null) {
     if (startTime >= asset.duration) {
@@ -248,7 +252,8 @@ async function createVideoAnnotation(
   const note = await db.note.create({
     data: {
       sectionId: section.id,
-      content: video.comment.trim(),
+      content: title ? `# ${title}\n\n${video.comment.trim()}` : video.comment.trim(),
+      gist: title || null,
       status: "ACCEPTED",
       createdById,
       order,
