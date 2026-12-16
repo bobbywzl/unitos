@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { GraphEdge, GraphEdgeLink, GraphNode } from "@/lib/types";
 import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
@@ -16,9 +16,10 @@ import { storeLinkPick } from "@/lib/links/pick";
 // The links panel (SPEC.md §13): the box at the right of the graph that a
 // click on a node or on a curve opens. It holds two flat lists and nothing
 // else: Links, then Recommended, each under a head with the line the graph
-// draws for it. A row is the document at the other end and one line on what
-// the link is about: its reason, else its quote. A document's rows stand by
-// the document at the other end, the most links first. A click opens a row:
+// draws for it. A closed row is the link's title alone: its description,
+// else its link title, which AI writes once for a link with none
+// (lib/links/link-title.ts). A document's rows stand by the document at the
+// other end, the most links first. A click opens a row: the description,
 // the passage at each end, and for an editor Remove, or Accept and Dismiss.
 // An editor adds a link to another document here.
 
@@ -88,6 +89,21 @@ export function LinkPanel({
   const pair = "a" in selection ? selection : null;
   const shown = edges.filter((e) => (nodeId ? e.a === nodeId || e.b === nodeId : e.a === pair?.a && e.b === pair?.b));
   const every = shown.flatMap((e) => e.links);
+  // The link titles written while the panel is open. The panel asks once
+  // for the links it lists that have no description and no link title.
+  const [written, setWritten] = useState<Record<string, string>>({});
+  const asked = useRef(false);
+  const untitled = every.filter((l) => !l.reason && !l.title).map((l) => l.id);
+  const untitledKey = untitled.join(",");
+  useEffect(() => {
+    if (asked.current || untitledKey === "") return;
+    asked.current = true;
+    void api<{ titles: Record<string, string> }>(`/api/notebooks/${notebookId}/link-titles`, "POST", {
+      linkIds: untitledKey.split(",").slice(0, 60),
+    })
+      .then((result) => setWritten(result.titles))
+      .catch(() => {});
+  }, [notebookId, untitledKey]);
   // A document's rows stand by the document at the other end.
   const ordered = (recommended: boolean) =>
     nodeId
@@ -159,11 +175,12 @@ export function LinkPanel({
 
   function row(l: GraphEdgeLink) {
     const isOpen = openId === l.id;
-    // What the link is about: its reason, else its quote.
-    const about = l.reason ?? (l.fromWhole ? (l.toQuotedText ?? "") : l.quotedText);
-    // In a document's panel a row is named by the document at the other end.
-    const otherId = nodeId ? (l.fromDocumentId === nodeId ? l.toDocumentId : l.fromDocumentId) : null;
-    const other = otherId === null ? null : otherId === nodeId ? t("panes.linkSameDocument") : (titleOf.get(otherId) ?? "");
+    // The link's title: its description, else its link title, else its
+    // quote's first words until the title is written.
+    const title =
+      l.reason ?? l.title ?? written[l.id] ?? clipWords(l.fromWhole ? (l.toQuotedText ?? l.toTitle) : l.quotedText, 80);
+    // An editor's open link shows its description in the box under it.
+    const boxed = isOpen && canEdit && !l.recommended && Boolean(l.reason);
     return (
       <div key={l.id} data-link-row={l.id} className="rounded-[18px] bg-card p-3 shadow-soft">
         <button
@@ -175,18 +192,7 @@ export function LinkPanel({
           aria-expanded={isOpen}
           className="block w-full text-left hover:text-clay-800"
         >
-          {other !== null && <span className="block truncate text-[13px] leading-snug font-semibold">{other}</span>}
-          {about && !(isOpen && canEdit && !l.recommended && l.reason) && (
-            <span
-              className={
-                other === null
-                  ? "line-clamp-2 block text-[13px] leading-snug font-semibold"
-                  : "mt-0.5 line-clamp-2 block text-[12px] leading-snug text-sand-600"
-              }
-            >
-              {clipWords(about, 140)}
-            </span>
-          )}
+          {!boxed && <span className="line-clamp-2 block text-[13px] leading-snug font-semibold">{title}</span>}
         </button>
         {isOpen && (
           <div className="mt-2.5">

@@ -433,7 +433,10 @@ export type GraphEdgeLink = {
   fromPart: { title: string; order: number } | null;
   toPart: { title: string; order: number } | null;
   reason: string | null;
-  /** A recommended link: awaiting Accept. */
+  /** The link title AI wrote for a link with no description. */
+  title: string | null;
+  /** A recommended link: awaiting Accept. A Stitch link is one
+      (lib/links/stitch-link.ts). */
   recommended: boolean;
 };
 
@@ -445,11 +448,6 @@ export type GraphEdge = {
   b: string; // document id; equal to a for a loop
   accepted: number;
   recommended: number;
-  /** How many Stitch links the pair holds (lib/links/stitch-link.ts): the
-      copies from a generated document's parts to the passages they came
-      from. They are not links: the pair draws one faint dotted line for
-      them, with no count, and `links` does not hold them. */
-  sources: number;
   links: GraphEdgeLink[]; // oldest first
 };
 
@@ -470,6 +468,7 @@ export type RecommendedLinkView = {
   fromNotes: LinkNote[];
   toNotes: LinkNote[];
   reason: string | null;
+  title: string | null;
   createdById: string | null;
   replies: ReplyView[];
 };
