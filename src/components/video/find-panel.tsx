@@ -21,6 +21,7 @@ export function FindPanel({
   documentId,
   audio,
   hasTranscript,
+  needsTimes = false,
   sectionChoices,
   onSeek,
   leading,
@@ -30,6 +31,9 @@ export function FindPanel({
   documentId: string;
   audio: boolean;
   hasTranscript: boolean;
+  /** The transcript has no times (SPEC.md §11): Find, which answers with
+      moments, is off and says so. */
+  needsTimes?: boolean;
   sectionChoices: { id: string; label: string }[];
   onSeek: (startTime: number, endTime: number) => void;
   leading?: React.ReactNode;
@@ -129,11 +133,13 @@ export function FindPanel({
             placeholder={
               hasTranscript
                 ? t(audio ? "video.findPlaceholderAudio" : "video.findPlaceholder")
-                : t(
-                    audio
-                      ? "video.findPlaceholderNeedsTranscriptAudio"
-                      : "video.findPlaceholderNeedsTranscript",
-                  )
+                : needsTimes
+                  ? t("video.findPlaceholderNeedsTimes")
+                  : t(
+                      audio
+                        ? "video.findPlaceholderNeedsTranscriptAudio"
+                        : "video.findPlaceholderNeedsTranscript",
+                    )
             }
             aria-label={t(audio ? "video.findAriaAudio" : "video.findAria")}
             disabled={!hasTranscript}

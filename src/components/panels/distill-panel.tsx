@@ -7,8 +7,8 @@ import { useLang, useT } from "@/components/lang-provider";
 
 // The Extract tab: every extraction (DISTILL, the reader's Extract) of the
 // open document, and the project's extractions, for reference. An extraction
-// row opens the extract page on that extraction; the buttons open the pages on
-// their run views. The pages themselves delete what they show.
+// row opens the extract page on that extraction; the button opens the open
+// document's page on its run view. The pages themselves delete what they show.
 export function DistillPanel({
   documentId,
   distillations,
@@ -42,19 +42,11 @@ export function DistillPanel({
   const button = "flex w-full items-center justify-center rounded-full bg-card px-4 py-2.5 text-[13px] font-semibold text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800";
   const row = "rounded-2xl bg-card px-4 py-2.5 text-left shadow-soft hover:bg-clay-100";
 
-  // The corpus section stands on its own: it works with any document open, or none.
-  const corpusSection = hasDocuments && (
+  // The project's extractions made so far stay listed and open as before.
+  // The tab starts none: one Extract button, for the open document. The
+  // assistant still extracts from the project when asked.
+  const corpusSection = hasDocuments && corpusDistillations.length > 0 && (
     <div className="space-y-3">
-      {canEdit && (
-        <button
-          onClick={() => openCorpus(null)}
-          data-track="distill-corpus"
-          className={button}
-          data-tip={t("panels.distillCorpusTitle")}
-        >
-          {t("panes.distillCorpus")}
-        </button>
-      )}
       {corpusDistillations.length > 0 && (
         <div className="flex flex-col gap-1.5">
           {corpusDistillations.map((d) => (
@@ -101,7 +93,6 @@ export function DistillPanel({
             onClick={() => open(null)}
             data-track="distill-article"
             className={button}
-            data-tip={t("panels.distillButtonTitle")}
           >
             {t("panels.distillArticle")}
           </button>

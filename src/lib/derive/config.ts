@@ -382,6 +382,13 @@ export const CONVERSATION_TITLE_MODEL = CLAUDE_HAIKU_5_5;
 export const CONVERSATION_TITLE_EFFORT: KimiEffort = "low";
 export const CONVERSATION_TITLE_MAX_OUTPUT_TOKENS = 2048;
 
+// The link title (SPEC.md §13): the phrase the links panel shows for a link
+// with no description, written once from the passage at each end. A few
+// words from two short texts, so the cheapest Claude at the lowest effort.
+export const LINK_TITLE_MODEL = CLAUDE_HAIKU_5_5;
+export const LINK_TITLE_EFFORT: KimiEffort = "low";
+export const LINK_TITLE_MAX_OUTPUT_TOKENS = 2048;
+
 // Speaker voices (SPEC.md §6, Voice): who speaks in a document that is a
 // conversation, found once per document when Read aloud first reads it. The
 // cheapest Claude at the lowest effort: the reader waits for it before the
@@ -512,3 +519,10 @@ export function splitStreamNote(text: string): { text: string; noteId: string | 
     noteId: text.slice(at + STREAM_NOTE_TOKEN.length) || null,
   };
 }
+
+// Similar links (SPEC.md §13, lib/links/similar.ts): one small run per link
+// the reader makes. The stitch feature's model answers, at a low effort and
+// with a short answer; past STITCH_WHOLE_THRESHOLD the reading passes pick
+// the blocks first, as for a Stitch command.
+export const SIMILAR_LINKS_EFFORT: KimiEffort = "low";
+export const SIMILAR_LINKS_MAX_OUTPUT_TOKENS = 4096;

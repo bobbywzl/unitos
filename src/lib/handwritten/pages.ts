@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { db } from "@/lib/db";
 import { PDF_CMAPS } from "@/lib/pdf-runtime";
 import type { Region } from "@/lib/video/types";
 import { cropBox } from "@/lib/figure-crop";
@@ -198,6 +199,181 @@ function fixRgbPaint(objs: unknown): void {
 async function openForRender(bytes: Uint8Array): Promise<RenderDocument> {
   const { getDocument } = await loadRenderer();
   return getDocument({ data: new Uint8Array(bytes), ...PDF_CMAPS, ...PDF_DECODERS }).promise;
+}
+
+// ── The stored PDF, read by range ────────────────────────────────────────────
+// A page render needs the PDF's cross-reference table and that page's own
+// objects: a few hundred KB of a file of tens of MB. A render that first
+// took the whole file out of the database (Document.fileData) spent nearly
+// all its time on that: 36 MB, 300 pages — 2.5 s for the file, 0.15 s for
+// the page, on every page the reader scrolled to. Here pdf.js asks for the
+// byte ranges it needs and each one is a substring of the column, so a
+// page costs the same in a small PDF and in a large one. A PDF's bytes are
+// compressed already, so Postgres stores the column uncompressed and a
+// substring reads its own slice alone.
+//
+// The opened PDF stays for STORED_PDF_IDLE_MS after its last use, so the
+// next pages of the same document skip the open and the ranges read
+// before. A document's file never changes once stored (a re-parse keeps it,
+// a new upload is a new document), so the kept PDF cannot go stale. Jobs on
+// one PDF run one at a time, in the order they came.
+const RANGE_CHUNK_BYTES = 262_144;
+const STORED_PDF_IDLE_MS = 20_000;
+const STORED_PDFS_MAX = 2;
+
+type StoredPdf = {
+  pdf: Promise<RenderDocument | null>;
+  /** Rejects when a range fails to read: pdf.js has no way to be told, and
+      waits for the bytes for good. Every job on the PDF races it. */
+  failed: Promise<never>;
+  queue: Promise<unknown>;
+  uses: number;
+  idle: ReturnType<typeof setTimeout> | null;
+};
+const storedPdfs = new Map<string, StoredPdf>();
+
+/** The document's stored PDF opened by range. pdf is null when the
+    document has no stored file. */
+function openStoredPdf(documentId: string): Pick<StoredPdf, "pdf" | "failed"> {
+  let fail: (err: unknown) => void = () => {};
+  const failed = new Promise<never>((_, reject) => {
+    fail = reject;
+  });
+  // Read by the jobs that race it; a PDF no job is on fails unheard.
+  failed.catch(() => {});
+  const open = async (): Promise<RenderDocument | null> => {
+    const { getDocument, PDFDataRangeTransport } = await loadRenderer();
+    const rows = await db.$queryRaw<{ length: number | null }[]>`
+      SELECT octet_length("fileData")::int AS length FROM "Document" WHERE "id" = ${documentId}`;
+    const length = rows[0]?.length ?? 0;
+    if (length < 1) return null;
+    class StoredRange extends PDFDataRangeTransport {
+      requestDataRange(begin: number, end: number): void {
+        db.$queryRaw<{ data: Uint8Array | null }[]>`
+          SELECT substring("fileData" from ${begin + 1}::int for ${end - begin}::int) AS data
+          FROM "Document" WHERE "id" = ${documentId}`
+          .then((read) => {
+            const data = read[0]?.data;
+            if (!data || data.length === 0) throw new Error(`no bytes at ${begin}`);
+            // pdf.js keeps the chunk: it gets its own copy, off the driver's buffer.
+            this.onDataRange(begin, new Uint8Array(data));
+          })
+          .catch(fail);
+      }
+    }
+    const task = getDocument({
+      range: new StoredRange(length, null),
+      rangeChunkSize: RANGE_CHUNK_BYTES,
+      // Only what a page asks for is read: no fetch of the rest of the file.
+      disableAutoFetch: true,
+      disableStream: true,
+      ...PDF_CMAPS,
+      ...PDF_DECODERS,
+    });
+    failed.catch(() => void task.destroy().catch(() => {}));
+    return Promise.race([task.promise, failed]);
+  };
+  return { pdf: open(), failed };
+}
+
+function closeStoredPdf(documentId: string, entry: StoredPdf): void {
+  if (storedPdfs.get(documentId) === entry) storedPdfs.delete(documentId);
+  if (entry.idle) clearTimeout(entry.idle);
+  entry.pdf.then((pdf) => pdf?.loadingTask.destroy()).catch(() => {});
+}
+
+/** job run on the document's stored PDF, opened by range. Null when the
+    document has no stored file. Throws when the PDF does not open or the
+    job fails; the kept PDF is dropped then, and the next call opens it anew. */
+async function withStoredPdf<T>(documentId: string, job: (pdf: RenderDocument) => Promise<T>): Promise<T | null> {
+  let entry = storedPdfs.get(documentId);
+  if (!entry) {
+    // Room for the new one: the PDFs no job is using go first, oldest first.
+    for (const [id, other] of storedPdfs) {
+      if (storedPdfs.size < STORED_PDFS_MAX) break;
+      if (other.uses === 0) closeStoredPdf(id, other);
+    }
+    entry = { ...openStoredPdf(documentId), queue: Promise.resolve(), uses: 0, idle: null };
+    // A failed open is read by the job that awaits it, below.
+    entry.pdf.catch(() => {});
+    storedPdfs.set(documentId, entry);
+  }
+  const kept = entry;
+  kept.uses++;
+  if (kept.idle) clearTimeout(kept.idle);
+  kept.idle = null;
+  const run = kept.queue.then(async () => {
+    const pdf = await kept.pdf;
+    return pdf ? Promise.race([job(pdf), kept.failed]) : null;
+  });
+  kept.queue = run.catch(() => {});
+  try {
+    const result = await run;
+    if (result === null && (await kept.pdf) === null) closeStoredPdf(documentId, kept);
+    return result;
+  } catch (err) {
+    closeStoredPdf(documentId, kept);
+    throw err;
+  } finally {
+    kept.uses--;
+    if (kept.uses === 0 && storedPdfs.get(documentId) === kept) {
+      kept.idle = setTimeout(() => closeStoredPdf(documentId, kept), STORED_PDF_IDLE_MS);
+      kept.idle.unref?.();
+    }
+  }
+}
+
+/** The document's whole stored file: what a render falls back on when the
+    read by range fails. */
+async function storedPdfBytes(documentId: string): Promise<Uint8Array | null> {
+  const document = await db.document.findUnique({ where: { id: documentId }, select: { fileData: true } });
+  return document?.fileData ? new Uint8Array(document.fileData) : null;
+}
+
+/** job run on the document's stored PDF: read by range, and from the whole
+    file when that fails. Null when the document has no stored file. */
+async function onStoredPdf<T>(documentId: string, job: (pdf: RenderDocument) => Promise<T>): Promise<T | null> {
+  try {
+    return await withStoredPdf(documentId, job);
+  } catch (err) {
+    console.warn("[handwritten] render by range failed, reading the whole file:", err);
+  }
+  const bytes = await storedPdfBytes(documentId);
+  if (!bytes) return null;
+  const pdf = await openForRender(bytes);
+  try {
+    return await job(pdf);
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
+}
+
+/** One page of the document's stored PDF rendered to JPEG at width. page is
+    1-based. Null when the document has no stored file or holds no such page. */
+export async function renderStoredPageJpeg(
+  documentId: string,
+  page: number,
+  width: RenderWidth,
+): Promise<{ image: Uint8Array<ArrayBuffer>; size: PageSize } | null> {
+  return onStoredPdf(documentId, async (pdf) => {
+    if (page < 1 || page > pdf.numPages) return null;
+    const drawn = await drawPage(pdf, page, width);
+    return { image: ownBytes(drawn.canvas.toBuffer("image/jpeg", PAGE_IMAGE_QUALITY)), size: drawn.size };
+  });
+}
+
+/** One page of the document's stored PDF rendered to PNG at width. page is
+    1-based. Null when the document has no stored file or holds no such page. */
+export async function renderStoredPagePng(
+  documentId: string,
+  page: number,
+  width: RenderWidth = PAGE_IMAGE_WIDTH,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  return onStoredPdf(documentId, async (pdf) => {
+    if (page < 1 || page > pdf.numPages) return null;
+    const drawn = await drawPage(pdf, page, width);
+    return ownBytes(drawn.canvas.toBuffer("image/png"));
+  });
 }
 
 /** One page drawn on a node canvas at width. page is 1-based. */

@@ -6,7 +6,7 @@ export const en = {
   leftOut: "Images, figures, and equations in the selection are left out",
   selectWordsFirst: "Select the words first",
   // A comment's card, as Google Docs draws it.
-  resolveTitle: "Close this comment; it moves under Resolved",
+  resolveTitle: "Resolve",
   // The Undo pill after Resolve.
   commentResolved: "Comment resolved",
   moreOptions: "More options",

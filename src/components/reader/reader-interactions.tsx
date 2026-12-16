@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { api } from "@/lib/api";
+import { askSimilarLinks } from "@/lib/links/similar-ask";
 import { formatKind, type BlockKind, type FormatKind } from "@/lib/block-kind";
 import { defineKey, defineWord, definableSelection } from "@/lib/define";
 import { useStitchLinksShown } from "@/lib/links/stitch-links-shown";
@@ -137,7 +138,6 @@ import { ArticleErrors } from "@/components/reader/article-errors";
 import { Bibliography, referenceCard, setReferenceCards } from "@/components/reader/bibliography";
 import type { ConversionInfo } from "@/components/reader/conversion-strip";
 import { HIGHLIGHT_HUES, HUE_DOT, HUE_KEY } from "@/components/reader/hues";
-import { SectionPlus } from "@/components/panels/section-plus";
 import { HueLabelBox, hueLabelWanted, type HueLabelAsk } from "@/components/panels/hue-label";
 import { useAnnotationSections } from "@/lib/annotations/sections-store";
 import type { PageMark } from "@/components/reader/page-block";
@@ -7941,6 +7941,8 @@ export function ReaderInteractions({
         toAnchor: to,
       });
       broadcastPendingLink(null);
+      // Similar links (SPEC.md §13): the link's one run, in the background.
+      askSimilarLinks(notebookId, created.id);
       window.getSelection()?.removeAllRanges();
       // Both ends paint at once, sweeping in, in every pane that shows one —
       // the event reaches the other pane of a split view. The server's copy
@@ -10608,7 +10610,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         <button
           onClick={() => openToolChat(kind)}
           data-track={`${tool}-continue`}
-          data-tip={ultra ? t("reader.continueConversationTitle") : t("reader.continueNeedsUltra")}
+          data-tip={ultra ? t("reader.continueConversationTitle") : t("reader.ultra")}
           className={`${inView ? "" : "mt-2.5"} flex w-full items-center justify-between gap-2 self-start rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800`}
         >
           <span className="flex items-center gap-1.5">
@@ -10704,7 +10706,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         onClick={() => openToolChat(kind)}
         data-track={`${tool}-continue`}
         aria-label={t("reader.continueConversation")}
-        data-tip={ultra ? t("reader.continueConversationTitle") : t("reader.continueNeedsUltra")}
+        data-tip={ultra ? t("reader.continueConversationTitle") : t("reader.ultra")}
         className={`flex items-center gap-1 rounded-full border border-line px-1.5 py-0.5 pointer-coarse:py-1.5 text-[11px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800 ${className}`}
       >
         {t("assistant.continue")}
@@ -11988,14 +11990,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
               <TrashIcon size={coarse ? 15 : 13} />
             </button>
             <span className="ml-auto flex items-center gap-0.5">
-              {annotationCard.noteId && (
-                <SectionPlus
-                  noteId={annotationCard.noteId}
-                  kind={annotationCard.kind}
-                  color={annotationCard.color}
-                  className={`flex ${cardIcon} items-center justify-center rounded-full text-sand-600 hover:bg-clay-100 hover:text-clay-800`}
-                />
-              )}
               {/* A link across texts starts from the highlight: the next
                   words the reader selects, here or in another text, close it. */}
               {annotationCard.kind === "highlight" && (
@@ -12959,9 +12953,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                   shows Expand once it holds a conversation. */}
               {(bubble.kind === "visualize" ? bubble.conversation.length > 0 : bubble.text || bubble.conversation.length > 0) &&
                 expandButton("explain")}
-              {bubble.noteId && !bubble.streaming && (
-                <SectionPlus noteId={bubble.noteId} kind={bubble.kind} className={CARD_ACTION} />
-              )}
               <button
                 onClick={closeExplain}
                 data-track={`${bubble.kind}-close`}
@@ -13116,9 +13107,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                 </button>
               )}
               {simplifyCard.conversation.length > 0 && expandButton("simplify")}
-              {simplifyCard.noteId && !simplifyCard.streaming && (
-                <SectionPlus noteId={simplifyCard.noteId} kind="simplify" className={CARD_ACTION} />
-              )}
               <button
                 onClick={closeSimplify}
                 data-track="simplify-close"
@@ -13341,13 +13329,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
               </button>
             )}
             <span className="ml-auto flex items-center gap-0.5">
-              {commentCard.noteId && (
-                <SectionPlus
-                  noteId={commentCard.noteId}
-                  kind="comment"
-                  className={`flex ${cardIcon} items-center justify-center rounded-full text-sand-600 hover:bg-clay-100 hover:text-clay-800`}
-                />
-              )}
               {commentCard.noteId && canEdit && (
                 <button
                   onClick={() => void resolveCommentCard()}
@@ -13546,9 +13527,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             </span>
             <span className="flex shrink-0 items-center gap-0.5">
               {assistantChat.messages.length > 0 && expandButton("assistant")}
-              {assistantChat.noteId && (
-                <SectionPlus noteId={assistantChat.noteId} kind="assistant" className={CARD_ACTION} />
-              )}
               <button
                 onClick={closeAssistantChat}
                 data-track="assistant-card-close"
