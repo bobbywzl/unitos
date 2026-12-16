@@ -451,6 +451,10 @@ export const zh: Record<keyof typeof en, string> = {
   graphArrange: "整理",
   graphRecommendedHide: "隐藏推荐链接",
   graphRecommendedShow: "显示推荐链接",
+  graphSimilarLooking: "正在查找相似链接…",
+  graphSimilarOne: "1 个相似链接",
+  graphSimilar: "{n} 个相似链接",
+  graphSimilarShow: "查看",
 
   recommendScan: "扫描推荐链接",
   recommendScanRunning: "正在阅读项目…",

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { api } from "@/lib/api";
+import { askSimilarLinks } from "@/lib/links/similar-ask";
 import { formatKind, type BlockKind, type FormatKind } from "@/lib/block-kind";
 import { defineKey, defineWord, definableSelection } from "@/lib/define";
 import { useStitchLinksShown } from "@/lib/links/stitch-links-shown";
@@ -7941,6 +7942,8 @@ export function ReaderInteractions({
         toAnchor: to,
       });
       broadcastPendingLink(null);
+      // Similar links (SPEC.md §13): the link's one run, in the background.
+      askSimilarLinks(notebookId, created.id);
       window.getSelection()?.removeAllRanges();
       // Both ends paint at once, sweeping in, in every pane that shows one —
       // the event reaches the other pane of a split view. The server's copy

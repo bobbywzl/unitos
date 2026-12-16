@@ -10,6 +10,12 @@ import { AuthorChip } from "@/components/collab/person-badge";
 import { ReplyThread } from "@/components/collab/reply-thread";
 import { ArrowLeftIcon, EyeIcon, EyeOffIcon, PageIcon, UnlinkIcon } from "@/components/icons";
 import { setRecommendedShown, useRecommendedShown } from "@/lib/graph/recommended-shown";
+import {
+  markSimilarLinksSeen,
+  readSeenSimilarLinks,
+  SIMILAR_LINKS_EVENT,
+  type SimilarLinksEvent,
+} from "@/lib/links/similar-ask";
 import { useT } from "@/components/lang-provider";
 import { Presence } from "@/components/presence";
 import { clipWords } from "@/lib/markdown-preview";
@@ -86,6 +92,30 @@ export function GraphOverlay({
       })
       .catch(() => {});
   }, [canEdit, notebookId, router]);
+  // Similar links (SPEC.md §13): a link the reader made gets one run for
+  // similar links. The notice says a run is looking, then how many similar
+  // links the reader has not been shown yet. Show opens the links panel of
+  // the document they start from.
+  const [looking, setLooking] = useState(0);
+  const [seenSimilar, setSeenSimilar] = useState<Set<string>>(() => readSeenSimilarLinks(notebookId));
+  useEffect(() => {
+    const onSimilar = (e: Event) => {
+      const detail = (e as CustomEvent<SimilarLinksEvent>).detail;
+      if (detail.notebookId !== notebookId) return;
+      setLooking((n) => Math.max(0, n + (detail.state === "looking" ? 1 : -1)));
+      if (detail.state === "done" && detail.linkCount > 0) router.refresh();
+    };
+    window.addEventListener(SIMILAR_LINKS_EVENT, onSimilar);
+    return () => window.removeEventListener(SIMILAR_LINKS_EVENT, onSimilar);
+  }, [notebookId, router]);
+  const newSimilar = useMemo(
+    () => recommended.filter((l) => l.similarToId !== null && !seenSimilar.has(l.id)),
+    [recommended, seenSimilar],
+  );
+  const closeSimilar = () => {
+    markSimilarLinksSeen(notebookId, newSimilar.map((l) => l.id));
+    setSeenSimilar(readSeenSimilarLinks(notebookId));
+  };
   const list = typeof side === "string" ? side : null;
   const listOpen = list === "recommended";
   // The reader can hide the recommended links: the graph then draws the
@@ -272,6 +302,41 @@ export function GraphOverlay({
               picking={picking}
               onToggleSelect={canEdit ? toggleSelect : undefined}
             />
+          )}
+          {(newSimilar.length > 0 || looking > 0) && (
+            <div
+              data-similar-links={newSimilar.length}
+              role="status"
+              className="menu-in absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-card py-1.5 pr-1.5 pl-4 text-[13px] shadow-float"
+            >
+              {newSimilar.length > 0 ? (
+                <>
+                  <span className="font-semibold">
+                    {newSimilar.length === 1 ? t("panes.graphSimilarOne") : t("panes.graphSimilar", { n: newSimilar.length })}
+                  </span>
+                  <button
+                    onClick={() => {
+                      select({ nodeId: newSimilar[0].fromDocumentId });
+                      closeSimilar();
+                    }}
+                    data-track="graph-similar-show"
+                    className="rounded-full bg-clay px-3 py-1 text-[12px] font-semibold text-clay-fg"
+                  >
+                    {t("panes.graphSimilarShow")}
+                  </button>
+                  <button
+                    onClick={closeSimilar}
+                    data-track="graph-similar-close"
+                    aria-label={t("common.close")}
+                    className="flex h-6 w-6 items-center justify-center rounded-full text-sand-600 hover:bg-sand-100"
+                  >
+                    ✕
+                  </button>
+                </>
+              ) : (
+                <span className="pr-2.5 text-sand-600">{t("panes.graphSimilarLooking")}</span>
+              )}
+            </div>
           )}
           {nodes.length >= 2 && (
             <StitchBox

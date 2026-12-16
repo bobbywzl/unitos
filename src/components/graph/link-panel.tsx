@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { GraphEdge, GraphEdgeLink, GraphNode } from "@/lib/types";
 import { api } from "@/lib/api";
+import { askSimilarLinks } from "@/lib/links/similar-ask";
 import { useCollab } from "@/components/collab/collab-context";
 import { PlusIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
@@ -321,7 +322,8 @@ export function LinkPanel({
                 key={n.id}
                 onClick={() =>
                   void run(async () => {
-                    await createLink(nodeId, n.id, reason);
+                    const created = await createLink(nodeId, n.id, reason);
+                    askSimilarLinks(notebookId, created.id);
                     setReason("");
                     onAddingChange(false);
                   })
@@ -346,8 +348,8 @@ export function LinkPanel({
 
 /** A link drawn in the graph, document to document: the server anchors it
     on the from document's first words (api/links). */
-export function createLink(fromDocumentId: string, toDocumentId: string, reason: string): Promise<unknown> {
-  return api("/api/links", "POST", {
+export function createLink(fromDocumentId: string, toDocumentId: string, reason: string): Promise<{ id: string }> {
+  return api<{ id: string }>("/api/links", "POST", {
     fromDocumentId,
     toDocumentId,
     ...(reason.trim() ? { reason: reason.trim() } : {}),

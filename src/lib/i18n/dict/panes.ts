@@ -503,6 +503,10 @@ export const en = {
   graphArrange: "Arrange",
   graphRecommendedHide: "Hide recommended links",
   graphRecommendedShow: "Show recommended links",
+  graphSimilarLooking: "Looking for similar links…",
+  graphSimilarOne: "1 similar link",
+  graphSimilar: "{n} similar links",
+  graphSimilarShow: "Show",
 
   // Recommended links (annotations-panel.tsx)
   // Recommend links (SPEC.md §13): the scan the reader asks for, from the

@@ -17,6 +17,7 @@ export const AI_ROUTE = new RegExp(
       "documents/[^/]+/(glossary|translate|convert|reparse|transcribe|finish|article|figure|speakers)",
       "multi(/.*)?",
       "notebooks/[^/]+/(connect|stitch)",
+      "links/[^/]+/similar",
       "drive/import",
     ].join("|") +
     ")$",
