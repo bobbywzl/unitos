@@ -11,8 +11,9 @@ export const maxDuration = 120;
 const bodySchema = z.object({ text: z.string().min(1).max(2_000_000) });
 
 // A transcript the reader pasted (SPEC.md §11): the last rung of the ladder,
-// the one that never depends on the server's network. Parsed, cleaned, and
-// written exactly like a transcribed one.
+// the one that never depends on the server's network. With times it is
+// parsed, cleaned, and written exactly like a transcribed one; without, its
+// paragraphs are written as they are.
 export async function POST(req: Request, ctx: { params: Promise<{ documentId: string }> }) {
   const t = await serverT();
   const { documentId } = await ctx.params;
@@ -24,11 +25,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ documentId: st
   if (!result.ok) {
     const error =
       result.status === 400
-        ? /no times/.test(result.error)
-          ? t("api.pastedTranscriptNoTimes")
-          : /no words/.test(result.error)
-            ? t("api.pastedTranscriptNoWords")
-            : t("api.pastedTranscriptTooLong")
+        ? /too long/.test(result.error)
+          ? t("api.pastedTranscriptTooLong")
+          : t("api.pastedTranscriptNoWords")
         : result.error;
     return NextResponse.json({ error }, { status: result.status });
   }

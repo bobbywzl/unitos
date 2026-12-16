@@ -94,6 +94,13 @@ export type TranscriptVariant = {
   showLines: boolean;
   // The column's width: the player's, not the article's 720px.
   columnStyle?: React.CSSProperties;
+  // The lines carry no times (a transcript pasted without them): every line
+  // is its own paragraph, with no time before it, and a click seeks nowhere.
+  untimed?: boolean;
+  // Edit is on (the view bar's button): every line is a text box, and
+  // leaving a box saves its words. Resolves false when the save failed.
+  editing?: boolean;
+  onEditLine?: (lineId: string, text: string) => Promise<boolean>;
 };
 
 // The transcript's lines under the player, in article form (SPEC.md §11):
@@ -137,8 +144,8 @@ function TranscriptBody({
   const listRef = useRef<HTMLDivElement>(null);
   // A hand on the wheel stops the follow until this moment passes.
   const pausedUntilRef = useRef(0);
-  const { lines, activeLineId, onSeek, annotatedLineIds, lineTools, speakers } = transcript;
-  const paragraphs = useMemo(() => transcriptParagraphs(lines), [lines]);
+  const { lines, activeLineId, onSeek, annotatedLineIds, lineTools, speakers, untimed } = transcript;
+  const paragraphs = useMemo(() => (untimed ? lines.map((l) => [l]) : transcriptParagraphs(lines)), [lines, untimed]);
   const blockById = useMemo(() => new Map(blocks.map((b) => [b.id, b])), [blocks]);
   const speakerById = useMemo(() => new Map(speakers.map((s) => [s.id, s])), [speakers]);
   // The name being edited: which row it was opened on, and what it is being
@@ -201,10 +208,26 @@ function TranscriptBody({
   const focusPlayer = () =>
     listRef.current?.closest("article")?.querySelector<HTMLElement>("[data-video-player]")?.focus({ preventScroll: true });
   const seek = (line: TranscriptLine, e: React.MouseEvent) => {
-    if (!window.getSelection()?.isCollapsed) return;
+    if (untimed || !window.getSelection()?.isCollapsed) return;
     onSeek(line);
     if (e.detail > 0) focusPlayer();
   };
+
+  if (transcript.editing && transcript.onEditLine) {
+    return (
+      <div ref={listRef} className="mx-auto flex w-full max-w-[720px] flex-col gap-2">
+        {lines.map((line) => (
+          <LineEditor
+            key={line.id}
+            line={line}
+            time={untimed ? null : formatTime(line.startTime)}
+            failed={t("video.lineSaveFailed")}
+            onSave={transcript.onEditLine!}
+          />
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -220,6 +243,7 @@ function TranscriptBody({
         return (
         <div key={paragraph[0].id} className={pi === 0 ? "" : "mt-5"}>
           <p className="text-sand-800 sm:relative">
+            {!untimed && (
             <button
               onClick={() => onSeek(paragraph[0])}
               data-anchor-skip
@@ -229,6 +253,7 @@ function TranscriptBody({
             >
               {formatTime(paragraph[0].startTime)}
             </button>
+            )}
             {/* Who is speaking, at the head of the row (SPEC.md §11). The
                 name renames every row this voice says; the head is
                 [data-anchor-skip], so the block's DOM text stays the stored
@@ -300,10 +325,10 @@ function TranscriptBody({
                   <span
                     onClick={(e) => seek(line, e)}
                     onPointerEnter={() => pointTools(line.id, toolsLineRef.current ? 250 : 0)}
-                    role="button"
-                    tabIndex={0}
+                    role={untimed ? undefined : "button"}
+                    tabIndex={untimed ? undefined : 0}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
+                      if (e.key === "Enter" && !untimed) {
                         e.preventDefault();
                         onSeek(line);
                       }
@@ -313,8 +338,8 @@ function TranscriptBody({
                       block={block}
                       highlights={highlightsByBlock[line.id]}
                       line={{
-                        className: `cursor-pointer rounded-[4px] box-decoration-clone px-0.5 py-[1px] ${
-                          line.id === activeLineId ? "bg-clay-100 text-clay-900" : "hover:bg-sand-100"
+                        className: `${untimed ? "" : "cursor-pointer "}rounded-[4px] box-decoration-clone px-0.5 py-[1px] ${
+                          untimed ? "" : line.id === activeLineId ? "bg-clay-100 text-clay-900" : "hover:bg-sand-100"
                         }${annotated ? " decoration-clay-400 underline decoration-2 underline-offset-4" : ""}`,
                       }}
                     />
@@ -334,6 +359,72 @@ function TranscriptBody({
         </div>
         );
       })}
+    </div>
+  );
+}
+
+// One transcript line in Edit (SPEC.md §11): a text box as tall as its
+// words, its time before it when it has one. Leaving the box saves the
+// words; a save that fails keeps them in the box, ringed in red, and the
+// next leave tries again. A line left empty goes back to its words.
+function LineEditor({
+  line,
+  time,
+  failed,
+  onSave,
+}: {
+  line: TranscriptLine;
+  time: string | null;
+  failed: string;
+  onSave: (lineId: string, text: string) => Promise<boolean>;
+}) {
+  const [text, setText] = useState(line.text);
+  const [state, setState] = useState<"idle" | "saving" | "failed">("idle");
+  const saved = useRef(line.text);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+  const save = async () => {
+    const next = text.replace(/\s+/g, " ").trim();
+    if (next === "") {
+      setText(saved.current);
+      return;
+    }
+    if (next === saved.current) {
+      setText(next);
+      return;
+    }
+    setState("saving");
+    if (await onSave(line.id, next)) {
+      saved.current = next;
+      setText(next);
+      setState("idle");
+    } else {
+      setState("failed");
+    }
+  };
+  return (
+    <div className="flex items-start gap-2">
+      {time !== null && (
+        <span className="mt-2 w-12 shrink-0 text-right text-[11px] font-semibold tabular-nums text-sand-500">{time}</span>
+      )}
+      <textarea
+        ref={box}
+        value={text}
+        rows={1}
+        data-line-editor={line.id}
+        aria-invalid={state === "failed"}
+        data-tip={state === "failed" ? failed : undefined}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => void save()}
+        className={`min-w-0 flex-1 resize-none overflow-hidden rounded-xl bg-card px-3 py-1.5 text-sand-800 outline-none focus:ring-2 focus:ring-clay ${
+          state === "failed" ? "ring-2 ring-red-400" : "shadow-soft"
+        }${state === "saving" ? " opacity-70" : ""}`}
+      />
     </div>
   );
 }

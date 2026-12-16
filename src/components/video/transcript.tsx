@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { SpinnerIcon } from "@/components/icons";
 import { StopPill } from "@/components/thinking";
 import { useCollab } from "@/components/collab/collab-context";
 import { useT } from "@/components/lang-provider";
+import { readPastedTranscript } from "@/lib/video/paste";
+import { formatTimeRange } from "@/lib/video/types";
 
 // The transcript under the player (SPEC.md §11), in article form. The lines
 // themselves render through the reader (reader.tsx TranscriptBody): they are
@@ -12,9 +14,9 @@ import { useT } from "@/components/lang-provider";
 // selection toolbar, marks, links. This file keeps the transcript's frame: the
 // view bar above the lines, and the states shown when there are no lines.
 
-// When every transcription rung failed, the pane offers Paste transcript
-// beside Retry: the reader copies the transcript YouTube shows them and hands
-// it over — the one rung that never depends on the server's network.
+// When there are no lines and no run, the pane shows the transcript box
+// beside Retry: the reader pastes the transcription or drops a file — the
+// one rung that never depends on the server's network.
 
 // The view bar over the text under the player (SPEC.md §11): one tab per view
 // — the transcription, and the formalized article once there is one — and the
@@ -121,9 +123,18 @@ export function TranscriptActions({
   );
 }
 
+// The largest file the box reads (lib/video/transcript-file.ts).
+const FILE_MAX_BYTES = 4 * 1024 * 1024;
+
 // No lines yet: transcribing (with the rungs tried so far, when a run has
-// moved past its first), or failed with Retry and Paste transcript.
+// moved past its first), or the transcript box: the reader pastes the
+// transcription or drops a file on it (a PDF, a Word file, a text, SRT, or
+// WebVTT file), and Save stores it. Times are read by rules
+// (lib/video/paste.ts) and the line under the box says what was found before
+// Save: how many times and the range they cover, or that the text has none.
+// Text without times is stored as it is, matched to no moment.
 export function TranscriptEmpty({
+  documentId,
   audio,
   pending,
   tried = [],
@@ -132,6 +143,7 @@ export function TranscriptEmpty({
   onPaste,
   pasteHelp,
 }: {
+  documentId: string;
   audio: boolean;
   pending: boolean;
   /** The rungs the running attempt tried and why each failed, described. */
@@ -140,24 +152,66 @@ export function TranscriptEmpty({
   onTranscribe: () => void;
   /** Stores a pasted transcript; resolves true when it landed. */
   onPaste: (text: string) => Promise<boolean>;
-  pasteHelp: string;
+  /** How to copy the transcription from where the video is; null = no tip. */
+  pasteHelp: string | null;
 }) {
   const t = useT();
   const { canEdit } = useCollab();
-  const [pasting, setPasting] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [savingPaste, setSavingPaste] = useState(false);
+  const [over, setOver] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  // What the rules read in the box, a moment after the last key.
+  const deferred = useDeferredValue(pasteText);
+  const found = useMemo(() => {
+    if (deferred.trim() === "") return null;
+    try {
+      const read = readPastedTranscript(deferred);
+      if (!read.timed) return t("video.pasteNoTimes");
+      const first = read.segments[0];
+      const last = read.segments[read.segments.length - 1];
+      return t("video.pasteTimes", { n: read.segments.length, range: formatTimeRange(first.start, last.start) });
+    } catch {
+      return null;
+    }
+  }, [deferred, t]);
 
   async function savePaste() {
     if (savingPaste || pasteText.trim() === "") return;
     setSavingPaste(true);
     try {
-      if (await onPaste(pasteText)) {
-        setPasting(false);
-        setPasteText("");
-      }
+      if (await onPaste(pasteText)) setPasteText("");
     } finally {
       setSavingPaste(false);
+    }
+  }
+
+  // A file becomes the box's text: a text file is read here, a PDF or a
+  // Word file on the server. The reader sees the text before Save.
+  async function readFile(file: File) {
+    if (reading) return;
+    setFileError(null);
+    if (file.size > FILE_MAX_BYTES) {
+      setFileError(t("video.fileTooLarge"));
+      return;
+    }
+    setReading(true);
+    try {
+      const res = await fetch(`/api/documents/${documentId}/transcript/file`, {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: file,
+      });
+      const detail = (await res.json().catch(() => null)) as { text?: string; error?: string } | null;
+      if (!res.ok || !detail?.text) throw new Error(detail?.error ?? t("video.requestFailedStatus", { status: res.status }));
+      setPasteText(detail.text);
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : t("common.requestFailed"));
+    } finally {
+      setReading(false);
     }
   }
 
@@ -178,60 +232,87 @@ export function TranscriptEmpty({
       ) : (
         <div className="flex flex-col gap-2.5">
           {/* One line: the reason when a run failed, else that none has run. */}
-          {failedMessage ? (
-            <p className="text-[13px] leading-relaxed text-red-500">{failedMessage}</p>
-          ) : (
-            <p className="text-[13px] leading-relaxed text-sand-600">{t("video.transcriptFailedBody")}</p>
-          )}
-          {/* Retry and Paste transcript write to the document: not for a viewer. */}
-          {canEdit && (
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {failedMessage ? (
+              <p className="text-[13px] leading-relaxed text-red-500">{failedMessage}</p>
+            ) : (
+              <p className="text-[13px] leading-relaxed text-sand-600">{t("video.transcriptFailedBody")}</p>
+            )}
+            {/* Retry writes to the document: not for a viewer. */}
+            {canEdit && (
               <button
                 onClick={onTranscribe}
                 data-track="video-transcribe-retry"
-                className="rounded-full bg-clay px-4 py-1.5 text-xs font-semibold text-clay-fg hover:bg-clay-600"
+                className="rounded-full px-3 py-1 text-xs font-semibold text-sand-600 hover:bg-clay-100 hover:text-clay-800"
               >
                 {t("common.retry")}
               </button>
-              {!pasting && (
-                <button
-                  onClick={() => setPasting(true)}
-                  data-track="video-transcript-paste"
-                  data-tip={t("video.pasteTranscriptTitle")}
-                  className="rounded-full px-4 py-1.5 text-xs font-semibold text-sand-600 hover:bg-clay-100 hover:text-clay-800"
-                >
-                  {t("video.pasteTranscript")}
-                </button>
-              )}
-            </div>
-          )}
-          {canEdit && pasting && (
-            <div className="flex flex-col gap-2">
-              <p className="text-xs leading-relaxed text-sand-600">{pasteHelp}</p>
+            )}
+          </div>
+          {canEdit && (
+            <div
+              className="flex flex-col gap-2"
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes("Files")) return;
+                e.preventDefault();
+                setOver(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+              }}
+              onDrop={(e) => {
+                const file = e.dataTransfer.files[0];
+                if (!file) return;
+                e.preventDefault();
+                setOver(false);
+                void readFile(file);
+              }}
+            >
               <textarea
-                autoFocus
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
                 placeholder={t("video.pastePlaceholder")}
+                aria-label={t("video.pastePlaceholder")}
+                data-tip={pasteHelp ?? undefined}
                 rows={8}
-                className="w-full resize-y rounded-2xl bg-sand-100 px-3.5 py-2.5 font-mono text-xs outline-none placeholder:text-sand-500"
+                className={`w-full resize-y rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed outline-none placeholder:text-sand-500 ${
+                  over ? "bg-clay-100 ring-2 ring-clay" : "bg-sand-100"
+                }`}
               />
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => void savePaste()}
-                  disabled={savingPaste || pasteText.trim() === ""}
+                  disabled={savingPaste || reading || pasteText.trim() === ""}
                   data-track="video-transcript-paste-save"
                   className="rounded-full bg-clay px-4 py-1.5 text-xs font-semibold text-clay-fg hover:bg-clay-600 disabled:opacity-50"
                 >
-                  {t("video.savePastedTranscript")}
+                  {savingPaste ? t("common.saving") : t("common.save")}
                 </button>
                 <button
-                  onClick={() => setPasting(false)}
-                  data-track="video-transcript-paste-cancel"
-                  className="rounded-full px-4 py-1.5 text-xs font-semibold text-sand-600 hover:bg-clay-100 hover:text-clay-800"
+                  onClick={() => fileInput.current?.click()}
+                  disabled={reading}
+                  data-track="video-transcript-file"
+                  className="flex items-center gap-1.5 rounded-full bg-card px-4 py-1.5 text-xs font-semibold text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800 disabled:opacity-50"
                 >
-                  {t("common.cancel")}
+                  {reading && <SpinnerIcon size={12} className="text-clay motion-safe:animate-spin" />}
+                  {t("video.chooseFile")}
                 </button>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  hidden
+                  accept=".pdf,.docx,.txt,.md,.srt,.vtt,.ttml,.xml,text/plain,application/pdf"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) void readFile(file);
+                  }}
+                />
+                {fileError ? (
+                  <span className="text-xs text-red-500">{fileError}</span>
+                ) : (
+                  found && <span className="text-xs tabular-nums text-sand-600">{found}</span>
+                )}
               </div>
             </div>
           )}
