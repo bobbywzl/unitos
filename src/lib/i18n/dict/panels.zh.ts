@@ -40,7 +40,7 @@ export const zh: Record<keyof typeof en, string> = {
   analyses: "分析",
   visualizations: "可视化图",
   videoAnnotations: "视频批注",
-  jumpToMoment: "跳到这一刻",
+  jumpToMoment: "跳转",
   assistant: "助手",
   simplified: "简化",
   links: "链接",
