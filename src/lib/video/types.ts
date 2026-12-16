@@ -139,6 +139,10 @@ export type VideoInfo = {
   transcriptTried: RungTried[];
   /** The voices heard (SPEC.md §11); empty = one voice, or never detected. */
   speakers: Speaker[];
+  /** The transcript's lines carry times. False for a transcript pasted
+      without times: its lines are matched to no moment, so nothing seeks
+      from them and nothing follows playback (their times read 0). */
+  transcriptTimed: boolean;
 };
 
 // A PENDING older than this is a dead run: the transcribe function timed out

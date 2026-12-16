@@ -439,7 +439,6 @@ export const zh: Record<keyof typeof en, string> = {
   linkRemoveYes: "移除",
   linkRecommended: "推荐",
   linkSameDocument: "此文档内",
-  linkPartStart: "开头",
   graphEmpty: "至少添加两个文档。图谱会画出它们之间的链接。",
   graphCounts: "{docs} · {links}",
   graphDocs: "{n} 个文档",
@@ -450,8 +449,9 @@ export const zh: Record<keyof typeof en, string> = {
   graphRecommendedOne: "1 条推荐链接",
   graphKeyLink: "链接",
   graphKeyRecommended: "推荐链接",
-  linkPart: "部分：{part}",
   graphArrange: "整理",
+  graphRecommendedHide: "隐藏推荐链接",
+  graphRecommendedShow: "显示推荐链接",
 
   recommendScan: "扫描推荐链接",
   recommendScanRunning: "正在阅读项目…",
