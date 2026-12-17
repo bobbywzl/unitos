@@ -11,6 +11,7 @@ import { Presence } from "@/components/presence";
 import type { TKey } from "@/lib/i18n/dictionaries";
 import { useJumpParamCleanup } from "@/components/reader/jump-param";
 import { useEscapeLayer } from "@/lib/escape-layers";
+import { usePhone } from "@/lib/use-phone";
 import { api } from "@/lib/api";
 import { focusMenuIfKey, menuButtonKeys, menuKeys } from "@/lib/menu-keys";
 
@@ -316,7 +317,7 @@ export function ReaderPanes({
   // Below md the views are rows of the bottom bar's More menu
   // (workspace.tsx, data-reader-view-slot): floating, the Reader view button
   // stood on the article's bottom-left lines.
-  const phone = useSyncExternalStore(subscribePhone, readPhone, () => false);
+  const phone = usePhone();
   // At md and up the button is the rail's last button, under Extract:
   // floating at the pane's bottom left it lay on the first words of the last
   // lines on a tablet and a landscape phone.
@@ -663,13 +664,3 @@ export function ReaderPanes({
   );
 }
 
-// Below md (Tailwind's md, 48rem): a phone's layout, with the bottom bar.
-const PHONE_QUERY = "(width < 48rem)";
-function subscribePhone(onChange: () => void) {
-  const query = window.matchMedia(PHONE_QUERY);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-function readPhone() {
-  return window.matchMedia(PHONE_QUERY).matches;
-}

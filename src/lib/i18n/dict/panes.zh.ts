@@ -393,6 +393,7 @@ export const zh: Record<keyof typeof en, string> = {
   historyScopeDocumentTitle: "当前文档",
   historyDocumentEmpty: "此文档还没有编辑与删除。",
   more: "更多",
+  menu: "菜单",
   historyEmpty: "还没有编辑或删除。",
   historySmallEdits: "{n} 处小改动",
   historyShowSmall: "展开",

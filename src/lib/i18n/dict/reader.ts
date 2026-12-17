@@ -64,6 +64,7 @@ export const en = {
   stopReading: "Stop reading",
   readDocument: "Read aloud",
   readPick: "Click a word",
+  readPickTouch: "Tap a word",
   readSpeed: "Speed",
   readPause: "Pause",
   readResume: "Resume",

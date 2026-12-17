@@ -101,6 +101,7 @@ import {
   ChevronDownIcon,
   CheckIcon,
   CollapseIcon,
+  ContentsIcon,
   CommentIcon,
   DefineIcon,
   ExpandIcon,
@@ -149,6 +150,7 @@ import { AuthorChip } from "@/components/collab/person-badge";
 import { ConversationView } from "@/components/reader/conversation-view";
 import { DistillPage } from "@/components/reader/distill-page";
 import { ContentsMenu } from "@/components/reader/contents-menu";
+import { TOP_ROW, TopMenuRows } from "@/components/reader/top-menu";
 import { NotePicker } from "@/components/reader/note-picker";
 import { PANE_HEADER } from "@/components/reader/reader-panes";
 import type { FigureRenderInfo } from "@/components/reader/figure-capture";
@@ -11138,6 +11140,11 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         )}
       </Presence>
   );
+  // Below md, outside a split view, Contents and Collapse are rows of the
+  // top menu (top-menu.tsx), so a phone's band holds Read aloud alone. The
+  // Collapse button still draws while the article collapses or is collapsed:
+  // the run's Stop and the way back stay one press away.
+  const inTopMenu = !split && !transcript && !embedded;
   // The article menu: the Contents button (SPEC.md §26) and the list it
   // opens — the article's parts, each a jump to its block. In Normal view it
   // floats at the top left of the pane and stays there as the article
@@ -11161,7 +11168,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
               : "absolute top-0 left-4 flex w-[min(400px,calc(100%-32px))] flex-col items-start gap-1.5"
           }
         >
-          <ContentsMenu documentId={documentId} open={contentsOpen} onOpenChange={setContentsOpen} />
+          <ContentsMenu documentId={documentId} open={contentsOpen} onOpenChange={setContentsOpen} inTopMenu={inTopMenu} />
         </div>
       </div>
   );
@@ -11196,22 +11203,52 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   // Collapse (SPEC.md §28): the button at the top right, beside Extract.
   // Pressed, every block shows its core and the button reads Collapsed;
   // pressed again, the article shows whole.
+  function pressCollapse() {
+    collapseNew.seen();
+    // A page editor collapses in Viewing: Editing needs the words.
+    const page = richText && !collapseOn ? pageEditorIn(containerRef.current) : null;
+    // Collapse off goes back to the mode it left.
+    if (page?.isEditable) fireDocs(page, DOCS_EVENT.mode, { mode: "viewing", collapse: true } satisfies ModeRequest);
+    void toggleCollapse();
+  }
+  const topMenuRows = inTopMenu ? (
+    <TopMenuRows>
+      {!richText && (
+        <button
+          data-top-row
+          role="menuitem"
+          onClick={() => setContentsOpen(true)}
+          data-track="top-menu:contents"
+          className={TOP_ROW}
+        >
+          <ContentsIcon size={16} />
+          {t("reader.contents")}
+        </button>
+      )}
+      <button
+        data-top-row
+        role="menuitem"
+        onClick={pressCollapse}
+        data-track={collapseBusy ? "top-menu:collapse-stop" : collapseOn ? "top-menu:collapse-off" : "top-menu:collapse"}
+        aria-pressed={collapseOn}
+        className={TOP_ROW}
+      >
+        {collapseBusy ? <SpinnerIcon size={16} className="motion-safe:animate-spin" /> : <CollapseIcon size={16} />}
+        {t(collapseBusy ? "reader.collapsing" : collapseOn ? "reader.collapsed" : "reader.collapse")}
+      </button>
+    </TopMenuRows>
+  ) : null;
   const collapseButton = (
     <button
-      onClick={() => {
-        collapseNew.seen();
-        // A page editor collapses in Viewing: Editing needs the words.
-        const page = richText && !collapseOn ? pageEditorIn(containerRef.current) : null;
-        // Collapse off goes back to the mode it left.
-        if (page?.isEditable) fireDocs(page, DOCS_EVENT.mode, { mode: "viewing", collapse: true } satisfies ModeRequest);
-        void toggleCollapse();
-      }}
+      onClick={pressCollapse}
       data-track={collapseBusy ? "collapse-stop" : collapseOn ? "collapse-off" : "collapse"}
       aria-pressed={collapseOn}
       data-tip={t(
         collapseBusy ? "reader.collapseStopTitle" : collapseOn ? "reader.collapseOffTitle" : "reader.collapseTitle",
       )}
       className={`flex items-center gap-1.5 rounded-full px-3.5 max-sm:gap-1 max-sm:px-3 py-1.5 text-xs font-semibold shadow-soft disabled:opacity-60 ${
+        inTopMenu && !collapseOn && !collapseBusy ? "max-md:hidden " : ""
+      }${
         collapseOn ? "bg-ink text-paper" : "bg-sand-100 text-sand-600 hover:text-clay-800"
       }${collapseNew.isNew ? ` ${NEW_GLOW_CLASS}` : ""}`}
     >
@@ -11291,7 +11328,10 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
       }${readAloudNew.isNew ? ` ${NEW_GLOW_CLASS}` : ""}`}
     >
       <VolumeIcon size={13} />
-      <span className="max-[380px]:sr-only">{t(readPick ? "reader.readPick" : "reader.readDocument")}</span>
+      {/* Alone in a phone's band, the button keeps its words at any width. */}
+      <span className={inTopMenu ? undefined : "max-[380px]:sr-only"}>
+        {t(readPick ? (coarse ? "reader.readPickTouch" : "reader.readPick") : "reader.readDocument")}
+      </span>
       {readAloudNew.isNew && <NewPill />}
     </button>
   );
@@ -11644,6 +11684,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         </div>
       )}
 
+      {topMenuRows}
       {/* The block being read aloud (read-aloud.tsx). */}
       {readAloud.blockId && <ReadAloudMark container={containerRef} blockId={readAloud.blockId} />}
       {/* The pick: a click on a word starts the reading there (read-aloud-pick.tsx). */}
@@ -11676,7 +11717,8 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
       >
       <div className="absolute top-0 right-4 left-4 flex flex-col items-end gap-2">
       <div
-        className="pointer-events-auto flex max-w-[calc(100%-7rem)] flex-wrap-reverse items-center justify-end gap-2 rounded-full max-sm:gap-1.5 [&>*]:shrink-0"
+        // Below md the Contents button is in the top menu: the row takes the band's whole width.
+        className={`pointer-events-auto flex max-w-[calc(100%-7rem)] flex-wrap-reverse items-center justify-end gap-2 rounded-full max-sm:gap-1.5 [&>*]:shrink-0${inTopMenu ? " max-md:max-w-full" : ""}`}
         data-nudge={!split && !transcript ? "tools" : undefined}
       >
         {bandBanner && linkBanner}
