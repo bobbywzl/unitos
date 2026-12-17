@@ -11,6 +11,7 @@ import { DuplicateDocumentError, type DuplicateMatch } from "@/lib/documents/dup
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
 import { readNdjson } from "@/lib/ndjson";
 import { guardStall } from "@/lib/derive/stages";
+import { ADD_ID_HEADER } from "@/lib/add-cancel";
 import { type FinishPlan, warmImages } from "@/lib/finish";
 import { classifyDriveFile, type DrivePickedFile } from "@/lib/drive/types";
 import { isImageFile } from "@/lib/handwritten/image";
@@ -113,6 +114,10 @@ type IngestEvent =
   | { id: string; title: string; deduped: boolean; documents?: Added[]; sameFileIn?: SameFileIn }
   | { error: string; code?: string; duplicate?: unknown };
 type IngestResult = Extract<IngestEvent, { id: string }>;
+
+/** The reader pressed Stop (SPEC.md §15): the add ends, and nothing of it
+    is reported as failed. */
+class AddStoppedError extends Error {}
 
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
 const SINGLE_REQUEST_BYTES = 4 * 1024 * 1024;
@@ -258,6 +263,7 @@ export function UploadAssistant({
   notebookId,
   request,
   hidden,
+  stopRef,
   ...callbacks
 }: {
   notebookId: string;
@@ -275,6 +281,11 @@ export function UploadAssistant({
   // now and hide the box; the finishing step runs on. onClose follows with
   // the same id once the box is done.
   onOpenEarly: (docId: string) => void;
+  // The bar's Stop on the running pill calls what the box puts here.
+  stopRef: React.RefObject<(() => void) | null>;
+  // A stopped add has ended behind the closed box: the document list reads
+  // again, without what the stop took out.
+  onRefresh: () => void;
   // Called once the box is done: the first added document to open, or null,
   // and what failed, to go back into Add a document.
   onClose: (target: OpenTarget | null, back?: ReturnedAdd) => void;
@@ -292,8 +303,38 @@ export function UploadAssistant({
   const onStatus = (status: UploadStatus | null) => latest.current.onStatus(status);
   const onOpenEarly = (docId: string) => latest.current.onOpenEarly(docId);
   const onClose = (target: OpenTarget | null, back?: ReturnedAdd) => latest.current.onClose(target, back);
+  const onRefresh = () => latest.current.onRefresh();
   const boxRef = useRef<HTMLDivElement>(null);
   useModalFocus(boxRef, !hidden);
+  // Stop (SPEC.md §15). stoppedRef: the reader pressed it, and the add ends
+  // at its next step. addIdRef: the id of the request that runs now, which
+  // the server reads Stop by (lib/add-cancel.ts).
+  const stoppedRef = useRef(false);
+  const addIdRef = useRef<string | null>(null);
+  function newAddId(): Record<string, string> {
+    const id = crypto.randomUUID();
+    addIdRef.current = id;
+    return { [ADD_ID_HEADER]: id };
+  }
+  function tellStop() {
+    const addId = addIdRef.current;
+    if (!addId) return;
+    void fetch("/api/documents/stop-add", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ addId }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+  // A document the add saved before the stop reached it: it goes, as the
+  // reader asked. Only a document this add made: one that dedupe handed out
+  // stays.
+  async function undoAdded(result: IngestResult) {
+    if (result.deduped) return;
+    for (const doc of result.documents ?? [{ id: result.id, title: result.title }]) {
+      await fetch(`/api/documents/${doc.id}`, { method: "DELETE" }).catch(() => {});
+    }
+  }
   const hiddenRef = useRef(hidden);
   useEffect(() => {
     hiddenRef.current = hidden;
@@ -389,6 +430,7 @@ export function UploadAssistant({
   const [addStartedAt, setAddStartedAt] = useState(0);
   const addStartedAtRef = useRef(0);
   const earlyOpenRef = useRef<"pending" | "opened" | "off">("off");
+  const [openedEarly, setOpenedEarly] = useState(false);
   // A single add's pages that did not convert to text (SPEC.md §16): the
   // reason, which keeps the box open until Close.
   const conversionFailedRef = useRef<string | null>(null);
@@ -426,6 +468,10 @@ export function UploadAssistant({
         if (event.stage === "save" && event.detail) saveDetailRef.current = event.detail;
         setSteps((s) => (s ? advanceIngestSteps(s, event.stage, event.detail) : s));
       } else result = event;
+    }
+    if (stoppedRef.current) {
+      if (result && "id" in result) await undoAdded(result);
+      throw new AddStoppedError();
     }
     if (result && "error" in result) throwIfDuplicate(result, t("panes.duplicateTitle"));
     if (!result || "error" in result) {
@@ -473,7 +519,7 @@ export function UploadAssistant({
     if (converting) {
       setSteps((s) => (s ? advanceIngestSteps(s, "converting") : s));
       const started = Date.now();
-      while (conversion.state === "running" && Date.now() - started < CONVERSION_WAIT_MS) {
+      while (conversion.state === "running" && Date.now() - started < CONVERSION_WAIT_MS && !stoppedRef.current) {
         await new Promise((resolve) => setTimeout(resolve, CONVERSION_POLL_MS));
         conversion = (await fetchFinishPlan(id))?.conversion ?? conversion;
       }
@@ -492,8 +538,9 @@ export function UploadAssistant({
       const first = documents[0];
       if (first && readsWell(saveDetailRef.current)) {
         const openEarly = () => {
-          if (earlyOpenRef.current !== "pending") return;
+          if (earlyOpenRef.current !== "pending" || stoppedRef.current) return;
           earlyOpenRef.current = "opened";
+          setOpenedEarly(true);
           onOpenEarly(first.id);
         };
         const left = EARLY_OPEN_MS - (Date.now() - addStartedAtRef.current);
@@ -502,10 +549,17 @@ export function UploadAssistant({
       } else earlyOpenRef.current = "off";
     }
     try {
-      for (const doc of documents) await finishDocument(doc.id);
+      for (const doc of documents) {
+        if (!stoppedRef.current) await finishDocument(doc.id);
+      }
     } finally {
       if (earlyTimer) clearTimeout(earlyTimer);
       if (earlyOpenRef.current === "pending") earlyOpenRef.current = "off";
+    }
+    // Stop during the finishing step: the document is saved, and it goes.
+    if (stoppedRef.current) {
+      await undoAdded(result);
+      throw new AddStoppedError();
     }
     return result;
   }
@@ -520,6 +574,7 @@ export function UploadAssistant({
       return await ingestAndFinish(await send(false));
     } catch (err) {
       if (!(err instanceof DuplicateDocumentError)) throw err;
+      if (stoppedRef.current) throw new AddStoppedError();
       const choice = await askDuplicate(err.documents);
       if (choice === "again") return ingestAndFinish(await send(true));
       if (choice === "open") chosenOpenRef.current ??= err.documents[0];
@@ -534,6 +589,7 @@ export function UploadAssistant({
     const uploadId = crypto.randomUUID();
     const totalLabel = megabytes(file.size);
     for (let sent = 0; sent < file.size; sent += CHUNK_BYTES) {
+      if (stoppedRef.current) throw new AddStoppedError();
       const index = Math.floor(sent / CHUNK_BYTES);
       const res = await fetch(`/api/uploads?uploadId=${uploadId}&index=${index}`, {
         method: "POST",
@@ -572,7 +628,7 @@ export function UploadAssistant({
   ): Promise<Response> {
     return fetch("/api/uploads/complete", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...newAddId() },
       body: JSON.stringify({
         uploadId,
         filename: file.name,
@@ -604,6 +660,7 @@ export function UploadAssistant({
     if (media || file.size > SINGLE_REQUEST_BYTES) {
       const uploadId = await stageChunks(file);
       const part = media ? await pickRange(file) : null;
+      if (stoppedRef.current) throw new AddStoppedError();
       send = (confirm) => completeChunked(uploadId, file, media ? "video" : "pdf", part, media ? undefined : pdfPages, confirm);
     } else {
       send = (confirm) => {
@@ -613,7 +670,7 @@ export function UploadAssistant({
         if (request.folderId) form.set("folderId", request.folderId);
         if (pdfPages) form.set("pdfPages", JSON.stringify(pdfPages));
         if (confirm) form.set("confirmDuplicate", "1");
-        return fetch("/api/documents", { method: "POST", body: form });
+        return fetch("/api/documents", { method: "POST", headers: newAddId(), body: form });
       };
     }
     const result = await addAsking(send);
@@ -628,7 +685,7 @@ export function UploadAssistant({
     const result = await addAsking((confirmDuplicate) =>
       fetch("/api/documents", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...newAddId() },
         body: JSON.stringify({
           url,
           notebookId,
@@ -648,7 +705,7 @@ export function UploadAssistant({
     const result = await addAsking((confirmDuplicate) =>
       fetch("/api/documents", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...newAddId() },
         body: JSON.stringify({
           ...(item.html ? { html: item.html } : { text: item.text }),
           ...(item.url ? { url: item.url } : {}),
@@ -690,6 +747,7 @@ export function UploadAssistant({
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
+          ...newAddId(),
         },
         body: JSON.stringify({
           notebookId,
@@ -743,6 +801,7 @@ export function UploadAssistant({
       // A batch (SPEC.md §22): links and files of every kind, one request
       // each, in the order the dialog queued them.
       for (let i = 0; i < items.length; i++) {
+        if (stoppedRef.current) break;
         const item = items[i];
         const title = uploadItemTitle(item);
         setHeadline(
@@ -774,6 +833,7 @@ export function UploadAssistant({
       // One import per pick, like multiple local files (SPEC.md §14). The
       // token rides each request.
       for (let i = 0; i < driveFiles.length; i++) {
+        if (stoppedRef.current) break;
         const file = driveFiles[i];
         setHeadline(
           driveFiles.length > 1
@@ -799,6 +859,7 @@ export function UploadAssistant({
       }
     } else {
       for (let i = 0; i < files.length; i++) {
+        if (stoppedRef.current) break;
         const file = files[i];
         setHeadline(
           files.length > 1
@@ -819,6 +880,13 @@ export function UploadAssistant({
       }
     }
 
+    // Stop: the box is closed already, and what the add left unfinished is
+    // not a failure. The documents added before the stop stay; the list
+    // reads again.
+    if (stoppedRef.current) {
+      onRefresh();
+      return;
+    }
     setAdded(collected);
     setFailures(failed);
     setFailedItems(back);
@@ -888,6 +956,26 @@ export function UploadAssistant({
     return () => window.removeEventListener("keydown", onKey, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, hidden, duplicateAsk]);
+
+  // Stop (SPEC.md §15): the add ends where it is. The server is told, the
+  // box closes at once, and the request that runs is read to its end behind
+  // it, so a document it saved anyway is taken out. The documents an
+  // earlier step of a list added stay. Not once the document is open.
+  const canStop = runs(phase) && !openedEarly;
+  function stopAdd() {
+    if (stoppedRef.current || !startedRef.current) return;
+    stoppedRef.current = true;
+    tellStop();
+    rangePick?.resolve(null);
+    duplicateAsk?.resolve("cancel");
+    onClose(null);
+  }
+  useEffect(() => {
+    stopRef.current = canStop ? stopAdd : null;
+    return () => {
+      stopRef.current = null;
+    };
+  });
 
   // ✕, Escape, and a click outside: a repeat add's ask is cancelled, as the
   // offline add's ask dialog is; a running add hides; a done box closes.
@@ -1007,7 +1095,13 @@ export function UploadAssistant({
         {phase === "adding" && (
           <div className="flex flex-col gap-2.5">
             {steps && (
-              <IngestProgress inline fileLabel={headline ?? subject} steps={steps} startedAt={addStartedAt} />
+              <IngestProgress
+                inline
+                fileLabel={headline ?? subject}
+                steps={steps}
+                startedAt={addStartedAt}
+                onStop={canStop ? stopAdd : undefined}
+              />
             )}
           </div>
         )}
