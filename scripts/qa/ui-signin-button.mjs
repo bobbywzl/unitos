@@ -1,6 +1,6 @@
 // The Sign in button on the front door (/signin), on a phone, a tablet, and a
 // desktop. The beta notice that opens first has Continue alone. Sign-in must be on:
-//   SESSION_SECRET=x RESEND_API_KEY=x EMAIL_FROM=x@y.z EMAIL_ECHO=1 npm run dev -- --port 3311
+//   SESSION_SECRET=x RESEND_API_KEY=x EMAIL_FROM=x@y.z EMAIL_ECHO=1 GOOGLE_CLIENT_ID=mock GOOGLE_CLIENT_SECRET=mock npm run dev -- --port 3311
 //   node scripts/qa/ui-signin-button.mjs [outDir]
 import { chromium } from "playwright-core";
 
@@ -34,13 +34,22 @@ for (const [name, options] of devices) {
   await notice.getByRole("button", { name: "Continue" }).click();
   await notice.waitFor({ state: "detached" });
 
-  // The card: Sign in sits right under Start now, as tall and as wide.
+  // The card: Start now, the "or" line, Sign in (as tall and as wide as
+  // Start now), then Google when it is on.
   const start = page.getByRole("button", { name: /Start now/ });
-  const signin = page.locator("form[action='/api/auth/email/start']").getByRole("link", { name: "Sign in" });
+  const signin = page.getByRole("link", { name: "Sign in", exact: true });
+  const or = page.getByText("or", { exact: true });
   check(`${name}: Sign in is on the card`, (await signin.count()) === 1);
   const a = await start.boundingBox();
   const b = await signin.boundingBox();
-  check(`${name}: Sign in is right under Start now`, b.y > a.y + a.height && b.y - (a.y + a.height) < 16, `gap ${Math.round(b.y - a.y - a.height)}px`);
+  const o = await or.boundingBox();
+  check(`${name}: "or" is under Start now`, o.y > a.y + a.height);
+  check(`${name}: Sign in is right under "or"`, b.y > o.y + o.height && b.y - (o.y + o.height) < 24, `gap ${Math.round(b.y - o.y - o.height)}px`);
+  const google = page.getByRole("link", { name: /Google/ });
+  if (await google.count()) {
+    const g = await google.boundingBox();
+    check(`${name}: Google is under Sign in`, g.y > b.y + b.height);
+  }
   check(`${name}: same width and height`, Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1, `${Math.round(b.width)}x${Math.round(b.height)}`);
   check(`${name}: it is on the screen without scrolling`, b.y + b.height <= options.viewport.height, `bottom ${Math.round(b.y + b.height)} of ${options.viewport.height}`);
   check(`${name}: the page does not scroll sideways`, await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
