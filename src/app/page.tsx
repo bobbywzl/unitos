@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { authEnabled, currentUser } from "@/lib/auth";
 import { billingLinks } from "@/lib/billing/switch";
@@ -26,7 +27,32 @@ import { PROJECTS_VIEW_COOKIE, projectsViewOf } from "@/lib/projects-view";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
+// The dashboard's frame goes to the browser at once, with the page's styles
+// and scripts, and the projects land in it when their reads are back: the
+// browser loads the page while the database answers, not after.
+export default function Home() {
+  return (
+    <Suspense fallback={<DashboardFrame />}>
+      <Dashboard />
+    </Suspense>
+  );
+}
+
+// The frame while the reads run: the page's column and the header's mark and
+// name, where the dashboard draws them.
+async function DashboardFrame() {
+  const t = await serverT();
+  return (
+    <main data-dashboard-loading className="mx-auto w-full max-w-[1080px] px-6 pb-16 sm:px-16">
+      <header className="flex items-center gap-3 pt-[26px]">
+        <Logo size={38} className="text-clay" />
+        <span className="font-display text-[21px]">{t("common.appName")}</span>
+      </header>
+    </main>
+  );
+}
+
+async function Dashboard() {
   const user = await currentUser();
   if (!user) redirect("/signin");
   const t = await serverT();
@@ -48,9 +74,9 @@ export default async function Home() {
   // start: its sign-up, or the admin's last reset of it.
   const startedAt = user.resetAt ?? user.createdAt;
   const lang = await currentLang();
-  // The reads that depend on nothing but the account start together; the
-  // owners' names and the notifications follow, side by side.
-  const [works, collabRows, billing] = await Promise.all([
+  // One round of reads: each read that depends on another follows it in its
+  // own chain, so no chain waits for a read it does not need.
+  const [works, [collabRows, owners], billing, notifications] = await Promise.all([
     db.notebook.findMany({
       // With sign-in on, the shelf is the signed-in reader's corpora.
       where: authEnabled() ? { userId: user.id } : undefined,
@@ -58,47 +84,51 @@ export default async function Home() {
       include: workInclude,
     }),
     // Corpora shared with this account, with their owners' names.
-    authEnabled()
+    (authEnabled()
       ? db.notebookCollaborator.findMany({
           where: { email: user.email },
           select: { role: true, notebook: { include: workInclude } },
         })
-      : [],
+      : Promise.resolve([])
+    ).then(async (rows) => {
+      const ownerIds = [...new Set(rows.map((r) => r.notebook.userId))];
+      const names =
+        ownerIds.length > 0
+          ? await db.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, name: true } })
+          : [];
+      return [rows, names] as const;
+    }),
     // Billing (SPEC.md §24): the tier chip is the tier button while the
     // switch is on — the upgrade panel for Unitos Premium, the plans page for
     // Unitos Ultra.
     billingLinks(),
-    ensureReleaseNotifications(user.id, startedAt, lang),
+    // The account's open notifications from the admin (SPEC.md §18), newest
+    // first; a release's in this language only (one card per release). Read
+    // after the releases' rows are in.
+    ensureReleaseNotifications(user.id, startedAt, lang).then(() =>
+      db.notificationRecipient.findMany({
+        where: { userId: user.id, dismissedAt: null, notification: releaseKeyFilter(lang) },
+        orderBy: { notification: { createdAt: "desc" } },
+        select: {
+          notification: {
+            select: {
+              id: true,
+              kind: true,
+              title: true,
+              body: true,
+              createdAt: true,
+              releaseKey: true,
+              // Kind "feedback": the feedback the reply answers, shown above it.
+              feedback: { select: { message: true } },
+            },
+          },
+        },
+      }),
+    ),
   ]);
   collabRows.sort(
     (a, b) => b.notebook.updatedAt.getTime() - a.notebook.updatedAt.getTime(),
   );
-  const ownerIds = [...new Set(collabRows.map((r) => r.notebook.userId))];
-  const [owners, notifications] = await Promise.all([
-    ownerIds.length > 0
-      ? db.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, name: true } })
-      : [],
-    // The account's open notifications from the admin (SPEC.md §18), newest
-    // first; a release's in this language only (one card per release).
-    db.notificationRecipient.findMany({
-      where: { userId: user.id, dismissedAt: null, notification: releaseKeyFilter(lang) },
-      orderBy: { notification: { createdAt: "desc" } },
-      select: {
-        notification: {
-          select: {
-            id: true,
-            kind: true,
-            title: true,
-            body: true,
-            createdAt: true,
-            releaseKey: true,
-            // Kind "feedback": the feedback the reply answers, shown above it.
-            feedback: { select: { message: true } },
-          },
-        },
-      },
-    }),
-  ]);
   const ownerById = new Map(owners.map((o) => [o.id, o.name]));
 
   // The account's tier (TIERS.md): the band over the page, the tier mark on

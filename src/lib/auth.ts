@@ -567,18 +567,23 @@ async function touchLastSeen(userId: string): Promise<void> {
 }
 
 // The signed-in account — or the local reader when sign-in is off.
+// One query: the account that holds a live session with this token. Every
+// page and every API call starts here, so a second round trip (the session
+// row, then its account) was paid on every request.
 export async function currentUser(): Promise<User | null> {
   if (!authEnabled()) return LOCAL_USER;
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const session = await db.session.findUnique({ where: { token }, include: { user: true } });
-  if (!session) return null;
-  if (session.expiresAt < new Date()) {
-    await db.session.deleteMany({ where: { token } }).catch(() => {});
+  const user = await db.user.findFirst({
+    where: { sessions: { some: { token, expiresAt: { gte: new Date() } } } },
+  });
+  if (!user) {
+    // No live session: an expired row of this token is litter.
+    await db.session.deleteMany({ where: { token, expiresAt: { lt: new Date() } } }).catch(() => {});
     return null;
   }
-  void touchLastSeen(session.userId);
-  return session.user;
+  void touchLastSeen(user.id);
+  return user;
 }
 
 // The corpus access gate lives in lib/collab.ts (notebookAccess): owner plus
