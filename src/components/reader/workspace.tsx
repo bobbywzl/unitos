@@ -23,8 +23,10 @@ import {
   NotesIcon,
   DownloadIcon,
   OfflineIcon,
+  PlusIcon,
   QuestionIcon,
   QuoteIcon,
+  ShareIcon,
   SparkleIcon,
 } from "@/components/icons";
 import { ClickTracker } from "@/components/click-tracker";
@@ -33,6 +35,7 @@ import { CollabProvider, type CollabState } from "@/components/collab/collab-con
 import { HistoryPanel } from "@/components/collab/history-control";
 import { FEEDBACK_OPEN_EVENT } from "@/components/feedback-button";
 import { ShareControl } from "@/components/collab/share-control";
+import { ADD_DOCUMENT_OPEN_EVENT, SHARE_OPEN_EVENT, TOP_ROW, TopMenu } from "@/components/reader/top-menu";
 import { OfflineStatus } from "@/components/offline-status";
 import { useNotebookSync } from "@/components/collab/use-sync";
 import { GraphOverlay } from "@/components/graph/graph-overlay";
@@ -1035,6 +1038,34 @@ export function Workspace({
         <OfflineStatus />
         <SaveIndicator />
         <ShareControl notebookId={notebook.id} presence={presence} />
+        {/* Below md: the top menu. The reader's rows (Contents, Collapse)
+            come first, in its slot; Add and Share follow. */}
+        <TopMenu nudge={documents.length > 0 && canEdit ? "document" : undefined}>
+          {canEdit && (
+            <button
+              data-top-row
+              role="menuitem"
+              onClick={() => window.dispatchEvent(new Event(ADD_DOCUMENT_OPEN_EVENT))}
+              data-track="top-menu:add-document"
+              className={TOP_ROW}
+            >
+              <PlusIcon size={16} />
+              {t("common.add")}
+            </button>
+          )}
+          {collab.authOn && (
+            <button
+              data-top-row
+              role="menuitem"
+              onClick={() => window.dispatchEvent(new Event(SHARE_OPEN_EVENT))}
+              data-track="top-menu:share"
+              className={TOP_ROW}
+            >
+              <ShareIcon size={16} />
+              {t("panes.share")}
+            </button>
+          )}
+        </TopMenu>
         {/* Save for offline (SPEC.md §17, Unitos Ultra): an icon in the
             header, its name in the tooltip; saved, it is filled and a press
             removes the copy. Below md it is a row of the bar's More menu.

@@ -10,6 +10,7 @@ import { PersonBadge } from "@/components/collab/person-badge";
 import type { SyncPresence } from "@/components/collab/use-sync";
 import { useT } from "@/components/lang-provider";
 import { Presence } from "@/components/presence";
+import { SHARE_OPEN_EVENT } from "@/components/reader/top-menu";
 
 type CollaboratorRow = {
   email: string;
@@ -60,21 +61,28 @@ export function ShareControl({
     };
   }, [open]);
 
+  // Below md the button is the Share row of the top menu (top-menu.tsx).
+  useEffect(() => {
+    const onOpen = () => void show();
+    window.addEventListener(SHARE_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(SHARE_OPEN_EVENT, onOpen);
+  });
+
   if (!authOn) return null;
 
-  async function toggle() {
-    if (!open) {
-      setError(null);
-      setOpen(true);
-      try {
-        const res = await fetch(`/api/notebooks/${notebookId}/collaborators`);
-        if (res.ok) setList((await res.json()) as ShareList);
-      } catch {
-        // The dialog shows a loading row until a retry succeeds.
-      }
-    } else {
-      setOpen(false);
+  async function show() {
+    setError(null);
+    setOpen(true);
+    try {
+      const res = await fetch(`/api/notebooks/${notebookId}/collaborators`);
+      if (res.ok) setList((await res.json()) as ShareList);
+    } catch {
+      // The dialog shows a loading row until a retry succeeds.
     }
+  }
+  async function toggle() {
+    if (!open) await show();
+    else setOpen(false);
   }
 
   async function run(fn: () => Promise<ShareList>) {
@@ -145,7 +153,7 @@ export function ShareControl({
         data-track="share"
         aria-expanded={open}
         data-tip={t("panes.shareTitle")}
-        className={`rounded-full px-3.5 py-1.5 text-[13px] hover:bg-clay-100 hover:text-clay-800 ${
+        className={`rounded-full px-3.5 py-1.5 text-[13px] hover:bg-clay-100 hover:text-clay-800 max-md:hidden ${
           shared ? "border border-line text-sand-700" : "bg-card text-sand-700 shadow-soft"
         }`}
       >
@@ -160,7 +168,7 @@ export function ShareControl({
       {/* Over the reading pane, the page editor's header and the Extract page too. */}
       <Presence show={open} exit="menu">
       {open && (
-        <div className="menu-in absolute top-full right-0 z-40 mt-2 w-[380px] rounded-2xl bg-card p-4 shadow-float">
+        <div className="menu-in absolute top-full right-0 z-40 mt-2 w-[380px] rounded-2xl bg-card p-4 shadow-float max-md:fixed max-md:top-[76px] max-md:right-3 max-md:left-3 max-md:mt-0 max-md:w-auto">
           <p className="text-xs text-sand-600">{t("panes.shareDesc")}</p>
 
           {role === "owner" && (
