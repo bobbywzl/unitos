@@ -413,6 +413,7 @@ export function NotesTray({
                 reveal={reveal}
                 quoteAt={quoteAt}
                 onCardDrop={(sectionId, top, end) => void takeCardDrop(sectionId, top, end)}
+                isDefault={section.id === defaultSection}
                 composeNow={composeDefault && section.id === defaultSection}
                 onComposeNow={() => setComposeDefault(false)}
               />
@@ -461,6 +462,7 @@ function TraySection({
   nudgeFirst,
   lead,
   nested,
+  isDefault,
   reveal,
   quoteAt,
   onCardDrop,
@@ -478,6 +480,9 @@ function TraySection({
       then sticks to the foot of a phone's notes sheet while it is below. */
   lead?: React.ReactNode;
   nested?: boolean;
+  /** The default section: the tray's + Note adds to it, so its title row
+      carries no + Note of its own. */
+  isDefault?: boolean;
   /** A note the tray was asked to show: the section unfolds when it holds it. */
   reveal: string | null;
   /** The section a quote is over, off every note: that section lights, and
@@ -578,7 +583,7 @@ function TraySection({
         )}
         {/* The section's actions stay visible (SPEC.md §6): a pill each, the
             same on the notes full page. */}
-        {!collapsed && canEdit && !litTop && (
+        {!collapsed && canEdit && !litTop && !isDefault && (
           <button
             onClick={() => {
               // A second press while the composer is open puts the caret back in it.
@@ -594,7 +599,12 @@ function TraySection({
           </button>
         )}
         {!collapsed && canEdit && !litTop && (
-          <VoiceNoteButton sectionId={section.id} onError={setVoiceError} className={SECTION_ACTION} compact />
+          <VoiceNoteButton
+            sectionId={section.id}
+            onError={setVoiceError}
+            className={isDefault ? `ml-auto ${SECTION_ACTION}` : SECTION_ACTION}
+            compact
+          />
         )}
       </div>
       {voiceError && <p className="text-xs text-red-500">{voiceError}</p>}
