@@ -189,6 +189,7 @@ export async function POST(req: Request) {
             startTime: source.startTime,
             endTime: source.endTime,
             ...(source.region === null ? {} : { region: source.region as Prisma.InputJsonValue }),
+            page: source.page,
           })),
         });
       }

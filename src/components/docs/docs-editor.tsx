@@ -39,6 +39,7 @@ import { PageBanner, PageCanvas, PageRuler } from "@/components/docs/areas/page"
 import { StatusPopup } from "@/components/docs/page/status-popup";
 import { scrollParent } from "@/components/docs/page/geometry";
 import { OriginalPages, OriginalSwitch, useOriginal } from "@/components/docs/page/original";
+import { OriginalTools } from "@/components/docs/page/original-select";
 import { PAGE_EVENT, drawnSetup, pageStore, useOutlineRoom, useSaveState } from "@/components/docs/page/store";
 import { TypingLayer } from "@/components/docs/areas/typing";
 import { VersionHistory, VersionHistoryButton } from "@/components/docs/versions/version-history";
@@ -1020,6 +1021,7 @@ export function DocsEditor({
               <div className="docs-tb-lead">
                 <DocumentActionsSlot documentId={documentId} look="bar" />
               </div>
+              {canEdit && <OriginalTools />}
             </div>
           )}
           <div style={{ display: original ? "none" : "contents" }}>
@@ -1169,7 +1171,7 @@ export function DocsEditor({
         </div>
       </PageBanner.Provider>
       {pdfImport && original && imported && (
-        <OriginalPages documentId={documentId} pages={imported.pages} pdfPages={imported.pdfPages ?? null} setup={pageSetup} />
+        <OriginalPages documentId={documentId} notebookId={notebookId} canEdit={canEdit} refreshKey={highlightsByBlock} pages={imported.pages} pdfPages={imported.pdfPages ?? null} setup={pageSetup} />
       )}
       <CollapsedView editor={editor} collapse={collapse} highlightsByBlock={highlightsByBlock} editing={editing} />
       {footer}

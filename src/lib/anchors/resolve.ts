@@ -169,6 +169,25 @@ export async function resolveDocumentSources(
     // span. It skips the text ladder — pages never change. When the PAGE
     // blocks were rebuilt (shape switch), the quoted text "Page N" re-finds
     // the page under its new id; only a document with no such page orphans.
+    // Original page anchor (SPEC.md §30): a region drawn on a page of a PDF
+    // import's Original view. The stored PDF never changes, so it never
+    // orphans; when its row is gone (an edit, a re-parse) it stands on the
+    // document's first row, and the page says where it paints.
+    if (source.region !== null && source.page !== null) {
+      const blockId = blockById.has(source.blockId) ? source.blockId : (blocks[0]?.id ?? source.blockId);
+      resolved.push({
+        id: source.id,
+        noteId: source.noteId,
+        blockId,
+        start: source.startOffset,
+        end: source.endOffset,
+        orphaned: false,
+      });
+      if (source.orphaned || blockId !== source.blockId) {
+        writes.push(db.source.update({ where: { id: source.id }, data: { blockId, orphaned: false } }));
+      }
+      continue;
+    }
     if (source.region !== null) {
       let blockId = source.blockId;
       let orphaned = blockById.get(source.blockId)?.type !== "PAGE";

@@ -39,6 +39,13 @@ export const en = {
   originalText: "Text",
   viewOriginal: "View original",
   viewText: "View text",
+  // The tools that draw a region on an Original page (page/original-select.tsx).
+  originalTools: "Select",
+  originalLasso: "Lasso",
+  originalBox: "Box",
+  originalHighlighter: "Highlighter",
+  originalHighlighterHint: "Click, move, click again",
+  originalPage: "Page {page}",
   textWidthNarrow: "Text width: Narrow",
   textWidthMedium: "Text width: Medium",
   textWidthWide: "Text width: Wide",

@@ -50,10 +50,10 @@
 .docs-toolbar-original {
   width: max-content;
 }
-.docs-toolbar-original .docs-tb-lead::after {
+.docs-toolbar-original:not(:has(.docs-original-tools)) .docs-tb-lead::after {
   display: none;
 }
-.docs-toolbar-original:not(:has(.doc-action)) {
+.docs-toolbar-original:not(:has(.doc-action, .docs-original-tools)) {
   visibility: hidden;
 }
 .docs-tb-group,

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { originalAnchor } from "@/lib/original/anchor";
 import { z } from "zod";
 import { passageSources, resolvePassage, segmentsSchema } from "@/lib/anchors/passage";
 import { layerBlocks, layerSchema } from "@/lib/anchors/layer";
@@ -40,15 +41,21 @@ const videoSchema = z.object({
 // comment, the highlight color (the lasso highlight), or both — a color with
 // a comment is a highlight the note rides on, like a text highlight. The
 // server picks the quoted text.
+// On a page of a PDF import's Original view (§30) the page's number stands
+// in for the PAGE block: `page`, never both.
 const pageSchema = z
   .object({
-    blockId: z.string().min(1),
+    blockId: z.string().min(1).optional(),
+    page: z.number().int().min(1).max(100_000).optional(),
     region: regionSchema,
     comment: z.string().min(1).max(10_000).optional(),
     color: z.enum(["clay", "sage", "gold", "plum"]).optional(),
   })
   .refine((d) => d.comment !== undefined || d.color !== undefined, {
     message: "Provide a comment, a color, or both",
+  })
+  .refine((d) => (d.blockId === undefined) !== (d.page === undefined), {
+    message: "Provide blockId or page",
   });
 
 const createSchema = z
@@ -177,11 +184,19 @@ async function createPageAnnotation(
   createdById: string,
   t: TFunc,
 ) {
-  const block = await db.block.findUnique({
-    where: { id: page.blockId },
-    select: { documentId: true, type: true, page: true },
-  });
-  if (!block || block.documentId !== documentId || block.type !== "PAGE" || block.page === null) {
+  let anchor: { blockId: string; quotedText: string; page: number | null } | null = null;
+  if (page.page !== undefined) {
+    anchor = await originalAnchor(documentId, page.page);
+  } else {
+    const block = await db.block.findUnique({
+      where: { id: page.blockId },
+      select: { id: true, documentId: true, type: true, page: true },
+    });
+    if (block && block.documentId === documentId && block.type === "PAGE" && block.page !== null) {
+      anchor = { blockId: block.id, quotedText: pageBlockText(block.page), page: null };
+    }
+  }
+  if (!anchor) {
     return NextResponse.json({ error: t("api.blockNotInDocument") }, { status: 404 });
   }
 
@@ -190,7 +205,7 @@ async function createPageAnnotation(
   const note = await db.note.create({
     data: {
       sectionId: section.id,
-      content: page.comment?.trim() || pageBlockText(block.page),
+      content: page.comment?.trim() || anchor.quotedText,
       color: page.color ?? null,
       status: "ACCEPTED",
       createdById,
@@ -198,13 +213,14 @@ async function createPageAnnotation(
       sources: {
         create: {
           documentId,
-          blockId: page.blockId,
+          blockId: anchor.blockId,
           startOffset: 0,
           endOffset: 0,
-          quotedText: pageBlockText(block.page),
+          quotedText: anchor.quotedText,
           prefix: "",
           suffix: "",
           region: page.region,
+          page: anchor.page,
         },
       },
     },

@@ -195,6 +195,7 @@ async function writeNote(noteId: string, data: PatchData, t: T, keptAs?: string)
       startTime: s.startTime,
       endTime: s.endTime,
       ...(s.region === null ? {} : { region: s.region as Prisma.InputJsonValue }),
+      page: s.page,
     }));
   }
 

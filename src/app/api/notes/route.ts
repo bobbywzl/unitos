@@ -1,5 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
+import { originalAnchor } from "@/lib/original/anchor";
+import { regionSchema } from "@/lib/video/types";
 import { z } from "zod";
 import { bumpNotebook, sectionAccess } from "@/lib/collab";
 import { db } from "@/lib/db";
@@ -43,6 +45,15 @@ const createSchema = z
         documentId: z.string().min(1),
         startTime: z.number().min(0),
         endTime: z.number().min(0),
+      })
+      .optional(),
+    // A region drawn on a page of a PDF import's Original view (SPEC.md
+    // §30): the server picks the anchor row and the quoted text.
+    page: z
+      .object({
+        documentId: z.string().min(1),
+        page: z.number().int().min(1).max(100_000),
+        region: regionSchema,
       })
       .optional(),
     // Assistant-written notes carry their authorship, and land pending when the
@@ -149,6 +160,13 @@ export async function POST(req: Request) {
     };
   }
 
+  let pageSource: { documentId: string; blockId: string; quotedText: string; page: number; region: Prisma.InputJsonValue } | null = null;
+  if (data.page) {
+    const anchor = await originalAnchor(data.page.documentId, data.page.page);
+    if (!anchor) return NextResponse.json({ error: t("api.blockNotInDocument") }, { status: 404 });
+    pageSource = { documentId: data.page.documentId, ...anchor, region: data.page.region };
+  }
+
   const ORIGIN_TYPE = {
     assistant: "SYNTHESIS",
     find: "FIND",
@@ -175,6 +193,7 @@ export async function POST(req: Request) {
     startTime: number | null;
     endTime: number | null;
     region?: Prisma.InputJsonValue;
+    page: number | null;
   }[] = [];
   if (data.fromAnnotationId) {
     const annotation = await db.note.findUnique({
@@ -203,6 +222,7 @@ export async function POST(req: Request) {
               startTime: source.startTime,
               endTime: source.endTime,
               ...(source.region === null ? {} : { region: source.region as Prisma.InputJsonValue }),
+              page: source.page,
             },
           ],
     );
@@ -215,6 +235,7 @@ export async function POST(req: Request) {
   let documentId: string | null =
     sources[0]?.documentId ??
     videoSource?.documentId ??
+    pageSource?.documentId ??
     copiedSources[0]?.documentId ??
     (sourceDropped ? data.source?.documentId : undefined) ??
     data.documentId ??
@@ -245,6 +266,23 @@ export async function POST(req: Request) {
       order: data.top ? -1 : count,
       ...(sources.length > 0 ? { sources: { create: sources } } : {}),
       ...(copiedSources.length > 0 ? { sources: { create: copiedSources } } : {}),
+      ...(pageSource
+        ? {
+            sources: {
+              create: {
+                documentId: pageSource.documentId,
+                blockId: pageSource.blockId,
+                startOffset: 0,
+                endOffset: 0,
+                quotedText: pageSource.quotedText,
+                prefix: "",
+                suffix: "",
+                region: pageSource.region,
+                page: pageSource.page,
+              },
+            },
+          }
+        : {}),
       ...(videoSource
         ? {
             sources: {

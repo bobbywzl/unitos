@@ -377,6 +377,87 @@
   outline: 1px solid var(--docs-page-border);
   box-shadow: var(--elev-sm);
 }
+.docs-original-page {
+  position: relative;
+}
+/* The tools that draw a region on a page (page/original-select.tsx): three
+   round buttons on the view's bar; the tool in use is filled. */
+.docs-original-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding-right: 2px;
+}
+.docs-original-tools > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--clay-100);
+  color: var(--clay-800);
+  box-shadow: inset 0 0 0 1px var(--clay-300);
+}
+.docs-original-tools > button:hover {
+  background: var(--clay-200);
+}
+.docs-original-tools > button[aria-pressed="true"] {
+  background: var(--clay);
+  color: var(--clay-fg);
+  box-shadow: none;
+}
+.docs-original-tools > button:focus-visible {
+  outline: 2px solid var(--clay);
+  outline-offset: 2px;
+}
+/* A page's layer: the pointer draws on it; the regions paint over it. */
+.docs-original-layer,
+.docs-original-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* A PDF's page is white in both themes: the regions keep the light theme's
+   colors. */
+.docs-original-marks {
+  pointer-events: none;
+  --clay-400: #f6a06b;
+  --sage-500: #8fa073;
+}
+.docs-original-layer[data-original-tool] {
+  cursor: crosshair;
+  touch-action: none;
+}
+.docs-original-layer[data-original-tool="highlighter"] {
+  cursor: cell;
+}
+/* A region a jump landed on pulses twice. */
+@media (prefers-reduced-motion: no-preference) {
+  .docs-original-flash {
+    animation: docs-original-flash 0.7s ease-in-out 2;
+  }
+}
+@keyframes docs-original-flash {
+  50% {
+    opacity: 0.15;
+  }
+}
+/* How the highlighter works, beside the tools while it is the tool in use. */
+.docs-original-hint {
+  margin: 0 8px 0 6px;
+  color: var(--clay-800);
+  font: 600 12.5px/18px var(--docs-ui-font);
+  white-space: nowrap;
+}
+@media print {
+  .docs-original-tools,
+  .docs-original-hint {
+    display: none;
+  }
+}
 .docs-original-page > img {
   display: block;
   width: 100%;
