@@ -4010,3 +4010,20 @@ button.kind-box-name:hover {
   color: var(--sage-800);
   box-shadow: inset 0 0 0 1px var(--sage-300);
 }
+
+/* The deck (components/works/project-deck.tsx) fills the first screen. The
+   room is the window's height under the row's top; the first deck measures
+   the top (--deck-top), and 250px stands in until it has. A cover is as tall
+   as the room less the row's padding (4rem), never under 270px wide, and
+   never over 76% of the window's width, so the covers beside it show. */
+[data-project-deck] {
+  --deck-room: calc(100svh - var(--deck-top, 250px));
+  --deck-cover: min(76vw, max(270px, calc((var(--deck-room) - 4rem) * 5.5 / 8.5)));
+}
+[data-deck-fill] > .project-deck {
+  min-height: var(--deck-room);
+}
+/* A cover's title grows with the cover. */
+.project-deck [data-card-title] {
+  font-size: clamp(17px, calc(var(--deck-cover) * 0.08), 40px);
+}

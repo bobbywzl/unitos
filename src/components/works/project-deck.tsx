@@ -17,6 +17,12 @@ import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
 // The row is a native scroller with scroll snap, so the slide has the
 // system's own momentum. Each cover's turn is set from its distance to the
 // middle on every scroll frame: no transition runs behind the finger.
+//
+// The deck fills the first screen: the row runs from the window's left edge
+// to its right edge, and a cover is as tall as the room from the row's top to
+// the window's foot (`.project-deck`, globals.css). The first deck measures
+// where its row starts (`--deck-top`) and stands at least that room tall, so
+// what follows it on the page starts under the first screen.
 
 /** How far a cover beside the middle turns, and how much smaller it stands. */
 const TURN_DEG = 30;
@@ -26,8 +32,18 @@ const STEP = 0.88;
 /** A cover two or more steps away fades to this. */
 const FAR_OPACITY = 0.55;
 
-export function ProjectDeck({ children, label }: { children: React.ReactNode; label: string }) {
+export function ProjectDeck({
+  children,
+  label,
+  fill = false,
+}: {
+  children: React.ReactNode;
+  label: string;
+  /** The page's first deck: it measures the room and fills the first screen. */
+  fill?: boolean;
+}) {
   const t = useT();
+  const boxRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLUListElement>(null);
   const frame = useRef(0);
 
@@ -50,7 +66,8 @@ export function ProjectDeck({ children, label }: { children: React.ReactNode; la
       const away = Math.min(1, Math.abs(d));
       // The turn is whole at the neighbor's place and stays whole past it.
       const turn = Math.max(-1, Math.min(1, d / STEP));
-      el.style.transform = `perspective(1100px) translateX(${-near * 4}%) rotateY(${-turn * TURN_DEG}deg) scale(${1 - (1 - SIDE_SCALE) * Math.min(1, Math.abs(d) / STEP)})`;
+      // The eye stands four covers away, so a cover of any size turns the same.
+      el.style.transform = `perspective(${Math.round((el.offsetWidth || 270) * 4.1)}px) translateX(${-near * 4}%) rotateY(${-turn * TURN_DEG}deg) scale(${1 - (1 - SIDE_SCALE) * Math.min(1, Math.abs(d) / STEP)})`;
       el.style.zIndex = String(1000 - Math.round(Math.abs(d) * 100));
       el.style.opacity = String(1 - (1 - FAR_OPACITY) * Math.max(0, Math.min(1, Math.abs(d) / STEP - 1)));
       // The middle cover and the one on each side of it open on a press.
@@ -63,11 +80,27 @@ export function ProjectDeck({ children, label }: { children: React.ReactNode; la
     if (!frame.current) frame.current = requestAnimationFrame(draw);
   }, [draw]);
 
+  /** The row from window edge to window edge, and where it starts on the page. */
+  const measure = useCallback(() => {
+    const box = boxRef.current;
+    const parent = box?.parentElement;
+    if (!box || !parent) return;
+    const around = parent.getBoundingClientRect();
+    const width = document.documentElement.clientWidth;
+    box.style.marginLeft = `${-around.left}px`;
+    box.style.marginRight = `${around.right - width}px`;
+    if (fill) {
+      const top = Math.round(box.getBoundingClientRect().top + window.scrollY);
+      document.documentElement.style.setProperty("--deck-top", `${top}px`);
+    }
+  }, [fill]);
+
   // Before the first paint, and when the search changes which covers show:
   // the second cover at the middle when there are three or more, else the
   // first. Then again when the width changes.
   const placedFor = useRef(-1);
   useLayoutEffect(() => {
+    measure();
     const row = rowRef.current;
     const list = covers();
     if (row && placedFor.current !== list.length) {
@@ -80,14 +113,35 @@ export function ProjectDeck({ children, label }: { children: React.ReactNode; la
   useEffect(() => {
     const row = rowRef.current;
     if (!row) return;
-    const observer = new ResizeObserver(schedule);
+    // A new size moves every cover: the cover at the middle stays there.
+    let width = row.clientWidth;
+    let cover = covers()[0]?.offsetWidth ?? 0;
+    const onSize = () => {
+      measure();
+      const list = covers();
+      const nextCover = list[0]?.offsetWidth ?? 0;
+      if (row.clientWidth !== width || nextCover !== cover) {
+        const at = cover ? Math.round((row.scrollLeft + width / 2 - (list[0]?.offsetLeft ?? 0) - cover / 2) / (cover * STEP)) : 0;
+        width = row.clientWidth;
+        cover = nextCover;
+        const keep = list[Math.max(0, Math.min(list.length - 1, at))];
+        if (keep) row.scrollLeft = keep.offsetLeft + keep.offsetWidth / 2 - row.clientWidth / 2;
+      }
+      schedule();
+    };
+    const observer = new ResizeObserver(onSize);
     observer.observe(row);
+    // What stands above the deck can change height (a dismissed notification).
+    if (fill) observer.observe(document.body);
+    window.addEventListener("resize", onSize);
     return () => {
       observer.disconnect();
+      window.removeEventListener("resize", onSize);
+      if (fill) document.documentElement.style.removeProperty("--deck-top");
       if (frame.current) cancelAnimationFrame(frame.current);
       frame.current = 0;
     };
-  }, [schedule]);
+  }, [schedule, measure, fill]);
 
   function bring(el: HTMLElement) {
     const row = rowRef.current;
@@ -110,7 +164,7 @@ export function ProjectDeck({ children, label }: { children: React.ReactNode; la
   const arrow =
     "absolute top-1/2 z-[1100] hidden size-10 -translate-y-1/2 items-center justify-center rounded-full bg-card text-sand-700 shadow-lift transition-colors hover:bg-clay-100 hover:text-clay-800 sm:flex";
   return (
-    <div className="relative" data-project-deck>
+    <div ref={boxRef} className="relative mx-[calc(50%-50vw)]" data-project-deck data-deck-fill={fill ? "" : undefined}>
       <ul
         ref={rowRef}
         aria-label={label}
@@ -135,14 +189,14 @@ export function ProjectDeck({ children, label }: { children: React.ReactNode; la
           const cover = (e.target as HTMLElement).closest<HTMLElement>("[data-project-deck] > ul > li");
           if (cover && !cover.hasAttribute("data-deck-middle") && (e.target as HTMLElement).matches(":focus-visible")) bring(cover);
         }}
-        className="project-deck flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain px-[calc(50%-var(--deck-cover)/2)] pt-12 pb-10 [mask-image:linear-gradient(to_right,transparent,black_9%,black_91%,transparent)] [scrollbar-width:none] [--deck-cover:min(56vw,270px)] [&::-webkit-scrollbar]:hidden"
+        className="project-deck flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain items-center px-[calc(50%-var(--deck-cover)/2)] pt-8 pb-8 [mask-image:linear-gradient(to_right,transparent,black_9%,black_91%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {children}
       </ul>
-      <button type="button" onClick={() => step(-1)} aria-label={t("works.deckPrevious")} data-tip={t("works.deckPrevious")} data-track="deck-previous" className={`${arrow} left-0`}>
+      <button type="button" onClick={() => step(-1)} aria-label={t("works.deckPrevious")} data-tip={t("works.deckPrevious")} data-track="deck-previous" className={`${arrow} left-[max(1rem,calc(50%-var(--deck-cover)*1.27-3.25rem))]`}>
         <ChevronLeftIcon size={18} />
       </button>
-      <button type="button" onClick={() => step(1)} aria-label={t("works.deckNext")} data-tip={t("works.deckNext")} data-track="deck-next" className={`${arrow} right-0`}>
+      <button type="button" onClick={() => step(1)} aria-label={t("works.deckNext")} data-tip={t("works.deckNext")} data-track="deck-next" className={`${arrow} right-[max(1rem,calc(50%-var(--deck-cover)*1.27-3.25rem))]`}>
         <ChevronRightIcon size={18} />
       </button>
     </div>
