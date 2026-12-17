@@ -11,7 +11,7 @@ import { IMAGE_ACCEPT, isImageFile } from "@/lib/handwritten/image";
 import { useEscapeLayer } from "@/lib/escape-layers";
 import { useCollab } from "@/components/collab/collab-context";
 import { reportError } from "@/lib/error-log";
-import { ChevronDownIcon, MoreIcon, SpinnerIcon } from "@/components/icons";
+import { ChevronDownIcon, MoreIcon, SpinnerIcon, StopIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { clipWords } from "@/lib/markdown-preview";
 import { Logo } from "@/components/logo";
@@ -918,6 +918,8 @@ export function DocumentBar({
   // The box hidden while its add runs on (SPEC.md §15): the header shows the
   // running pill instead, and clicking the pill brings the box back.
   const [assistantHidden, setAssistantHidden] = useState(false);
+  // The running add's Stop, set by the upload box while an add can stop.
+  const assistantStopRef = useRef<(() => void) | null>(null);
   // The document the box opened before its finishing step was done (SPEC.md
   // §15): the pill says the add is finishing, and the close that ends the
   // add refreshes the open document instead of opening it again.
@@ -1929,6 +1931,7 @@ export function DocumentBar({
 
       {/* The add running on behind a hidden box (SPEC.md §15). */}
       {assistant && assistantHidden && (
+        <span className="flex shrink-0 items-center gap-1">
         <button
           onClick={() => setAssistantHidden(false)}
           data-track="upload-running"
@@ -1941,6 +1944,19 @@ export function DocumentBar({
           </span>
           {assistantStatus && <RunningCount status={assistantStatus} />}
         </button>
+        {/* Stop on the running add (SPEC.md §15); not once its document is open. */}
+        {!assistantOpened && (
+          <button
+            onClick={() => assistantStopRef.current?.()}
+            data-track="upload-stop"
+            aria-label={t("common.stop")}
+            data-tip={t("common.stop")}
+            className="flex size-6 items-center justify-center rounded-full bg-card text-sand-600 shadow-soft hover:bg-clay-100 hover:text-clay-800"
+          >
+            <StopIcon size={9} />
+          </button>
+        )}
+        </span>
       )}
       {/* While the dialog is open it shows the progress and the error itself. */}
       {phase && !dialog && <IngestProgress fileLabel={phase.fileLabel} steps={phase.steps} />}
@@ -1985,6 +2001,8 @@ export function DocumentBar({
           onHide={() => setAssistantHidden(true)}
           onShow={() => setAssistantHidden(false)}
           onStatus={setAssistantStatus}
+          stopRef={assistantStopRef}
+          onRefresh={() => router.refresh()}
           onOpenEarly={(docId) => {
             setAssistantOpened(docId);
             setAssistantHidden(true);
