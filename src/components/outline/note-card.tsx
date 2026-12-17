@@ -10,7 +10,7 @@ import { useCollab } from "@/components/collab/collab-context";
 import { PersonBadge } from "@/components/collab/person-badge";
 import { ReplyThread } from "@/components/collab/reply-thread";
 import { Highlight } from "@/components/highlight";
-import { ChevronDownIcon, ChevronRightIcon, LocateIcon, PencilIcon } from "@/components/icons";
+import { ChevronDownIcon, ChevronRightIcon, LocateIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { PinButton } from "@/components/pin-button";
 import { Markdown } from "@/components/markdown";
@@ -31,11 +31,7 @@ import type { CardDragEndDetail } from "@/lib/card-drag";
 import { CardDropShown, useCardDropTarget } from "@/components/outline/use-card-drop";
 import { ThinkingIndicator } from "@/components/thinking";
 import { NoteEditor } from "@/components/outline/note-editor";
-import { NoteHistory } from "@/components/outline/note-history";
-import { sourcesTip } from "@/components/outline/sources-tip";
-import { NoteId } from "@/components/outline/note-id";
 import { LinkHere } from "@/components/links/link-here";
-import { startLinkFromNote } from "@/lib/links/pending";
 import { NoteTitleField, focusBodyEditor, useNoteParts } from "@/components/outline/note-title-field";
 import { SaveStateLabel } from "@/components/outline/save-state";
 import { carriedNoteText, useNoteDraft } from "@/components/outline/use-note-draft";
@@ -77,36 +73,23 @@ function TickIcon({ size = 10 }: { size?: number }) {
   );
 }
 
-function AnchorIcon({ size = 11 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <circle cx="12" cy="5" r="3" />
-      <path d="M12 22V8" />
-      <path d="M5 12H2a10 10 0 0 0 20 0h-3" />
-    </svg>
-  );
-}
-
-// One note. Every state shares one structure: the header row — collapse
-// chevron and id at the left; edit, jump, pin, and select at the right — then
-// the title, the body, and the actions. Collapsed, the header row is the whole
-// card: the id and the title, or the gist when the note has no title.
+// One note. Every state shares one structure: the header row — the collapse
+// chevron at the left; jump, pin, select, and delete at the right, one size
+// at one gap — then the title and the body. Collapsed, the header row is the
+// whole card: the title, or the gist when the note has no title.
+//
+// A click on a collapsed note opens it in its editor, and the note leaves
+// the editor only when it collapses (the chevron, Escape). A note shown
+// whole by Expand all, a search, or a jump opens its editor on a click on
+// its words. A pending note and a compare pane do not fold: their editor
+// keeps Done and Cancel.
 //
 // A note has two modes (SPEC.md §6):
 // - Draggable, the default: a hold anywhere on the card picks the note up
 //   (components/hold-sensor.ts) — to reorder it, to move it to another
 //   section, to hold it over another note until the ring closes and merge
 //   the two, or, in the tray, to drop it on the article and float it there.
-// - Editing: the pencil opens the editor in place — the title field and the
+// - Editing: the editor opens in place — the title field and the
 //   body's editor at the same size. The editor keeps the press (a press in a
 //   text field never drags, lib/hold-drag.ts, and neither do its bar and
 //   its buttons); a hold on the header row still picks the note up, and the
@@ -157,6 +140,7 @@ export const NoteCard = memo(function NoteCard({
       selecting={actions.selected.size > 0}
       merging={actions.merging.has(note.id)}
       collapsedInView={opened ? folded : actions.isCollapsed(note.id)}
+      startEditing={Boolean(opened)}
       viewExpanded={actions.notesView === "expanded"}
       editRequest={actions.editRequest?.id === note.id ? actions.editRequest : null}
       draggableHandle={Boolean(handle)}
@@ -363,6 +347,7 @@ const NoteCardBody = memo(function NoteCardBody({
   selecting,
   merging,
   collapsedInView,
+  startEditing,
   viewExpanded,
   editRequest,
   draggableHandle,
@@ -389,6 +374,8 @@ const NoteCardBody = memo(function NoteCardBody({
   merging: boolean;
   /** The notes view folds this note to one line. */
   collapsedInView: boolean;
+  /** The note opens in its editor: the board's open note. */
+  startEditing: boolean;
   /** The notes view shows every note whole (Expand all). */
   viewExpanded: boolean;
   /** Open the editor: the keyboard queue's `e`, or the floating card docking. */
@@ -408,12 +395,12 @@ const NoteCardBody = memo(function NoteCardBody({
   // A new Group by drew this card in place of one whose editor was open:
   // the editor goes on here, on its text (use-note-draft.ts carryNoteEditors).
   const [carried] = useState(() => (canEdit && !floating ? carriedNoteText(note.id) : undefined));
-  const [editing, setEditing] = useState(carried !== undefined);
+  // The board's open note opens in its editor (SPEC.md §6): the click on
+  // its tile is the click into the note.
+  const [opensEditing] = useState(() => startEditing && canEdit && !floating && note.status === "ACCEPTED");
+  const [editing, setEditing] = useState(carried !== undefined || opensEditing);
   // An open editor keeps its note in a list a search filters (editing-notes.ts).
   useEffect(() => (editing ? holdEditing(note.id) : undefined), [editing, note.id]);
-  const [copied, setCopied] = useState(false);
-  // The note's own history, open under the note (note-history.tsx).
-  const [historyOpen, setHistoryOpen] = useState(false);
   // A pending note's body opened whole in the tray, and whether its three
   // lines cut it (the fade then says there is more).
   const [whole, setWhole] = useState(false);
@@ -437,10 +424,6 @@ const NoteCardBody = memo(function NoteCardBody({
   const cardRef = useRef<HTMLDivElement>(null);
   const isCovered = useIsMergeTarget(note.id);
   const pending = note.status === "PENDING";
-  // The document a link from this note starts in (SPEC.md §13): the first
-  // quote's, else the one the note was written in. None: the note belongs
-  // to the project as a whole and starts no link.
-  const linkDocumentId = note.sources.find((s) => !s.orphaned)?.documentId ?? note.documentId;
   const focused = pending && focusedPending;
   const tray = variant === "tray";
   const pane = variant === "pane";
@@ -579,7 +562,7 @@ const NoteCardBody = memo(function NoteCardBody({
   const { draft, setDraft, cancel: cancelDraft, markSaved, confirmSaved, saveState, getOriginal } = useNoteDraft({
     noteId: note.id,
     original: note.content,
-    initial: carried ?? note.content,
+    initial: carried ?? (opensEditing ? editDraft(note.content) : note.content),
     active: editing,
     canEdit,
   });
@@ -640,13 +623,13 @@ const NoteCardBody = memo(function NoteCardBody({
     if (sized) editCardRef.current?.scrollIntoView({ block: "nearest" });
   }, [sized]);
 
-  // After Done or Cancel the caret goes back to the note's pencil, where
-  // the edit began, not to whatever control comes first in the card.
+  // After the editor closes the focus goes to the note's chevron, not to
+  // whatever control comes first in the card.
   const refocus = useRef(false);
   useEffect(() => {
     if (editing || !refocus.current) return;
     refocus.current = false;
-    cardRef.current?.querySelector<HTMLElement>('[data-track="note-edit"]')?.focus({ preventScroll: true });
+    cardRef.current?.querySelector<HTMLElement>('[data-track="note-collapse"]')?.focus({ preventScroll: true });
   }, [editing]);
 
   // Sources a quote dropped into the open editor attached in this sitting:
@@ -692,6 +675,30 @@ const NoteCardBody = memo(function NoteCardBody({
   function openEditor() {
     setDraft(editDraft(note.content));
     setEditing(true);
+  }
+
+  // An accepted note an editor opens is in its editor (SPEC.md §6): the
+  // click that opens the row opens the editor, and the note leaves it only
+  // when it collapses. A pending note and a compare pane keep Done and Cancel.
+  const opensInEditor = canEdit && foldable && !merging;
+  // Collapse: the words are saved, as Done saves them, and the note folds.
+  function collapseEditor() {
+    void done();
+    if (!collapsedInView) commands.toggleCollapsed(note.id);
+    focusInCard(note.id, "note-collapse");
+  }
+  // Delete from the open editor: the words typed are saved first, so Undo
+  // brings back the note as it stood.
+  // Escape and Cmd+Enter in the editor: the note collapses; a pending note
+  // and a compare pane, which do not fold, close the editor as Done does.
+  function closeEditor() {
+    if (opensInEditor) collapseEditor();
+    else void done();
+  }
+  async function removeNote() {
+    focusNextCard(note.id, "note-collapse");
+    if (editing) await done();
+    commands.removeNotes([note.id]);
   }
 
   // An image or a link dropped on the note goes into the note (SPEC.md §6,
@@ -741,7 +748,6 @@ const NoteCardBody = memo(function NoteCardBody({
           ? t("outline.dropQuoteIntoNote")
           : undefined;
 
-  const collapseLabel = collapsed ? t("outline.expandNote") : t("outline.collapseNote");
   // Who wrote the note, on a shared project (SPEC.md §12): every note says
   // it, one's own included, so a collaborator reads the author at a glance.
   const author = shared && note.createdById ? people[note.createdById] : undefined;
@@ -774,43 +780,40 @@ const NoteCardBody = memo(function NoteCardBody({
       }
     : {};
 
-  // The header row. Open, it holds the collapse chevron and the id at the
-  // left; edit, jump, pin, and select at the right. Collapsed, the row is
-  // its line: the chevron and the title (or the gist) across the whole
-  // width, so the reader reads as much of the title as fits. A click opens
-  // the note and a hold drags it; the id, the source count, the pencil,
-  // and the jump are on the open note. The row keeps only what says a
-  // state or must be answered: the author on a shared project, not saved,
-  // pinned, a pending note's Accept and Reject, and the select circle once
-  // some note is selected.
+  // The header row. Open, it holds the collapse chevron at the left; jump,
+  // pin, select, and delete at the right. Collapsed, the row is its line:
+  // the chevron and the title (or the gist) across the whole width, so the
+  // reader reads as much of the title as fits. A click opens the note and a
+  // hold drags it. The row keeps only what says a state or must be answered:
+  // the author on a shared project, not saved, pinned, a pending note's
+  // Accept and Reject, and the select circle once some note is selected.
   const row = collapsed && !editing;
+  // The open note's controls are one size, 28px with a 16px mark, at one
+  // gap; a row keeps its small ones.
+  const big = "flex size-7 shrink-0 items-center justify-center rounded-full";
   const header = (
-    <div className="flex min-h-[18px] items-center gap-1.5">
-      {foldable && !editing && !merging && !collapsed && (
+    <div className={`flex items-center ${row ? "min-h-[18px] gap-1.5" : "min-h-7 gap-2"}`}>
+      {foldable && !merging && !row && (
         <button
           onClick={() => {
+            if (editing) {
+              collapseEditor();
+              return;
+            }
             commands.toggleCollapsed(note.id);
             // The row and the open header are two buttons: the focus stays
             // on the note, not on the page.
             focusInCard(note.id, "note-collapse");
           }}
+          data-no-drag
           data-track="note-collapse"
-          aria-expanded={!collapsed}
-          aria-label={collapseLabel}
-          data-tip={collapseLabel}
-          className="-ml-0.5 flex size-[18px] shrink-0 items-center justify-center rounded-full text-sand-400 hover:bg-clay-100 hover:text-clay-800"
+          aria-expanded
+          aria-label={t("outline.collapseNote")}
+          data-tip={t("outline.collapseNote")}
+          className={`-ml-1 ${big} text-sand-600 hover:bg-clay-100 hover:text-clay-800`}
         >
-          {collapsed ? <ChevronRightIcon size={11} /> : <ChevronDownIcon size={11} />}
+          <ChevronDownIcon size={16} />
         </button>
-      )}
-      {!row && <NoteId id={note.id} />}
-      {/* How many sources the note has, on the open note: the row is its
-          line alone. */}
-      {!row && !merging && note.sources.length > 0 && (
-        <span className="flex shrink-0 items-center gap-1 text-[11px] text-sand-500" data-tip={sourcesTip(note.sources, t)}>
-          <AnchorIcon />
-          {note.sources.length}
-        </span>
       )}
       {/* The AI is writing the note that takes this one and the merged notes'
           place (SPEC.md §6). It takes the row: the line is about to be
@@ -824,14 +827,17 @@ const NoteCardBody = memo(function NoteCardBody({
           stopTitle={t("outline.mergeStopTitle")}
         />
       )}
-      {/* The line ends at the last whole word that fits (word-line.tsx):
-          the row can be narrower than the gist's budget beside a source
-          count. A press opens the note whole. */}
+      {/* The line ends at the last whole word that fits (word-line.tsx). A
+          press opens the note, in its editor for an editor (SPEC.md §6). */}
       {/* One control opens the row: its chevron and its line. */}
       {row && !merging && (
         <button
           onClick={() => {
             commands.toggleCollapsed(note.id);
+            if (opensInEditor) {
+              openEditor();
+              return;
+            }
             // The row and the open header are two buttons: the focus stays
             // on the note, not on the page.
             focusInCard(note.id, "note-collapse");
@@ -859,56 +865,10 @@ const NoteCardBody = memo(function NoteCardBody({
           </span>
         </button>
       )}
-      {/* Copy and History on the open note's header row: on a hover and on
-          focus where the pointer hovers, at rest on touch. Delete is the
-          red ✕ at the row's end. */}
-      {!collapsed && !editing && !merging && !pending && (
-        <span className="flex shrink-0 items-center gap-2 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover/note:opacity-100 pointer-fine:focus-within:opacity-100">
-          <button
-            onClick={() => {
-              void navigator.clipboard.writeText(note.content);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            }}
-            data-track="note-copy"
-            className={`text-[11.5px] text-sand-600 hover:text-clay-700 ${TOUCH_HIT}`}
-            data-tip={t("outline.copyTitle")}
-          >
-            {copied ? t("outline.copied") : t("outline.copy")}
-          </button>
-          <button
-            onClick={() => setHistoryOpen(!historyOpen)}
-            data-track="note-history"
-            aria-expanded={historyOpen}
-            data-tip={t("outline.historyTitle")}
-            className={`text-[11.5px] hover:text-clay-700 ${TOUCH_HIT} ${historyOpen ? "text-clay-700" : "text-sand-600"}`}
-          >
-            {t("outline.history")}
-          </button>
-          {/* Link (SPEC.md §13): the note is a link's first end; the other
-              end is a passage, an annotation, or another note. */}
-          {canEdit && linkDocumentId && (
-            <button
-              onClick={() =>
-                startLinkFromNote(notebookId, {
-                  noteId: note.id,
-                  documentId: linkDocumentId,
-                  words: note.sources.find((s) => !s.orphaned)?.quotedText ?? markdownPreview(note.content).slice(0, 200),
-                })
-              }
-              data-track="note-link"
-              data-tip={t("reader.linkFromNoteTitle")}
-              className={`text-[11.5px] text-sand-600 hover:text-clay-700 ${TOUCH_HIT}`}
-            >
-              {t("reader.linkFromNote")}
-            </button>
-          )}
-        </span>
-      )}
       {/* While a link is pending, the note can be its other end. */}
-      {canEdit && !editing && !merging && !pending && <LinkHere notebookId={notebookId} noteId={note.id} />}
+      {canEdit && !merging && !pending && <LinkHere notebookId={notebookId} noteId={note.id} />}
       {row && author && <PersonBadge person={author} size={14} />}
-      <span className="ml-auto flex shrink-0 items-center gap-1.5">
+      <span className={`ml-auto flex shrink-0 items-center ${row ? "gap-1.5" : "gap-2"}`}>
         {/* The save state, while editing (SPEC.md §6). */}
         {editing && <SaveStateLabel state={saveState} />}
         {/* Saved offline, waiting for the queue (lib/offline/queued-notes.ts). */}
@@ -917,40 +877,28 @@ const NoteCardBody = memo(function NoteCardBody({
         {!editing && !note.queued && note.unsaved && (
           <SaveStateLabel state="failed" compact={collapsed} tip={canEdit ? undefined : t("common.notSavedNoEdit")} />
         )}
-        {canEdit && !editing && !merging && !row && (
-          <button
-            onClick={openEditor}
-            data-track="note-edit"
-            aria-label={t("outline.editTitle")}
-            data-tip={t("outline.editTitle")}
-            // The pencil is the note's main action, so it is the big one in
-            // the row: a filled 28px button with a 16px pencil (SPEC.md §6).
-            className="flex size-7 items-center justify-center rounded-full bg-clay-100 text-clay-800 hover:bg-clay-200"
-          >
-            <PencilIcon size={16} />
-          </button>
-        )}
-        {jumpSource && !editing && !merging && !row && (
+        {jumpSource && !merging && !row && (
           <button
             onClick={() => jumpTo(jumpSource)}
+            data-no-drag
             data-track="note-jump"
             aria-label={t("panels.jumpToAnchor")}
             data-tip={t("panels.jumpToAnchor")}
-            className={`flex size-[18px] items-center justify-center rounded-full text-sand-500 hover:bg-clay-100 hover:text-clay-800 ${TOUCH_HIT}`}
+            className={`${big} text-sand-700 hover:bg-clay-100 hover:text-clay-800`}
           >
-            <LocateIcon size={11} />
+            <LocateIcon size={16} />
           </button>
         )}
         {/* The pin (SPEC.md §6): on every accepted note; a pinned note
             stands first in its section. */}
-        {!pending && !merging && !editing && !note.queued && (
+        {!pending && !merging && !note.queued && (
           <PinButton
             pinned={note.pinned}
             canEdit={canEdit}
             onChange={(pinned) => void commands.setPinned(note.id, pinned)}
             track="note"
-            size={13}
-            className={TOUCH_HIT}
+            size={row ? 13 : 16}
+            className={row ? TOUCH_HIT : `size-7! ${note.pinned ? "" : "text-sand-700!"}`}
           />
         )}
         {/* A pending note's Accept and Reject sit in its header row (SPEC.md
@@ -983,39 +931,45 @@ const NoteCardBody = memo(function NoteCardBody({
             </button>
           </>
         )}
-        {selectable && !editing && !merging && (!row || isSelected || selecting) && (
+        {selectable && !merging && (!row || isSelected || selecting) && (
           <button
             onClick={() => commands.toggleSelect(note.id)}
+            data-no-drag
             data-track="note-select"
             role="checkbox"
             aria-checked={isSelected}
             aria-label={t("outline.selectNote")}
             data-tip={t(tray ? "outline.selectNoteTitle" : "outline.selectNoteTitleCompare")}
-            className={`flex h-[18px] w-[18px] items-center justify-center rounded-full border transition-colors ${TOUCH_HIT} ${
-              isSelected
-                ? "border-clay bg-clay text-clay-fg opacity-100"
-                : "border-sand-400 bg-card text-transparent opacity-50 hover:border-clay-500 hover:opacity-100"
-            }`}
+            className={row ? `flex h-[18px] w-[18px] items-center justify-center ${TOUCH_HIT}` : `group/select ${big}`}
           >
-            <TickIcon />
+            <span
+              className={`flex items-center justify-center rounded-full border transition-colors ${row ? "size-[18px]" : "size-5 border-[1.5px]"} ${
+                isSelected
+                  ? "border-clay bg-clay text-clay-fg"
+                  : row
+                    ? "border-sand-400 bg-card text-transparent opacity-50 hover:border-clay-500 hover:opacity-100"
+                    : "border-sand-600 bg-card text-transparent group-hover/select:border-clay-500"
+              }`}
+            >
+              <TickIcon />
+            </span>
           </button>
         )}
         {/* Delete: the red ✕ at the top right of the open note. No confirm:
             the note leaves at once, and the Undo pill offers it back
             (SPEC.md §6). */}
-        {canEdit && !collapsed && !editing && !merging && !pending && (
+        {canEdit && !row && !merging && !pending && (
           <button
-            onClick={() => {
-              // The focus goes on to the next note, not to the page.
-              focusNextCard(note.id, "note-collapse");
-              commands.removeNotes([note.id]);
-            }}
+            onClick={() => void removeNote()}
+            data-no-drag
             data-track="note-delete"
             aria-label={t("common.delete")}
-            data-tip={t("outline.deleteNoteTitle")}
-            className={`flex size-6 items-center justify-center rounded-full text-[13px] leading-none font-semibold text-red-500 transition-colors hover:bg-red-50 hover:text-red-700 ${TOUCH_HIT}`}
+            data-tip={t("common.delete")}
+            className={`${big} text-red-500 transition-colors hover:bg-red-50 hover:text-red-700`}
           >
-            ✕
+            <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
           </button>
         )}
       </span>
@@ -1099,9 +1053,9 @@ const NoteCardBody = memo(function NoteCardBody({
           onChange={editBody}
           onKeyDown={(e) => {
             if (isImeKey(e)) return;
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void done();
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) closeEditor();
             // Escape closes the editor keeping the words, as Done does.
-            if (e.key === "Escape") void done();
+            if (e.key === "Escape") closeEditor();
           }}
           onQuoteDrop={(drag) =>
             commands.attachSource(note.id, drag).then((ids) => {
@@ -1113,33 +1067,38 @@ const NoteCardBody = memo(function NoteCardBody({
               value={edit.title}
               onChange={editTitle}
               onEnter={() => focusBodyEditor(editCardRef.current)}
-              onEscape={() => void done()}
+              onEscape={closeEditor}
               placeholder={openedGist || undefined}
               className="shrink-0"
             />
           }
         />
-        {/* Done, Cancel, and the note's assistant (SPEC.md §6) on one row:
-            the assistant's button at the row's end; opened, its panel takes
-            a row of its own under them, and a change it proposes lands in
-            the draft on Apply. */}
+        {/* The note's assistant (SPEC.md §6) at the row's end; opened, its
+            panel takes a row of its own, and a change it proposes lands in
+            the draft on Apply. A note that does not fold — a pending note,
+            a compare pane — keeps Done and Cancel: no collapse closes its
+            editor. */}
         <div className="mt-2 flex shrink-0 flex-wrap items-center gap-2">
-          <button
-            data-no-drag
-            onClick={() => void done()}
-            data-track="note-save"
-            className="rounded-full bg-sage-600 px-3.5 py-1 text-xs font-semibold text-sage-fg hover:bg-sage-700"
-          >
-            {t("common.done")}
-          </button>
-          <button
-            data-no-drag
-            onClick={cancel}
-            data-track="note-cancel"
-            className="rounded-full border border-line px-3 py-1 text-xs text-sand-700 hover:bg-clay-100 hover:text-clay-800"
-          >
-            {t("common.cancel")}
-          </button>
+          {!opensInEditor && (
+            <>
+              <button
+                data-no-drag
+                onClick={() => void done()}
+                data-track="note-save"
+                className="rounded-full bg-sage-600 px-3.5 py-1 text-xs font-semibold text-sage-fg hover:bg-sage-700"
+              >
+                {t("common.done")}
+              </button>
+              <button
+                data-no-drag
+                onClick={cancel}
+                data-track="note-cancel"
+                className="rounded-full border border-line px-3 py-1 text-xs text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+              >
+                {t("common.cancel")}
+              </button>
+            </>
+          )}
           {canEdit && (
             <NoteAssistant
               notebookId={notebookId}
@@ -1150,6 +1109,19 @@ const NoteCardBody = memo(function NoteCardBody({
             />
           )}
         </div>
+        {/* The author and the replies stay under the open note: the editor
+            is the open note for an editor. */}
+        {opensInEditor && (
+          <div data-no-drag className="mt-1.5 shrink-0">
+            {author && (
+              <span className="inline-flex max-w-40 items-center gap-1 text-[11px] text-sand-600" data-tip={author.name}>
+                <PersonBadge person={author} size={15} />
+                <span className="truncate">{author.name}</span>
+              </span>
+            )}
+            <ReplyThread target={{ noteId: note.id }} replies={note.replies} />
+          </div>
+        )}
       </div>
     );
   }
@@ -1176,6 +1148,14 @@ const NoteCardBody = memo(function NoteCardBody({
   function editOnDoubleClick(e: React.MouseEvent) {
     if ((e.target as Element).closest("button, a, textarea, input, select")) return;
     if (canEdit) openEditor();
+  }
+  // One click on the words of an open note opens its editor (SPEC.md §6): a
+  // note shown whole by Expand all, a search, or a jump. A control, a link,
+  // a checklist box, and a selection keep their click.
+  function editOnClick(e: React.MouseEvent) {
+    if (!opensInEditor || (e.target as Element).closest("button, a, textarea, input, select, [role=button]")) return;
+    if (!window.getSelection()?.isCollapsed) return;
+    openEditor();
   }
 
   // The body's line a checklist item is on, counted in the whole note: the
@@ -1252,7 +1232,7 @@ const NoteCardBody = memo(function NoteCardBody({
           ref={bodyRef}
           className={`note-body mt-1.5${clamp ? " max-h-[4.5em] cursor-pointer overflow-hidden" : ""}`}
           style={clamp && cut ? { maskImage: "linear-gradient(to bottom, black 55%, transparent)" } : undefined}
-          onClick={clamp ? () => setWhole(true) : undefined}
+          onClick={clamp ? () => setWhole(true) : editOnClick}
           data-tip={clamp && cut ? t("outline.expandNote") : undefined}
         >
           {title && (
@@ -1298,15 +1278,6 @@ const NoteCardBody = memo(function NoteCardBody({
           )}
           <ReplyThread target={{ noteId: note.id }} replies={note.replies} />
         </div>
-      )}
-
-      {historyOpen && !collapsed && note.status === "ACCEPTED" && (
-        <NoteHistory
-          noteId={note.id}
-          content={note.content}
-          updatedAt={note.updatedAt}
-          onRestore={canEdit ? (content) => commands.saveNote(note.id, content) : undefined}
-        />
       )}
     </div>
   );

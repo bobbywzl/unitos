@@ -17,11 +17,9 @@ import { markdownPreview } from "@/lib/markdown-preview";
 import { editDraft, gistAsTitle, splitNote } from "@/lib/note-title";
 import type { NoteView } from "@/lib/types";
 import { useCollab } from "@/components/collab/collab-context";
-import { PencilIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { Markdown } from "@/components/markdown";
 import { NoteEditor } from "@/components/outline/note-editor";
-import { NoteId } from "@/components/outline/note-id";
 import { NoteTitleField, focusBodyEditor, useNoteParts } from "@/components/outline/note-title-field";
 import { SaveStateLabel } from "@/components/outline/save-state";
 import { quoteLanded, useNoteDrop } from "@/components/use-note-drop";
@@ -37,12 +35,13 @@ import type { FloatingEdit, OutlineActions } from "@/components/outline/use-outl
 // tray folded away (workspace.tsx folds it as a card lands). Several notes
 // can float at once, one card each. The card has the note's two modes, and
 // only ever one of them (SPEC.md §6):
-// - Draggable, the default: the note rendered — its title, its body, its
-//   sources — and a hold anywhere on the card lifts it and moves it. A drop
-//   on the tray or the rail docks it back.
-// - Editing: the pencil opens the editor in the card — the title field and
-//   the body's editor — with the tray's auto-save (use-note-draft.ts). Done
-//   and Cancel return to the draggable mode; nothing drags meanwhile.
+// - Editing, the default for an editor: the editor in the card — the title
+//   field and the body's editor — with the tray's auto-save
+//   (use-note-draft.ts). A hold on the card outside its fields, its bar, and
+//   its buttons lifts it and moves it. Escape returns to the draggable mode.
+// - Draggable: the note rendered — its title, its body, its sources — and a
+//   hold anywhere on the card lifts it and moves it. A click on the words
+//   opens the editor. A drop on the tray or the rail docks it back.
 // The corner resizes the card (native handle) in both modes.
 //
 // The card takes drops (SPEC.md §6): a note from the notes tray held over it
@@ -348,13 +347,15 @@ export function FloatingNoteEditor({
   const t = useT();
   const { canEdit, premium } = useCollab();
   const cardRef = useRef<HTMLDivElement>(null);
-  const [editing, setEditing] = useState(Boolean(edit.editing) && canEdit);
+  // The card is the note's editor for an editor (SPEC.md §6): no pencil
+  // opens it. Escape leaves it; a click on the words opens it again.
+  const [editing, setEditing] = useState(canEdit);
   const [dropError, setDropError] = useState<string | null>(null);
   const content = note?.content ?? edit.original;
   const { draft, setDraft, cancel, markSaved, confirmSaved, saveState, getOriginal } = useNoteDraft({
     noteId: edit.id,
     original: content,
-    initial: edit.draft,
+    initial: edit.editing ? edit.draft : editDraft(edit.draft),
     active: editing,
     canEdit,
   });
@@ -912,7 +913,7 @@ export function FloatingNoteEditor({
   // Hold to drag (lib/hold-drag.ts): in the draggable mode a hold anywhere
   // on the card — not on a control that keeps its press — lifts it.
   function startHold(e: React.PointerEvent) {
-    if (editing || e.button !== 0 || skipsDrag(e.target)) return;
+    if (e.button !== 0 || skipsDrag(e.target)) return;
     watchHold(e, (at) => {
       const rect = cardRef.current?.getBoundingClientRect();
       if (!rect) return;
@@ -954,13 +955,15 @@ export function FloatingNoteEditor({
         wanted.current.width = now;
         fitted.current = null;
       }}
-      onPointerDown={editing ? undefined : startHold}
-      // Double-click opens the editor (SPEC.md §6); a control keeps its click.
-      onDoubleClick={
+      onPointerDown={startHold}
+      // A click on the words opens the editor (SPEC.md §6); a control and a
+      // selection keep their click.
+      onClick={
         editing
           ? undefined
           : (e) => {
-              if (skipsDrag(e.target) || (e.target as Element).closest("button, a")) return;
+              if (skipsDrag(e.target) || (e.target as Element).closest("button, a, [role=button]")) return;
+              if (!window.getSelection()?.isCollapsed) return;
               openEditor();
             }
       }
@@ -1000,28 +1003,10 @@ export function FloatingNoteEditor({
       {overSidebar && (
         <p className="mb-1 shrink-0 text-[11px] font-semibold text-sage-700">{t("outline.dropToDock")}</p>
       )}
-      {/* The header row: the note's id at the left; the save state while
-          editing, else the pencil, at the right (SPEC.md §6). */}
-      <div className="mb-1 flex shrink-0 items-center gap-1.5">
-        <NoteId id={edit.id} />
-        <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          {editing ? (
-            <SaveStateLabel state={saveState} />
-          ) : (
-            canEdit && (
-              <button
-                onClick={openEditor}
-                data-track="note-edit"
-                data-no-drag
-                aria-label={t("outline.editTitle")}
-                data-tip={t("outline.editTitle")}
-                className="flex size-7 items-center justify-center rounded-full bg-clay-100 text-clay-800 hover:bg-clay-200"
-              >
-                <PencilIcon size={16} />
-              </button>
-            )
-          )}
-        </span>
+      {/* The header row: the save state at the right (SPEC.md §6). A hold
+          on it moves the card. */}
+      <div className="mb-1 flex min-h-5 shrink-0 items-center gap-1.5">
+        <span className="ml-auto flex shrink-0 items-center gap-1.5">{editing && <SaveStateLabel state={saveState} />}</span>
       </div>
 
       {editing ? (
@@ -1084,23 +1069,8 @@ export function FloatingNoteEditor({
           </span>
         </div>
       ) : editing ? (
-        // Done, Cancel, Back to the tray, and the note's assistant (SPEC.md
-        // §6) on one row; opened, the assistant's panel takes a row of its own.
+        // Back to the tray and the note's assistant (SPEC.md §6) on one row; opened, the assistant's panel takes a row of its own.
         <div className="mt-2 flex shrink-0 flex-wrap items-center gap-2">
-          <button
-            onClick={() => void done()}
-            data-track="note-save"
-            className="rounded-full bg-sage-600 px-3.5 py-1 text-xs font-semibold text-sage-fg hover:bg-sage-700"
-          >
-            {t("common.done")}
-          </button>
-          <button
-            onClick={cancelEdit}
-            data-track="note-cancel"
-            className="rounded-full border border-line px-3 py-1 text-xs text-sand-700 hover:bg-clay-100 hover:text-clay-800"
-          >
-            {t("common.cancel")}
-          </button>
           <button
             onClick={close}
             data-track="note-close"

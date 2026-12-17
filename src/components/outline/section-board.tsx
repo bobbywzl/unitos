@@ -26,8 +26,8 @@ import { shownSectionTitle } from "@/lib/section-title";
 // room: the board's height is shared among the rows of tiles, and a tile
 // grows to its share, never under the 3:4 tile. Every tile is in the note's draggable mode: a
 // hold anywhere picks it up, to reorder it or to hold it over another tile and
-// merge the two. A click opens the note whole over the board — its card, with
-// the pencil, the jump, the history — and Esc or ✕ closes it. The section's
+// merge the two. A click opens the note whole over the board — its card, in
+// its editor — and Esc or ✕ closes it. The section's
 // own actions — + Note, Speak — stay in the header; a nested section's board
 // is one press away, and so is the section it sits in. Esc or Notes closes
 // the board.
