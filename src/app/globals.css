@@ -4009,6 +4009,7 @@ button.kind-box-name:hover {
   background: var(--sage-200);
   color: var(--sage-800);
   box-shadow: inset 0 0 0 1px var(--sage-300);
+}
 
 /* The deck (components/works/project-deck.tsx) fills the first screen. The
    room is the window's height under the row's top; the first deck measures
