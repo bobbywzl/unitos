@@ -112,12 +112,33 @@ export function OriginalSwitch({ on, onChoose }: { on: boolean; onChoose: (on: b
   return (
     <div className="docs-original-switch" role="group" aria-label={t("docsPage.original")} data-edit-control>
       <button type="button" aria-pressed={!on} data-track="docs:view-text" onClick={() => on && onChoose(false)}>
+        <TextViewIcon />
         {t("docsPage.originalText")}
       </button>
       <button type="button" aria-pressed={on} data-track="docs:view-original" onClick={() => !on && onChoose(true)}>
+        <OriginalViewIcon />
         {t("docsPage.original")}
       </button>
     </div>
+  );
+}
+
+/** Lines of text: the Text view. */
+function TextViewIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+      <path d="M4 6h16M4 12h16M4 18h10" />
+    </svg>
+  );
+}
+
+/** A sheet with a folded corner: the PDF's own page. */
+function OriginalViewIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5" />
+    </svg>
   );
 }
 

@@ -21,6 +21,7 @@ import { DocsFrame, UNTITLED } from "@/components/docs/frame";
 import { CloudDoneIcon, CloudOffIcon, CloudSyncIcon, DocIcon } from "@/components/docs/icons";
 import { toast } from "@/components/docs/insert/context";
 import { DocsToolbar } from "@/components/docs/toolbar";
+import { DocumentActionsSlot } from "@/components/reader/document-actions";
 import { ModeLock, type DocsMode } from "@/components/docs/toolbar/mode";
 import type { Zoom } from "@/components/docs/toolbar/zoom";
 import { useDocsSave, type SaveState } from "@/components/docs/use-docs-save";
@@ -1012,7 +1013,15 @@ export function DocsEditor({
       area && (
         <ModeLock.Provider value={locked ? "api.importShared" : null}>
           {/* The Original view has no text to format: the toolbar and the
-              ruler keep their state and leave the header. */}
+              ruler keep their state and leave the header. Download and
+              History keep their place, on a bar of their own. */}
+          {original && (
+            <div className="docs-toolbar docs-toolbar-original" data-edit-control>
+              <div className="docs-tb-lead">
+                <DocumentActionsSlot documentId={documentId} look="bar" />
+              </div>
+            </div>
+          )}
           <div style={{ display: original ? "none" : "contents" }}>
           <DocsToolbar
             editor={area.editor}
@@ -1033,6 +1042,7 @@ export function DocsEditor({
               </>
             }
             onInsertImage={insertImage}
+            leading={original ? undefined : <DocumentActionsSlot documentId={documentId} look="bar" />}
           />
           {!narrow && <PageRuler {...area} />}
           </div>
@@ -1055,7 +1065,7 @@ export function DocsEditor({
           )}
         </ModeLock.Provider>
       ),
-    [area, hfEditor, mode, setMode, locked, canEdit, zoom, shownSetup.pageless, hasAi, aiLive, headerHidden, insertImage, writable, saveLive, outlineRoom, narrow, original, chooseOriginal, switchInRow],
+    [area, documentId, hfEditor, mode, setMode, locked, canEdit, zoom, shownSetup.pageless, hasAi, aiLive, headerHidden, insertImage, writable, saveLive, outlineRoom, narrow, original, chooseOriginal, switchInRow],
   );
   const pages = useMemo(
     () =>

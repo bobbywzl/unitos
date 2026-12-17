@@ -5,6 +5,7 @@ import type { Editor } from "@tiptap/core";
 import { DownloadIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { BOTTOM_STATUS } from "@/components/progress-bar";
+import { actionClass } from "@/components/reader/document-actions";
 import type { AttachedDocument } from "@/components/reader/document-bar";
 import { useEscapeLayer } from "@/lib/escape-layers";
 import { downloadWithNotes, setDownloadWithNotes } from "@/lib/export/notes-choice";
@@ -182,11 +183,10 @@ export function DownloadMenu({ document: doc, notebookId }: { document: Attached
         aria-haspopup="menu"
         aria-label={t("panes.download")}
         data-tip={open ? undefined : t("panes.downloadTitle")}
-        className={`hidden size-[34px] shrink-0 items-center justify-center rounded-full border disabled:opacity-40 md:flex ${
-          open ? "border-clay-300 bg-clay-200 text-clay-800" : "border-line text-sand-600 hover:bg-clay-100 hover:text-clay-800"
-        }`}
+        className={actionClass(open)}
       >
-        <DownloadIcon size={16} />
+        <DownloadIcon size={17} />
+        <span className="doc-action-label">{t("panes.download")}</span>
       </button>
       {open && (
         <div
