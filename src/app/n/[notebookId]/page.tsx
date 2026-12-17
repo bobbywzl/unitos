@@ -124,7 +124,6 @@ export default async function NotebookPage(props: {
     figureRenderError: true,
     richTextRev: true,
     importRev: true,
-    video: { select: { id: true } },
     // The document list's sort and grouping (SPEC.md §6).
     createdAt: true,
     format: true,
@@ -132,11 +131,20 @@ export default async function NotebookPage(props: {
     // Last edited (SPEC.md §6): a rich text's last save.
     richTextSavedAt: true,
   } satisfies Prisma.DocumentSelect;
+  // The notes that count: every note of the project but the rejected ones.
+  const noteScope = { section: { notebookId }, status: { not: "REJECTED" as const } };
+  const inProject = { notebooks: { some: { notebookId } } };
   const [
     notebookCore,
     folders,
-    notebookDocuments,
-    sections,
+    documentRows,
+    attachedDocuments,
+    attachedVideos,
+    sectionRows,
+    noteRows,
+    sourceRows,
+    sourceDocuments,
+    replyRows,
     headRows,
     lastRow,
     billing,
@@ -151,27 +159,27 @@ export default async function NotebookPage(props: {
       where: { notebookId },
       select: { id: true, title: true, parentId: true, position: true, createdAt: true },
     }),
+    // The project's documents and its notes, each table in a read of its
+    // own, side by side: a nested include reads one relation after another
+    // (sections, then notes, then sources, then their documents, then
+    // replies), five round trips in a row where this is one. The rows are
+    // joined below into the shape the include gave.
     db.notebookDocument.findMany({
       where: { notebookId },
       // Attach order. Without it the rows come back in scan order, and the
       // first row picks the document a bare project URL opens.
       orderBy: { document: { createdAt: "asc" } },
-      include: { document: { select: documentSelect } },
     }),
-    db.section.findMany({
-      where: { notebookId },
-      orderBy: { order: "asc" },
-      include: {
-        notes: {
-          where: { status: { not: "REJECTED" } },
-          orderBy: { order: "asc" },
-          include: {
-            sources: { include: { document: { select: { id: true, title: true } } } },
-            replies: { orderBy: { createdAt: "asc" } },
-          },
-        },
-      },
+    db.document.findMany({ where: inProject, select: documentSelect }),
+    db.videoAsset.findMany({ where: { document: inProject }, select: { id: true, documentId: true } }),
+    db.section.findMany({ where: { notebookId }, orderBy: { order: "asc" } }),
+    db.note.findMany({ where: noteScope, orderBy: { order: "asc" } }),
+    db.source.findMany({ where: { note: noteScope }, orderBy: { id: "asc" } }),
+    db.document.findMany({
+      where: { sources: { some: { note: noteScope } } },
+      select: { id: true, title: true },
     }),
+    db.reply.findMany({ where: { note: noteScope }, orderBy: { createdAt: "asc" } }),
     // Which stored files are PDFs (a stored file that does not start with
     // `%PDF-` is a Markdown file, §2): Re-parse on a PDF asks which shape
     // (SPEC.md §16). Read from the first bytes, never the whole file. The same
@@ -200,6 +208,41 @@ export default async function NotebookPage(props: {
     serverT(),
   ]);
   if (!notebookCore) notFound();
+  // The rows joined: each document with its video, each section with its
+  // notes, each note with its sources (and each source's document) and its
+  // replies, in the order each read returned them.
+  const videoOf = new Map(attachedVideos.map((v) => [v.documentId, { id: v.id }]));
+  const documentOf = new Map(attachedDocuments.map((d) => [d.id, { ...d, video: videoOf.get(d.id) ?? null }]));
+  const notebookDocuments = documentRows.flatMap((nd) => {
+    const document = documentOf.get(nd.documentId);
+    return document ? [{ ...nd, document }] : [];
+  });
+  const sourceDocumentOf = new Map(sourceDocuments.map((d) => [d.id, d]));
+  const group = <T,>(rows: T[], key: (row: T) => string | null) => {
+    const groups = new Map<string, T[]>();
+    for (const row of rows) {
+      const k = key(row);
+      if (k === null) continue;
+      const list = groups.get(k);
+      if (list) list.push(row);
+      else groups.set(k, [row]);
+    }
+    return groups;
+  };
+  const sourcesOf = group(sourceRows, (src) => src.noteId);
+  const repliesOf = group(replyRows, (reply) => reply.noteId);
+  const notesOf = group(noteRows, (note) => note.sectionId);
+  const sections = sectionRows.map((section) => ({
+    ...section,
+    notes: (notesOf.get(section.id) ?? []).map((note) => ({
+      ...note,
+      sources: (sourcesOf.get(note.id) ?? []).map((src) => ({
+        ...src,
+        document: src.documentId ? (sourceDocumentOf.get(src.documentId) ?? null) : null,
+      })),
+      replies: repliesOf.get(note.id) ?? [],
+    })),
+  }));
   const notebook = { ...notebookCore, folders, documents: notebookDocuments, sections };
   // Owner or collaborator opens the corpus; anyone else gets 404 (no
   // disclosure). Viewers read; the role gates every write server-side too.
@@ -322,30 +365,57 @@ export default async function NotebookPage(props: {
     // The document, its anchors on both layers, and the links touching it
     // need only its id: one round trip for all five.
     const sourceOrder = { orderBy: { id: "asc" as const } };
-    const [documentRow, textSources, coreSources, outgoing, incoming] = await Promise.all([
-      db.document.findUnique({
-        where: { id: documentId },
-        include: { blocks: { orderBy: { order: "asc" } }, video: true },
-      }),
+    // Each table in a read of its own, side by side (a nested include reads
+    // one relation after another): the document, its blocks, its video, the
+    // links, the documents at their far ends, and their replies.
+    const [
+      documentCore,
+      blockRows,
+      videoRow,
+      textSources,
+      coreSources,
+      outgoingRows,
+      incomingRows,
+      toDocuments,
+      fromDocuments,
+      linkReplies,
+    ] = await Promise.all([
+      db.document.findUnique({ where: { id: documentId } }),
+      db.block.findMany({ where: { documentId }, orderBy: { order: "asc" } }),
+      db.videoAsset.findUnique({ where: { documentId } }),
       db.source.findMany({ where: { documentId, layer: null }, ...sourceOrder }),
       db.source.findMany({ where: { documentId, layer: "core" }, ...sourceOrder }),
-      db.docLink.findMany({
-        where: { fromDocumentId: documentId },
-        orderBy: { createdAt: "desc" },
-        include: {
-          toDocument: { select: { title: true } },
-          replies: { orderBy: { createdAt: "asc" } },
-        },
+      db.docLink.findMany({ where: { fromDocumentId: documentId }, orderBy: { createdAt: "desc" } }),
+      db.docLink.findMany({ where: { toDocumentId: documentId }, orderBy: { createdAt: "desc" } }),
+      db.document.findMany({
+        where: { linksTo: { some: { fromDocumentId: documentId } } },
+        select: { id: true, title: true },
       }),
-      db.docLink.findMany({
-        where: { toDocumentId: documentId },
-        orderBy: { createdAt: "desc" },
-        include: {
-          fromDocument: { select: { title: true, generatedCommand: true } },
-          replies: { orderBy: { createdAt: "asc" } },
-        },
+      db.document.findMany({
+        where: { linksFrom: { some: { toDocumentId: documentId } } },
+        select: { id: true, title: true, generatedCommand: true },
+      }),
+      db.reply.findMany({
+        where: { docLink: { OR: [{ fromDocumentId: documentId }, { toDocumentId: documentId }] } },
+        orderBy: { createdAt: "asc" },
       }),
     ]);
+    const documentRow = documentCore ? { ...documentCore, blocks: blockRows, video: videoRow } : null;
+    const linkRepliesOf = group(linkReplies, (reply) => reply.docLinkId);
+    const toDocumentOf = new Map(toDocuments.map((d) => [d.id, { title: d.title }]));
+    const fromDocumentOf = new Map(
+      fromDocuments.map((d) => [d.id, { title: d.title, generatedCommand: d.generatedCommand }]),
+    );
+    // A link whose far document is gone in the moment between the reads is
+    // left out, as the include would not have returned it.
+    const outgoing = outgoingRows.flatMap((link) => {
+      const toDocument = toDocumentOf.get(link.toDocumentId);
+      return toDocument ? [{ ...link, toDocument, replies: linkRepliesOf.get(link.id) ?? [] }] : [];
+    });
+    const incoming = incomingRows.flatMap((link) => {
+      const fromDocument = fromDocumentOf.get(link.fromDocumentId);
+      return fromDocument ? [{ ...link, fromDocument, replies: linkRepliesOf.get(link.id) ?? [] }] : [];
+    });
     let document = documentRow;
     if (!document) return null;
     // A blank document made before the page editor holds only blocks: it
