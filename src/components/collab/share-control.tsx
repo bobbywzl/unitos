@@ -8,6 +8,7 @@ import type { NotebookRole, Person } from "@/lib/person";
 import { useCollab } from "@/components/collab/collab-context";
 import { PersonBadge } from "@/components/collab/person-badge";
 import type { SyncPresence } from "@/components/collab/use-sync";
+import { ShareIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { Presence } from "@/components/presence";
 import { SHARE_OPEN_EVENT } from "@/components/reader/top-menu";
@@ -153,10 +154,9 @@ export function ShareControl({
         data-track="share"
         aria-expanded={open}
         data-tip={t("panes.shareTitle")}
-        className={`rounded-full px-3.5 py-1.5 text-[13px] hover:bg-clay-100 hover:text-clay-800 max-md:hidden ${
-          shared ? "border border-line text-sand-700" : "bg-card text-sand-700 shadow-soft"
-        }`}
+        className={`head-action flex max-md:hidden ${shared ? "head-action-shared" : "head-action-main"}`}
       >
+        <ShareIcon size={17} />
         {t("panes.share")}
       </button>
       {role === "viewer" && (

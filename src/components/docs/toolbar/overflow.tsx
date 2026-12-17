@@ -39,12 +39,16 @@ function focusTarget(item: HTMLElement): HTMLElement | null {
 
 export function ToolbarRow({
   groups,
+  leading,
   right,
   label,
   moreLabel,
   onEscape,
 }: {
   groups: ToolbarGroup[];
+  /** The left end, before the groups: never folds (the document's Download
+      and History). */
+  leading?: ReactNode;
   /** The right end: the status and the mode. */
   right: ReactNode;
   label: string;
@@ -54,6 +58,7 @@ export function ToolbarRow({
 }) {
   const barRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
+  const leadRef = useRef<HTMLDivElement>(null);
   const groupRefs = useRef(new Map<string, HTMLDivElement>());
   const widths = useRef(new Map<string, number>());
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -76,7 +81,7 @@ export function ToolbarRow({
     if (!bar || !rightEl) return;
     for (const [key, el] of groupRefs.current) widths.current.set(key, el.offsetWidth);
     const style = getComputedStyle(bar);
-    const inner = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2;
+    const inner = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2 - (leadRef.current?.offsetWidth ?? 0);
     // The right end without the boxes that fold (the name's width animates),
     // then with them open and folded.
     const caption = rightEl.querySelector<HTMLElement>(".docs-mode-caption");
@@ -134,6 +139,7 @@ export function ToolbarRow({
     const observer = new ResizeObserver(() => fitRef.current());
     observer.observe(bar);
     if (rightRef.current) observer.observe(rightRef.current);
+    if (leadRef.current) observer.observe(leadRef.current);
     for (const el of groupRefs.current.values()) observer.observe(el);
     return () => observer.disconnect();
   }, [groupKeys, hiddenKeys]);
@@ -219,6 +225,11 @@ export function ToolbarRow({
       data-edit-control
       onKeyDown={onKeyDown}
     >
+      {leading && (
+        <div ref={leadRef} className="docs-tb-lead">
+          {leading}
+        </div>
+      )}
       <div className="docs-tb-left">
         {onRow.map((g, i) => (
           <div
