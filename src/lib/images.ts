@@ -6,7 +6,9 @@
 import { IMAGE_EXTENSIONS, isImageFile } from "@/lib/handwritten/image";
 import { DEFAULT_LANG, isLang, LANG_COOKIE } from "@/lib/i18n/config";
 import { translate } from "@/lib/i18n/dictionaries";
-import { UPLOAD_CHUNK_BYTES } from "@/lib/video/types";
+// From limits, not video/types: that module carries zod, and this one is on
+// every page (the Feedback button).
+import { UPLOAD_CHUNK_BYTES } from "@/lib/video/limits";
 
 export { IMAGE_ACCEPT, IMAGE_EXTENSIONS, isImageFile, sniffImage } from "@/lib/handwritten/image";
 
