@@ -1273,3 +1273,11 @@ model AnnotationSectionItem {
   @@unique([userId, noteId])
   @@index([sectionId])
 }
+
+// An add the reader stopped (SPEC.md §15): the id the browser gave the add's
+// request. The add's own request reads it between its stages and ends
+// before it saves. A row holds no user content.
+model AddCancel {
+  id        String   @id
+  createdAt DateTime @default(now())
+}
