@@ -16,6 +16,8 @@ import { useT } from "@/components/lang-provider";
 import { clipWords } from "@/lib/markdown-preview";
 import { Logo } from "@/components/logo";
 import { Collapse, Presence } from "@/components/presence";
+import { ADD_DOCUMENT_OPEN_EVENT } from "@/components/reader/top-menu";
+import { usePhone } from "@/lib/use-phone";
 import { LoadingDots, ThinkingIndicator } from "@/components/thinking";
 import { usePageFileDrop } from "@/components/reader/use-page-file-drop";
 import type { TFunc } from "@/lib/i18n/dictionaries";
@@ -293,6 +295,17 @@ export function DocumentBar({
     setAddFolder(folderId);
     setDialog(true);
   }
+  // Below md the + is the Add row of the top menu (top-menu.tsx).
+  const phone = usePhone();
+  useEffect(() => {
+    const onOpen = () => {
+      setError(null);
+      setAddFolder(null);
+      setDialog(true);
+    };
+    window.addEventListener(ADD_DOCUMENT_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(ADD_DOCUMENT_OPEN_EVENT, onOpen);
+  }, []);
   // The document list: opens on hover or click, closes on leave (after a
   // grace period), outside click, Escape, or opening a document.
   const listRef = useRef<HTMLDivElement>(null);
@@ -1829,13 +1842,13 @@ export function DocumentBar({
         </div>
       )}
 
-      <div className={`shrink-0 ${canEdit ? "" : "hidden"}`}>
+      <div className={`shrink-0 max-md:hidden ${canEdit ? "" : "hidden"}`}>
         <button
           onClick={() => openAddDialog(null)}
           data-track="add-document"
           // The onboarding nudge on + waits for the first document: a new
           // project opens on the dialog, so the nudge would sit behind it.
-          data-nudge={documents.length > 0 && !dialog ? "document" : undefined}
+          data-nudge={documents.length > 0 && !dialog && !phone ? "document" : undefined}
           aria-label={t("panes.addDocument")}
           data-tip={t("panes.addDocumentTitle")}
           aria-haspopup="dialog"

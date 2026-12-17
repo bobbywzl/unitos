@@ -440,6 +440,8 @@ export const en = {
   // Below md: the bottom bar's last button, a menu of the reader views, the
   // graph, History, Save for offline, the guide, and Feedback.
   more: "More",
+  // The top menu (below md, reader/top-menu.tsx)
+  menu: "Menu",
   historyEmpty: "No edits or deletions yet.",
   historySmallEdits: "{n} small edits",
   historyShowSmall: "Show",

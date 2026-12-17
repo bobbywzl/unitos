@@ -151,10 +151,14 @@ export function ContentsMenu({
   documentId,
   open,
   onOpenChange,
+  inTopMenu = false,
 }: {
   documentId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Below md the button is the Contents row of the top menu
+      (top-menu.tsx): the list alone draws here. */
+  inTopMenu?: boolean;
 }) {
   const t = useT();
   const { canEdit } = useCollab();
@@ -226,6 +230,8 @@ export function ContentsMenu({
         data-tip={t("reader.contentsTitle")}
         aria-label={t("reader.contents")}
         className={`pointer-events-auto flex items-center gap-1.5 rounded-full bg-card px-3 py-2 text-[12px] font-semibold shadow-float ${
+          inTopMenu ? "max-md:hidden " : ""
+        }${
           open ? "text-clay-800" : "text-clay-800 hover:text-clay-600"
         }`}
       >
