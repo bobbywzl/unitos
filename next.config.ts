@@ -27,6 +27,27 @@ const nextConfig: NextConfig = {
       "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
     ],
   },
+  // @prisma/client ships a query engine for every database and every
+  // runtime (wasm for the edge, React Native, the binary engine) under
+  // runtime/, about 60 MB, and the file trace of every page and route
+  // carried all of it into its function. The app loads runtime/library.js
+  // and the engine under .prisma/client alone (lib/db.ts), so the rest
+  // stays out: a smaller function starts faster on a cold start.
+  outputFileTracingExcludes: {
+    "/**": [
+      "./node_modules/@prisma/client/runtime/query_engine_bg.*",
+      "./node_modules/@prisma/client/runtime/query_compiler_bg.*",
+      "./node_modules/@prisma/client/runtime/wasm-engine-edge.*",
+      "./node_modules/@prisma/client/runtime/wasm-compiler-edge.*",
+      "./node_modules/@prisma/client/runtime/react-native.*",
+      "./node_modules/@prisma/client/runtime/edge.*",
+      "./node_modules/@prisma/client/runtime/edge-esm.*",
+      "./node_modules/@prisma/client/runtime/binary.*",
+      // The canvas addon for musl (Alpine): Vercel runs glibc and loads the
+      // gnu build, 30 MB beside it.
+      "./node_modules/@napi-rs/canvas-linux-x64-musl/**/*",
+    ],
+  },
   // In development every saved server file refreshes the router from the HMR
   // socket; a refresh that lands while the reader hydrates meets the hidden
   // div Next streams its metadata into and throws a hydration mismatch. In
