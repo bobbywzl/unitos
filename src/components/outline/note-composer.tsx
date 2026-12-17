@@ -42,14 +42,14 @@ export function NoteComposer({
   useEffect(() => {
     if (lastInput !== "key") return;
     const scopes: HTMLElement[] = [];
-    for (let el = formRef.current?.parentElement ?? null; el && scopes.length < 6; el = el.parentElement) scopes.push(el);
+    for (let el = formRef.current?.parentElement ?? null; el && scopes.length < 8; el = el.parentElement) scopes.push(el);
     return () => {
       if (!focusedRef.current) return;
       requestAnimationFrame(() => {
         if (document.activeElement && document.activeElement !== document.body) return;
         for (const scope of scopes) {
           if (!scope.isConnected) continue;
-          const add = scope.querySelector<HTMLElement>('[data-track="section-add-note"], [data-track="edited-add-note"]');
+          const add = scope.querySelector<HTMLElement>('[data-track="section-add-note"], [data-track="edited-add-note"], [data-tray-add-note]');
           if (add) {
             add.focus({ preventScroll: true });
             return;
