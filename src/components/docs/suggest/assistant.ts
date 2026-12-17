@@ -70,6 +70,76 @@ export function applyAssistantOps(editor: Editor, ops: readonly ResolvedOp[], au
   return { ids: readSuggestions(tr.doc).flatMap((s) => (made.includes(s.id) ? [s.id] : [])), skipped };
 }
 
+/** A passage as a tool's card holds it: one segment per paragraph. */
+export type PassageSegment = { blockId: string; startOffset: number; endOffset: number; quotedText: string };
+
+/** Replace on a tool's card (SPEC.md §29): the passage's words give way to
+    `text`, by the reader's own press. One undo step. In Suggesting mode the
+    change is the reader's suggestion, as words typed over the passage are.
+    False when the passage's words no longer stand as quoted, or hold an
+    object: nothing changes. A passage of several paragraphs becomes one. */
+export function replacePassage(editor: Editor, segments: readonly PassageSegment[], text: string): boolean {
+  const { doc } = editor.state;
+  const places = segments.map((s) => range(doc, s.blockId, s.startOffset, s.endOffset));
+  const stands = places.every((r, i) => r !== null && !holdsObject(doc, r.from, r.to) && wordsIn(doc, r.from, r.to) === segments[i].quotedText);
+  const [first, last] = [places[0], places[places.length - 1]];
+  if (!stands || !first || !last || !text.trim()) return false;
+  try {
+    const tr = editor.state.tr;
+    // The paragraphs after the first go first, so the first's positions hold.
+    if (last.to > first.to) tr.delete(first.to, last.to);
+    replaceText(tr, first.from, first.to, text.trim());
+    editor.view.dispatch(closeHistory(tr));
+    return true;
+  } catch (err) {
+    console.error("[tool output] Replace did not land:", err);
+    return false;
+  }
+}
+
+/** Insert on a tool's card (SPEC.md §29): the output's Markdown as blocks
+    right after the passage's last paragraph, by the reader's own press; a
+    visualization's picture goes in as an image, as wide as the paragraph
+    at the most. One undo step. In Suggesting mode the blocks are the
+    reader's suggestion. False when the paragraph is gone: nothing changes. */
+export async function insertAfterPassage(editor: Editor, blockId: string, markdown: string): Promise<boolean> {
+  try {
+    const found = findIndexed(editor.state.doc, blockId);
+    const dom = found ? editor.view.nodeDOM(found.pos) : null;
+    const room = dom instanceof HTMLElement && dom.clientWidth > 0 ? dom.clientWidth : INSERTED_IMAGE_WIDTH;
+    // A stored picture may say no size of its own (an SVG with a view box
+    // alone), and the page draws an image with no size at none: it is read
+    // first, and the image takes a size that keeps its shape.
+    const blocks: PMNode[] = [];
+    for (const node of blocksOf(editor.state, markdown, true).content) {
+      const size = node.type.name === "image" && !node.attrs.width ? await pictureSize(String(node.attrs.src)) : null;
+      const width = size ? Math.min(room, INSERTED_IMAGE_WIDTH, Math.max(size.width, 320)) : 0;
+      blocks.push(size ? node.type.create({ ...node.attrs, width, height: Math.round((width * size.height) / size.width) }, null, node.marks) : node);
+    }
+    if (editor.isDestroyed) return false;
+    const at = insertion(editor.state.doc, blockId, Fragment.fromArray(blocks));
+    if (!at || at.content.size === 0) return false;
+    editor.view.dispatch(closeHistory(editor.state.tr.insert(at.pos, at.content)));
+    return true;
+  } catch (err) {
+    console.error("[tool output] Insert did not land:", err);
+    return false;
+  }
+}
+
+/** The widest an inserted picture draws, in CSS pixels. */
+const INSERTED_IMAGE_WIDTH = 560;
+
+/** A picture's own size, once the browser has read it; null when it cannot. */
+function pictureSize(src: string): Promise<{ width: number; height: number } | null> {
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => resolve(image.naturalWidth > 0 && image.naturalHeight > 0 ? { width: image.naturalWidth, height: image.naturalHeight } : null);
+    image.onerror = () => resolve(null);
+    image.src = src;
+  });
+}
+
 /** One op on the page as it now stands: its suggestions added to `tr`, or
     why it did not land. */
 function land(
@@ -829,8 +899,8 @@ function addFootnote(state: EditorState, pos: number, words: string): Transactio
 }
 
 /** Markdown as the page editor's blocks, parsed as Paste from Markdown
-    parses it. */
-function blocksOf(state: EditorState, markdown: string): Fragment {
+    parses it. stored: a stored image's line is an image block too. */
+function blocksOf(state: EditorState, markdown: string, stored = false): Fragment {
   // An image on a line of its own is an image block, as By URL inserts it;
   // the lines between are Markdown.
   const nodes: PMNode[] = [];
@@ -843,7 +913,7 @@ function blocksOf(state: EditorState, markdown: string): Fragment {
     text = [];
   };
   for (const line of markdown.split("\n")) {
-    const image = IMAGE_LINE.exec(line);
+    const image = IMAGE_LINE.exec(line) ?? (stored ? STORED_IMAGE_LINE.exec(line) : null);
     if (image && state.schema.nodes.image) {
       flush();
       nodes.push(state.schema.nodes.image.create({ src: image[2], alt: image[1] }));
@@ -855,6 +925,9 @@ function blocksOf(state: EditorState, markdown: string): Fragment {
 
 // An image line as the server keeps it (lib/docs/suggest-ops.ts): a web address.
 const IMAGE_LINE = /^\s*!\[([^\]\n]*)\]\((https?:\/\/\S+?)\)\s*$/i;
+// A stored image's line (lib/images.ts imageUrl), as a visualization's
+// markdown holds it: taken only from a tool's own output (insertAfterPassage).
+const STORED_IMAGE_LINE = /^\s*!\[([^\]\n]*)\]\((\/api\/images\/[\w-]+)\)\s*$/;
 
 /** The block changes that give way only to their own kind. */
 type BlockChange = "style" | "alignment" | "spacing" | "indent";

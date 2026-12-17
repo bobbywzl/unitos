@@ -1,6 +1,8 @@
 "use client";
 
 import type { Editor } from "@tiptap/core";
+import { stripBlockTags } from "@/lib/block-tags";
+import { stripCiteTags } from "@/lib/cite-tags";
 import { useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -1114,6 +1116,8 @@ const suggestCode = () =>
       readSuggestions: ext.readSuggestions,
       settleSuggestions: ext.settleSuggestions,
       applyAssistantOps: assistant.applyAssistantOps,
+      replacePassage: assistant.replacePassage,
+      insertAfterPassage: assistant.insertAfterPassage,
     }),
   );
 
@@ -2109,6 +2113,8 @@ export function ReaderInteractions({
     });
   }
   const [toast, setToast] = useState<string | null>(null);
+  // The outputs Replace or Insert put in the text (SPEC.md §29), by card and output.
+  const [placedOutputs, setPlacedOutputs] = useState<ReadonlySet<string>>(new Set());
   // A highlight color's label, asked after the first highlight in the color
   // and opened from a highlight's card (hue-label.tsx).
   const [hueLabelAsk, setHueLabelAsk] = useState<HueLabelAsk | null>(null);
@@ -10698,6 +10704,40 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   // Continue on a tool card: a short pill in the foot row beside the rating
   // and Save as note; a press opens the box in its place (toolChatFoot). Its
   // tooltip names it whole and says when it needs Unitos Ultra.
+  // Replace and Insert (SPEC.md §29): a tool's output goes into the text of
+  // a blank document or an import by the reader's own press, out of Viewing
+  // mode. One undo step. The card keeps its output; the button goes once
+  // pressed, until the output changes.
+  const outputOffered = blankDocument && pageEditorIn(containerRef.current)?.isEditable === true;
+  async function placeOutput(key: string, anchor: Anchor, how: "replace" | "insert", output: string) {
+    const code = await suggestCode();
+    const editor = pageEditorIn(containerRef.current);
+    if (!editor || !editor.isEditable) return;
+    const segments = segmentsOf(anchor);
+    const landed =
+      how === "replace"
+        ? code.replacePassage(
+            editor,
+            segments.map((s) => ({ blockId: s.blockId, startOffset: s.startOffset, endOffset: s.endOffset, quotedText: s.quotedText })),
+            output,
+          )
+        : await code.insertAfterPassage(editor, segments[segments.length - 1].blockId, output);
+    if (!landed) return showToast(t("reader.outputWordsChanged"));
+    setPlacedOutputs((placed) => new Set(placed).add(key));
+  }
+  const outputButton = (noteId: string, anchor: Anchor | null, how: "replace" | "insert", output: string, tool: ToolKind, className = "") => {
+    const key = `${noteId}:${output.length}`;
+    if (!outputOffered || !anchor || !output.trim() || placedOutputs.has(key)) return null;
+    return (
+      <button
+        onClick={() => void placeOutput(key, anchor, how, output)}
+        data-track={`${tool}-${how}`}
+        className={`rounded-full bg-clay px-2.5 py-0.5 pointer-coarse:py-1.5 text-[11px] font-semibold text-clay-fg hover:bg-clay-600 ${className}`}
+      >
+        {t(how === "replace" ? "reader.outputReplace" : "reader.outputInsert")}
+      </button>
+    );
+  };
   const continuePill = (
     kind: "explain" | "simplify",
     card: ToolChat & { noteId: string | null; streaming: boolean; error: string | null },
@@ -13076,7 +13116,17 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                   className="ml-auto"
                 />
               )}
-              {continuePill("explain", bubble, bubble.kind, bubble.kind === "visualize" ? "ml-auto" : "")}
+              {(() => {
+                // A visualization has no Save as note: its first button takes the row's end.
+                const end = bubble.kind === "visualize" ? "ml-auto" : "";
+                const insert = outputButton(bubble.noteId, bubble.anchor, "insert", stripBlockTags(stripCiteTags(bubble.text)), bubble.kind, end);
+                return (
+                  <>
+                    {insert}
+                    {continuePill("explain", bubble, bubble.kind, insert ? "" : end)}
+                  </>
+                );
+              })()}
               <CardMore items={bubbleMore(bubble)} className={CARD_ACTION} />
             </div>
           )}
@@ -13225,6 +13275,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                 answer={savedAnswer(stripSimplifyMarkers(simplifyCard.text), simplifyCard)}
                 className="ml-auto"
               />
+              {outputButton(simplifyCard.noteId, simplifyCard.anchor, "replace", stripSimplifyMarkers(simplifyCard.text), "simplify")}
               {continuePill("simplify", simplifyCard, "simplify")}
               <CardMore items={simplifyMore(simplifyCard)} className={CARD_ACTION} />
             </div>

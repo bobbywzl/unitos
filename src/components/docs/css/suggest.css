@@ -5,6 +5,8 @@
 :root {
   /* The Suggesting pill sits on the on color (--docs-tb-container), as in Docs. */
   --docs-suggesting-fg: var(--clay-800);
+  /* The assistant's suggestions: teal, in the text and on their cards' edge. */
+  --docs-assistant-suggest: var(--kind-analyze);
 }
 
 .docs-prose [data-suggestion] {
@@ -36,7 +38,39 @@
 .docs-prose [data-suggestion-block="insertion"][data-author^="assistant-"] > * {
   color: inherit;
   text-decoration-line: none;
-  background: color-mix(in srgb, var(--docs-suggest-ink) var(--docs-suggest-tint, 16%), transparent);
+  background: color-mix(in srgb, var(--docs-suggest-ink) var(--docs-suggest-tint, 22%), transparent);
+  cursor: pointer;
+}
+/* The tick and the cross at the assistant's suggestion the caret stands in
+   (suggest/settle-pill.tsx). */
+.docs-settle-pill {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--docs-assistant-suggest) 45%, transparent);
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.14);
+}
+.docs-settle-pill button {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--docs-assistant-suggest);
+}
+.docs-settle-pill button:hover {
+  background: color-mix(in srgb, var(--docs-assistant-suggest) 14%, transparent);
+}
+@media (pointer: coarse) {
+  .docs-settle-pill button {
+    width: 36px;
+    height: 36px;
+  }
 }
 /* A suggestion on a whole block wraps it; the layout skips the wrapper. */
 .docs-prose [data-suggestion-block] {

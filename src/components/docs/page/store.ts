@@ -33,6 +33,8 @@ export const PAGE_EVENT = {
   /** Read pageless (true) or Show pages (false): a PDF import's view in
       Viewing (page/reflow.tsx). */
   reflow: "docs:page-reflow",
+  /** Original (true) or Text (false): a PDF import's view (page/original.tsx). */
+  original: "docs:page-original",
 } as const;
 
 export type EditHeaderDetail = { area: HeaderArea };

@@ -27,3 +27,11 @@ export function linkifyBlockTags(text: string): string {
     .replace(BLOCK_TAG, `[¶](${BLOCK_HREF}$1)`)
     .replace(NOTE_TAG, `[✎](${NOTE_HREF}$1)`);
 }
+
+/** `text` without its tags, for words that leave the card (Insert, SPEC.md
+    §29): a tag is a chip in a card and no words in a document. */
+export function stripBlockTags(text: string): string {
+  return text
+    .replace(/[ \t]*\((?:\[(?:block|note) [a-zA-Z0-9]+\][\s,]*)+\)/g, "")
+    .replace(/[ \t]*\[(?:block|note) [a-zA-Z0-9]+\]/g, "");
+}

@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { isImeKey, useImeGuard } from "@/lib/ime";
 import { useT } from "@/components/lang-provider";
-import { BlankDocumentIcon, CopyIcon, DriveLogo, LibraryIcon, MoreIcon } from "@/components/icons";
+import { BlankDocumentIcon, DriveLogo, LibraryIcon, MoreIcon, PlusIcon } from "@/components/icons";
+import { DocumentKindIcon } from "@/components/reader/document-kind-icon";
+import type { DocumentKind } from "@/lib/document-order";
 import { sendPageBookmarklet } from "@/lib/send-page-bookmarklet";
-import { MAX_PASTE_CHARS } from "@/lib/parse/paste-limits";
+import { MAX_PASTE_CHARS, MIN_FIELD_PASTE_CHARS } from "@/lib/parse/paste-limits";
 import { Presence } from "@/components/presence";
 import { useModalFocus } from "@/lib/escape-layers";
 import { classifyDriveFile, parseDriveFileId, type DriveAccess, type DrivePickedFile } from "@/lib/drive/types";
@@ -71,19 +73,41 @@ function isPdfItem(item: UploadItem): item is Extract<UploadItem, { kind: "file"
   return item.kind === "drive-file" && classifyDriveFile(item.file.mimeType, item.file.name) === "pdf";
 }
 
+/** The kind a tile's icon draws for a queued item, told from its name. */
+function tileKind(item: UploadItem): DocumentKind {
+  if (item.kind === "url" || item.kind === "paste") return "page";
+  if (item.kind === "video-url") return "media";
+  if (item.kind === "drive-file") {
+    const kind = classifyDriveFile(item.file.mimeType, item.file.name);
+    if (kind === "pdf") return "pdf";
+    if (kind === "docx" || kind === "docx-file") return "word";
+    if (kind === "slides" || kind === "slides-file") return "slides";
+    if (kind === "sheets" || kind === "sheets-file") return "sheets";
+    if (kind === "media") return "media";
+    return "text";
+  }
+  const { name, type } = item.file;
+  if (type === "application/pdf" || /\.pdf$/i.test(name)) return "pdf";
+  if (/\.docx?$/i.test(name)) return "word";
+  if (/\.(md|markdown)$/i.test(name)) return "markdown";
+  if (/\.pptx?$/i.test(name)) return "slides";
+  if (/\.(xlsx?|csv|tsv)$/i.test(name)) return "sheets";
+  if (/^image\//.test(type)) return "handwritten";
+  if (/^(video|audio)\//.test(type)) return "media";
+  return "text";
+}
+
 // The add-document dialog: one centered window for everything that adds a
-// document, opened by the dashed +. Files and a URL are the only two ways
-// in — a big drop-or-choose space for files, a box for a URL beneath it —
-// so the dialog never asks what kind of thing is coming in. Links, files,
-// and Drive picks queue together (SPEC.md §22): Enter after a link queues
-// it, dropping or choosing files queues them, picking in Google Drive queues
-// the picks, and Continue hands the queue to the upload box, which imports
-// it. A PDF in the queue has a Pages field (SPEC.md §15): empty imports every
-// page, "45–60" or "3, 7–9" those pages alone; the PDF's page count stands
-// after it once the file's bytes say it. Under the queue one row holds Blank
-// document, Add from Google Drive, and Library, each a button with its
-// symbol, and Continue at its end. A new project (no document yet) asks for
-// its title at the top.
+// document, opened by the dashed +. Two parts (SPEC.md §15). The top part
+// takes files and links: a big drop-or-choose space and the link field.
+// Links, files, and Drive picks queue together (SPEC.md §22), and each
+// queued item draws as a tile, with a small drop space beside the tiles for
+// one more; Continue, at the end of the link field once there is something
+// to add, hands the queue to the upload box. A PDF's tile has a Pages field
+// (SPEC.md §15): empty imports every page, "45–60" or "3, 7–9" those pages
+// alone. Words pasted into the link field queue as a pasted article. The
+// bottom part is three big buttons: Blank document, Google Drive, Library.
+// A new project (no document yet) asks for its title at the top.
 export function AddDocumentDialog({
   open,
   onClose,
@@ -96,7 +120,6 @@ export function AddDocumentDialog({
   fileAccept,
   projectTitle,
   onImportDrive,
-  driveLink,
   onDriveLink,
   library,
   attachedIds,
@@ -208,15 +231,9 @@ export function AddDocumentDialog({
   // queue, and each item's ✕ takes it out.
   // A failed add's links and files come back: a lone link into the field
   // (when the field is empty), the rest into the queue.
-  // The ways into a site that turns Unitos away (SPEC.md §15): the panel,
-  // and the paste view with what the reader pasted.
+  // The ways into a site that turns Unitos away (SPEC.md §15): the panel
+  // opens when a site turned an add away, and at no other time.
   const [waysIn, setWaysIn] = useState(false);
-  const [pasteOpen, setPasteOpen] = useState(false);
-  const [pasteText, setPasteText] = useState("");
-  // The rich text the clipboard held with the words, when it did.
-  const [pasteHtml, setPasteHtml] = useState<string | null>(null);
-  const [pasteUrl, setPasteUrl] = useState("");
-  const [pasteTitle, setPasteTitle] = useState("");
   // The returned items in the queue: their rows say Not added. The returned
   // link in the field, until the reader edits it away.
   const [notAdded, setNotAdded] = useState<Set<UploadItem>>(new Set());
@@ -241,33 +258,20 @@ export function AddDocumentDialog({
     // A site turned the add away: the ways in open (SPEC.md §15).
     if (returned.blocked) setWaysIn(true);
   }
-  function openPaste() {
-    setPasteOpen(true);
-    setWaysIn(false);
-  }
-  // The paste goes into the queue as one item (SPEC.md §22): the rich text
-  // when the clipboard held it, else the words.
-  function queuePaste() {
-    const text = pasteText.trim();
-    if (!text) {
-      onError(t("panes.pasteEmpty"));
-      return;
-    }
+  // Words pasted into the link field that are no link: a pasted article
+  // (SPEC.md §15). It queues as one item, the rich text when the clipboard
+  // held it, else the words. Short text stays in the field as typed.
+  function pasteIntoField(e: React.ClipboardEvent<HTMLInputElement>) {
+    const plain = e.clipboardData.getData("text/plain");
+    const text = plain.trim();
+    if (text.length < MIN_FIELD_PASTE_CHARS || parseLinks(text).length > 0) return;
+    e.preventDefault();
     if (text.length > MAX_PASTE_CHARS) {
       onError(t("panes.pasteTooLong", { n: MAX_PASTE_CHARS.toLocaleString() }));
       return;
     }
-    const link = parseLinks(pasteUrl)[0] ?? null;
-    onError(null);
-    setItems((current) => [
-      ...current,
-      { kind: "paste", text, html: pasteHtml, url: link, title: pasteTitle.trim() || null },
-    ]);
-    setPasteText("");
-    setPasteHtml(null);
-    setPasteUrl("");
-    setPasteTitle("");
-    setPasteOpen(false);
+    const html = e.clipboardData.getData("text/html");
+    queue([{ kind: "paste", text, html: html.trim() ? html : null, url: null, title: null }]);
   }
   const [prevOpen, setPrevOpen] = useState(open);
   if (prevOpen !== open) {
@@ -412,14 +416,43 @@ export function AddDocumentDialog({
     return e.dataTransfer?.types.includes("Files") ?? false;
   }
 
-  // Blank document, Add from Google Drive, and Library: one look, a pill with
-  // the symbol and the label, as tall as Continue. The focus ring in
-  // globals.css sets a 2px radius outside Tailwind's layers, which beats
-  // rounded-full; the important radius keeps the pill round under it.
-  const secondaryButton =
-    "flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-sand-100 px-3 text-xs font-semibold text-sand-700 hover:border-clay-300 hover:bg-clay-100 hover:text-clay-800 focus-visible:rounded-full! disabled:opacity-40";
+  // Blank document, Google Drive, and Library: three big buttons side by
+  // side, the symbol over the label. The focus ring in globals.css sets a
+  // 2px radius outside Tailwind's layers; the important radius keeps the
+  // corners round under it.
+  const bigButton =
+    "flex h-32 min-w-0 flex-1 flex-col items-center justify-center gap-2.5 rounded-[20px] border border-line bg-sand-100 px-2 text-sm font-semibold text-sand-800 hover:bg-clay-100 hover:text-clay-800 focus-visible:rounded-[20px]! disabled:opacity-40";
+  const sendButton =
+    "flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-line bg-card px-3 text-xs font-semibold text-sand-700 hover:border-clay-300 hover:bg-clay-100 hover:text-clay-800 focus-visible:rounded-full!";
   const submitButton =
     "shrink-0 rounded-full bg-clay px-4 py-2 text-xs font-semibold text-clay-fg hover:bg-clay-600 disabled:opacity-40";
+  // The drop space takes files by a drop or a click.
+  const dropProps = {
+    type: "button" as const,
+    onClick: () => fileInputRef.current?.click(),
+    onDragOver: (e: React.DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOver(true);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (hasFiles(e)) setOver(false);
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOver(false);
+      queueFiles([...(e.dataTransfer?.files ?? [])]);
+    },
+    disabled: busy,
+    "data-track": "add-drop-zone",
+  };
+  const dropLook = over
+    ? "border-clay bg-clay-100/40 text-clay-800"
+    : "border-sand-300 text-sand-800 hover:border-clay hover:bg-clay-100/40 hover:text-clay-800";
+  const canContinue = items.length > 0 || url.trim() !== "";
 
   return (
     <Presence show={open} exit="dialog">
@@ -462,9 +495,8 @@ export function AddDocumentDialog({
         ) : (
           <>
             {projectTitle && (
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[13px] font-semibold text-sand-800">{t("panes.projectTitle")}</span>
-                <input
+              <input
+                  aria-label={t("panes.projectTitle")}
                   value={titleDraft}
                   onChange={(e) => setTitleDraft(e.target.value)}
                   onBlur={() => void saveTitle()}
@@ -476,261 +508,175 @@ export function AddDocumentDialog({
                       void saveTitle();
                     }
                   }}
-                  placeholder={projectTitle.untitled}
+                  placeholder={t("panes.projectTitle")}
                   data-autofocus={caret ? "" : undefined}
                   disabled={titleSaving}
                   maxLength={200}
                   data-track="add-project-title"
                   className="min-w-0 rounded-full bg-sand-100 px-4 py-2 font-display text-lg outline-none placeholder:text-sand-500"
                 />
-                <span className="text-[11px] text-sand-500">{t("panes.projectTitleHint")}</span>
-              </label>
             )}
 
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              onDragOver={(e) => {
-                if (!hasFiles(e)) return;
-                e.preventDefault();
-                e.stopPropagation();
-                setOver(true);
-              }}
-              onDragLeave={(e) => {
-                if (hasFiles(e)) setOver(false);
-              }}
-              onDrop={(e) => {
-                if (!hasFiles(e)) return;
-                e.preventDefault();
-                e.stopPropagation();
-                setOver(false);
-                queueFiles([...(e.dataTransfer?.files ?? [])]);
-              }}
-              disabled={busy}
-              data-track="add-drop-zone"
-              className={`flex min-h-[170px] flex-col items-center justify-center gap-1.5 rounded-[20px] border-2 border-dashed px-6 py-8 text-center text-sm font-semibold disabled:opacity-40 ${
-                over
-                  ? "border-clay bg-clay-100/40 text-clay-800"
-                  : "border-sand-300 text-sand-800 hover:border-clay hover:bg-clay-100/40 hover:text-clay-800"
-              }`}
-            >
-              {t("panes.dropOrChoose")}
-              <span className="text-xs font-normal text-sand-500">{t("panes.dropZoneHint")}</span>
-            </button>
+            {items.length === 0 ? (
+              <button
+                {...dropProps}
+                className={`flex min-h-[170px] items-center justify-center rounded-[20px] border-2 border-dashed px-6 py-8 text-center text-sm font-semibold disabled:opacity-40 ${dropLook}`}
+              >
+                {t("panes.dropOrChoose")}
+              </button>
+            ) : (
+              // The queue (SPEC.md §22): a tile per link and file waiting
+              // for Continue, and the drop space for one more beside them.
+              <ul className="grid max-h-[340px] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3" data-add-tiles>
+                {items.map((item, i) => {
+                  const pdf = isPdfItem(item);
+                  const count = countOf(item);
+                  const read = pdf ? pagesOf(item) : null;
+                  const problem = read && "error" in read ? read.error : null;
+                  const title = uploadItemTitle(item);
+                  return (
+                    <li
+                      key={i}
+                      data-add-tile
+                      className="group relative flex h-[150px] min-w-0 flex-col items-center justify-center gap-2 rounded-[20px] border border-line bg-sand-100 px-3 text-center"
+                    >
+                      <DocumentKindIcon kind={tileKind(item)} size={34} />
+                      <span data-tip={title} className="line-clamp-2 w-full break-words text-[13px] font-semibold leading-tight text-sand-800">
+                        {title}
+                      </span>
+                      {notAdded.has(item) && (
+                        <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-600 dark:bg-red-950 dark:text-red-300">
+                          {t("panes.queueNotAdded")}
+                        </span>
+                      )}
+                      {/* A PDF's Pages field (SPEC.md §15): empty is every page. */}
+                      {pdf && (
+                        <label className="flex shrink-0 items-center gap-1.5 text-[11px] text-sand-600">
+                          {t("panes.pdfPages")}
+                          <input
+                            value={pageText.get(item) ?? ""}
+                            onChange={(e) => {
+                              const text = e.target.value;
+                              setPageText((current) => new Map(current).set(item, text));
+                            }}
+                            placeholder={t("panes.pdfPagesAll")}
+                            data-track="add-queue-pages"
+                            data-tip={
+                              problem
+                                ? problem === "past"
+                                  ? t("panes.pdfPagesPast", { n: count ?? 0 })
+                                  : t("panes.pdfPagesFormat")
+                                : t("panes.pdfPagesExample")
+                            }
+                            aria-invalid={problem !== null}
+                            maxLength={200}
+                            className={`h-6 w-16 rounded-full border bg-card px-2 text-center text-[11px] text-sand-800 outline-none placeholder:text-sand-500 ${
+                              problem ? "border-red-400" : "border-line focus:border-clay"
+                            }`}
+                          />
+                          {count !== null && <span>{t("panes.pdfPagesOf", { n: count })}</span>}
+                        </label>
+                      )}
+                      <button
+                        onClick={() => removeItem(i)}
+                        data-track="add-queue-remove"
+                        aria-label={t("common.remove")}
+                        data-tip={t("common.remove")}
+                        className="absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded-full text-xs text-sand-500 hover:bg-card hover:text-red-500"
+                      >
+                        ✕
+                      </button>
+                    </li>
+                  );
+                })}
+                <li className="flex min-w-0">
+                  <button
+                    {...dropProps}
+                    data-add-more
+                    className={`flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-[20px] border-2 border-dashed px-3 text-center text-[13px] font-semibold disabled:opacity-40 ${dropLook}`}
+                  >
+                    <PlusIcon size={20} />
+                    {t("panes.dropAnother")}
+                  </button>
+                </li>
+              </ul>
+            )}
 
             {/* A link: Continue takes it from the field; Enter queues it
-                for a list of more. What a link becomes is the tooltip. */}
-            <form className="flex" onSubmit={(e) => void addUrl(e)}>
+                for a list of more. Words that are no link queue as a pasted
+                article. Continue stands at the field's end once there is
+                something to add. */}
+            <form className="flex items-center gap-2" onSubmit={(e) => void addUrl(e)}>
               <input
                 ref={urlRef}
                 value={url}
                 onChange={(e) => typeUrl(e.target.value)}
+                onPaste={pasteIntoField}
                 placeholder={t("panes.pasteLink")}
                 data-autofocus={caret && !projectTitle ? "" : undefined}
                 aria-label={t("panes.documentUrl")}
                 data-track="add-url"
-                data-tip={t("panes.urlHint")}
                 className="min-w-0 flex-1 rounded-full bg-sand-100 px-4 py-2 text-sm outline-none placeholder:text-sand-500"
               />
+              {canContinue && (
+                <button
+                  type="button"
+                  onClick={() => void submit()}
+                  data-track="add-continue"
+                  disabled={busy || pagesInvalid}
+                  className={submitButton}
+                >
+                  {t("panes.continue")}
+                </button>
+              )}
             </form>
 
-            {/* A site that turns Unitos away (SPEC.md §15): the three ways in. */}
-            <button
-              type="button"
-              onClick={() => setWaysIn((v) => !v)}
-              data-track="add-ways-in"
-              aria-expanded={waysIn}
-              className="self-start text-xs text-sand-600 underline-offset-2 hover:text-clay-800 hover:underline"
-            >
-              {t("panes.waysInToggle")}
-            </button>
+            {/* A site turned an add away (SPEC.md §15): the ways in. */}
             {waysIn && (
-              <div className="flex flex-col gap-2 rounded-2xl bg-sand-100 p-3 text-xs text-sand-800">
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    // React refuses a javascript: href as a prop; the link is
-                    // a bookmarklet, so the attribute is set on the element.
-                    ref={(el) => el?.setAttribute("href", sendPageBookmarklet(window.location.origin))}
-                    onClick={(e) => e.preventDefault()}
-                    draggable
-                    data-track="add-send-page-bookmarklet"
-                    className={secondaryButton}
-                  >
-                    {t("panes.waysInSendButton")}
-                  </a>
-                  <span className="min-w-0 flex-1">{t("panes.waysInSend")}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={openPaste} data-track="add-ways-in-paste" className={secondaryButton}>
-                    <CopyIcon size={14} />
-                    {t("panes.waysInPasteButton")}
-                  </button>
-                  <span className="min-w-0 flex-1">{t("panes.waysInPaste")}</span>
-                </div>
-                <span>{t("panes.waysInPdf")}</span>
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-sand-100 p-3 text-xs text-sand-800">
+                <a
+                  // React refuses a javascript: href as a prop; the link is
+                  // a bookmarklet, so the attribute is set on the element.
+                  ref={(el) => el?.setAttribute("href", sendPageBookmarklet(window.location.origin))}
+                  onClick={(e) => e.preventDefault()}
+                  draggable
+                  data-track="add-send-page-bookmarklet"
+                  data-tip={t("panes.waysInSend")}
+                  className={sendButton}
+                >
+                  {t("panes.waysInSendButton")}
+                </a>
+                <span className="min-w-0 flex-1">{t("panes.waysInBlocked")}</span>
+                <button
+                  type="button"
+                  onClick={() => setWaysIn(false)}
+                  data-track="add-ways-in-close"
+                  aria-label={t("common.close")}
+                  className="flex size-6 shrink-0 items-center justify-center rounded-full text-sand-500 hover:bg-card hover:text-clay-700"
+                >
+                  ✕
+                </button>
               </div>
             )}
 
-            {/* The paste view (SPEC.md §15): the article's words, the rich
-                text the clipboard carried with them, the address and the
-                title when the reader has them. */}
-            {pasteOpen && (
-              <div className="flex flex-col gap-2 rounded-2xl border border-line p-3">
-                <span className="text-[13px] font-semibold text-sand-800">{t("panes.pasteTitle")}</span>
-                <textarea
-                  value={pasteText}
-                  onChange={(e) => {
-                    setPasteText(e.target.value);
-                    // Typing after a paste changes the words: the rich text no
-                    // longer says the same, so the words stand alone.
-                    setPasteHtml(null);
-                  }}
-                  onPaste={(e) => {
-                    const html = e.clipboardData.getData("text/html");
-                    const plain = e.clipboardData.getData("text/plain");
-                    if (!html.trim() || !plain.trim()) return;
-                    e.preventDefault();
-                    setPasteText(plain);
-                    setPasteHtml(html);
-                  }}
-                  placeholder={t("panes.pastePlaceholder")}
-                  data-track="add-paste-text"
-                  rows={8}
-                  className="min-h-[120px] w-full resize-y rounded-2xl bg-sand-100 px-4 py-3 text-sm outline-none placeholder:text-sand-500"
-                />
-                <input
-                  value={pasteUrl}
-                  onChange={(e) => setPasteUrl(e.target.value)}
-                  placeholder={t("panes.pasteUrlPlaceholder")}
-                  data-track="add-paste-url"
-                  className="min-w-0 rounded-full bg-sand-100 px-4 py-2 text-sm outline-none placeholder:text-sand-500"
-                />
-                <input
-                  value={pasteTitle}
-                  onChange={(e) => setPasteTitle(e.target.value)}
-                  placeholder={t("panes.pasteTitlePlaceholder")}
-                  data-track="add-paste-title"
-                  className="min-w-0 rounded-full bg-sand-100 px-4 py-2 text-sm outline-none placeholder:text-sand-500"
-                />
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={queuePaste} data-track="add-paste-queue" className={submitButton}>
-                    {t("panes.pasteQueue")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPasteOpen(false)}
-                    data-track="add-paste-cancel"
-                    className={secondaryButton}
-                  >
-                    {t("common.cancel")}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* The queue (SPEC.md §22): every link and file waiting for Continue. */}
-            {items.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[13px] font-semibold text-sand-800">
-                  {t("panes.queuedCount", { n: items.length })}
-                </span>
-                <ul className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-2xl bg-sand-100 p-2">
-                  {items.map((item, i) => {
-                    const pdf = isPdfItem(item);
-                    const count = countOf(item);
-                    const read = pdf ? pagesOf(item) : null;
-                    const problem = read && "error" in read ? read.error : null;
-                    return (
-                      <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1 text-[13px] text-sand-800">
-                        <span className="min-w-0 grow basis-40 truncate">{uploadItemTitle(item)}</span>
-                        {notAdded.has(item) && (
-                          <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-600 dark:bg-red-950 dark:text-red-300">
-                            {t("panes.queueNotAdded")}
-                          </span>
-                        )}
-                        {/* A PDF's Pages field (SPEC.md §15): empty is every page. */}
-                        {pdf && (
-                          <label className="flex shrink-0 items-center gap-1.5 text-xs text-sand-600">
-                            {t("panes.pdfPages")}
-                            <input
-                              value={pageText.get(item) ?? ""}
-                              onChange={(e) => {
-                                const text = e.target.value;
-                                setPageText((current) => new Map(current).set(item, text));
-                              }}
-                              placeholder={t("panes.pdfPagesAll")}
-                              data-track="add-queue-pages"
-                              aria-invalid={problem !== null}
-                              maxLength={200}
-                              className={`h-7 w-24 rounded-full border bg-card px-3 text-xs text-sand-800 outline-none placeholder:text-sand-500 ${
-                                problem ? "border-red-400" : "border-line focus:border-clay"
-                              }`}
-                            />
-                            {count !== null && <span>{t("panes.pdfPagesOf", { n: count })}</span>}
-                          </label>
-                        )}
-                        <button
-                          onClick={() => removeItem(i)}
-                          data-track="add-queue-remove"
-                          aria-label={t("common.remove")}
-                          data-tip={t("common.remove")}
-                          className="shrink-0 rounded-full px-2 py-0.5 text-xs text-sand-400 hover:text-red-500"
-                        >
-                          ✕
-                        </button>
-                        {problem && (
-                          <p role="alert" className="basis-full text-[11px] text-red-500">
-                            {problem === "past" ? t("panes.pdfPagesPast", { n: count ?? 0 }) : t("panes.pdfPagesFormat")}
-                          </p>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-                <span className="text-[11px] text-sand-500">{t("panes.queueHint")}</span>
-                {items.some(isPdfItem) && <span className="-mt-1 text-[11px] text-sand-500">{t("panes.pdfPagesHint")}</span>}
-              </div>
-            )}
-
-            {/* One row: at the dialog's 600px the three buttons and Continue
-                fit side by side. Continue carries no count: the queue's
-                head says how many are queued, and a link in the field
-                goes with them. On a narrow
-                screen the row wraps onto more lines and Continue stays at
-                its end. */}
-            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            {/* The three big buttons: the dialog's lower half. */}
+            <div className="flex gap-2">
               <button
                 onClick={() => {
                   handedOff.current = true;
                   onCreateBlank();
                 }}
                 data-track="add-blank"
-                data-tip={t("panes.blankDocumentTitle")}
                 disabled={busy}
-                className={secondaryButton}
+                className={bigButton}
               >
-                <BlankDocumentIcon size={14} />
+                <BlankDocumentIcon size={28} />
                 {t("panes.blankDocument")}
               </button>
-              <button
-                type="button"
-                onClick={openPaste}
-                data-track="add-paste"
-                disabled={busy}
-                className={secondaryButton}
-              >
-                <CopyIcon size={14} />
-                {t("panes.waysInPasteButton")}
-              </button>
               {onImportDrive && (
-                <button
-                  onClick={() => void pickDrive()}
-                  data-track="add-drive"
-                  disabled={busy}
-                  className={secondaryButton}
-                >
-                  <DriveLogo size={14} />
-                  {t("panes.addFromDrive")}
+                <button onClick={() => void pickDrive()} data-track="add-drive" disabled={busy} className={bigButton}>
+                  <DriveLogo size={28} />
+                  {t("panes.googleDrive")}
                 </button>
               )}
               <button
@@ -741,33 +687,12 @@ export function AddDocumentDialog({
                 }}
                 data-track="add-library-toggle"
                 aria-expanded={libraryOpen}
-                className={secondaryButton}
+                className={`${bigButton} ${libraryOpen ? "bg-clay-100 text-clay-800" : ""}`}
               >
-                <LibraryIcon size={14} />
+                <LibraryIcon size={28} />
                 {t("panes.library")}
               </button>
-              <button
-                onClick={() => void submit()}
-                data-track="add-continue"
-                disabled={busy || (items.length === 0 && !url.trim()) || pagesInvalid}
-                className={`ml-auto ${submitButton}`}
-              >
-                {t("panes.continue")}
-              </button>
             </div>
-            {onImportDrive && driveLink && (driveLink.linked || driveLink.canLink) && (
-              <p className="-mt-2 text-[11px] text-sand-500">
-                {driveLink.linked
-                  ? t(
-                      driveLink.grant === "all"
-                        ? "panes.driveLinkedAll"
-                        : driveLink.access === "all"
-                          ? "panes.driveLinkedPickedRelink"
-                          : "panes.driveLinkedPicked",
-                    )
-                  : t("panes.driveLinkFirstHint")}
-              </p>
-            )}
 
             {libraryOpen && (
               <div className="flex min-h-0 flex-1 flex-col gap-2">
