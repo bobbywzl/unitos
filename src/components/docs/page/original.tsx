@@ -2,12 +2,16 @@
 
 import type { Editor } from "@tiptap/core";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import type { OriginalMark } from "@/app/api/documents/[documentId]/original-marks/route";
+import { useSearchParams } from "next/navigation";
 import { useT } from "@/components/lang-provider";
+import { OriginalLayer } from "@/components/docs/page/original-select";
 import { pageFrame, scrollParent } from "@/components/docs/page/geometry";
 import { PAGE_EVENT } from "@/components/docs/page/store";
 import type { PageSetup } from "@/lib/docs/schema";
 import { originalPageUrl } from "@/lib/handwritten/page-url";
 import { rangePages, type PageRange } from "@/lib/pdf-pages";
+import { useRemovedNotes } from "@/lib/notes/undo-pill";
 import { READING_LINE_PX } from "@/lib/reading-position";
 
 // The Original view of a PDF import (SPEC.md §30): the PDF's own pages,
@@ -144,7 +148,22 @@ function OriginalViewIcon() {
 
 /** One page of the PDF. It keeps the first page's shape until its image
     arrives, so the pages after it hold their place. */
-function OriginalPage({ documentId, page, eager, aspect, label }: { documentId: string; page: number; eager: boolean; aspect: number; label: string }) {
+function OriginalPage({
+  documentId,
+  page,
+  eager,
+  aspect,
+  label,
+  children,
+}: {
+  documentId: string;
+  page: number;
+  eager: boolean;
+  aspect: number;
+  label: string;
+  // The page's layer: the stored regions and the tools (original-select.tsx).
+  children: React.ReactNode;
+}) {
   const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
   const ref = useRef<HTMLImageElement>(null);
   // An image the browser kept is complete before React listens.
@@ -172,19 +191,30 @@ function OriginalPage({ documentId, page, eager, aspect, label }: { documentId: 
           onError={() => setState("failed")}
         />
       )}
+      {state === "loaded" && children}
     </div>
   );
 }
+
+const NO_MARKS: OriginalMark[] = [];
 
 /** The PDF's pages, top to bottom: the pages the reader chose at the add,
     or every page. */
 export function OriginalPages({
   documentId,
+  notebookId,
+  canEdit,
+  refreshKey,
   pages,
   pdfPages,
   setup,
 }: {
   documentId: string;
+  notebookId: string;
+  // An editor of the project draws regions; a viewer reads them.
+  canEdit: boolean;
+  // Changes when the page's data arrives again: the regions are read again.
+  refreshKey: unknown;
   pages: number | null;
   pdfPages: PageRange[] | null;
   setup: PageSetup;
@@ -195,8 +225,54 @@ export function OriginalPages({
     [pdfPages, pages],
   );
   const frame = pageFrame(setup);
+  // The regions drawn on the pages, and where Add to notes lands.
+  const [stored, setStored] = useState<{ marks: OriginalMark[]; sectionId: string | null }>({ marks: [], sectionId: null });
+  const [saves, setSaves] = useState(0);
+  useEffect(() => {
+    let stale = false;
+    fetch(`/api/documents/${documentId}/original-marks?notebookId=${encodeURIComponent(notebookId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { marks: OriginalMark[]; sectionId: string | null } | null) => {
+        if (data && !stale) setStored(data);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [documentId, notebookId, refreshKey, saves]);
+  // A mark whose note this tab deleted goes at once.
+  const removed = useRemovedNotes();
+  const marksByPage = useMemo(() => {
+    const by = new Map<number, OriginalMark[]>();
+    for (const mark of stored.marks) {
+      if (removed.has(mark.noteId)) continue;
+      by.set(mark.page, [...(by.get(mark.page) ?? []), mark]);
+    }
+    return by;
+  }, [stored.marks, removed]);
+  // A jump to a region (?src=, a quote symbol's press): its page comes into
+  // view and the region pulses. After the reader's own scroll to the row.
+  const src = useSearchParams().get("src");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const known = src !== null && stored.marks.some((m) => m.sourceId === src);
+  useEffect(() => {
+    if (!src || !known) return;
+    let el: Element | null = null;
+    const timer = setTimeout(() => {
+      el = rootRef.current?.querySelector(`[data-source-id="${CSS.escape(src)}"]`) ?? null;
+      el?.scrollIntoView({ block: "center" });
+      el?.classList.add("docs-original-flash");
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      el?.classList.remove("docs-original-flash");
+    };
+  }, [src, known]);
+  // The page that holds the region being drawn or asked about.
+  const [active, setActive] = useState<number | null>(null);
+  const saved = useCallback(() => setSaves((n) => n + 1), []);
   return (
-    <div className="docs-original" data-docs-original style={{ "--docs-original-width": `${Math.round(frame.width)}px` } as React.CSSProperties}>
+    <div ref={rootRef} className="docs-original" data-docs-original style={{ "--docs-original-width": `${Math.round(frame.width)}px` } as React.CSSProperties}>
       {list.map((page, i) => (
         <OriginalPage
           key={page}
@@ -205,7 +281,19 @@ export function OriginalPages({
           eager={i < 2}
           aspect={frame.width / frame.height}
           label={t("docsInsert.pageStart", { page: String(page) })}
-        />
+        >
+          <OriginalLayer
+            documentId={documentId}
+            notebookId={notebookId}
+            page={page}
+            marks={marksByPage.get(page) ?? NO_MARKS}
+            canEdit={canEdit}
+            sectionId={stored.sectionId}
+            active={active === page}
+            onActive={() => setActive(page)}
+            onSaved={saved}
+          />
+        </OriginalPage>
       ))}
     </div>
   );

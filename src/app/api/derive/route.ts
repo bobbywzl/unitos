@@ -1,6 +1,7 @@
 import { isStepCount, streamText, type ModelMessage } from "ai";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
+import { originalAnchor } from "@/lib/original/anchor";
 import { z } from "zod";
 import { coreBlocks, layerSchema } from "@/lib/anchors/layer";
 import { passageSources, resolvePassage, segmentsSchema } from "@/lib/anchors/passage";
@@ -189,12 +190,16 @@ const deriveSchema = z
   // EXPLAIN on a handwritten page (SPEC.md §16): Highlight & ask. The PAGE block,
   // the drawn region, and the reader's question when one was typed. The server
   // renders the page and the circled part from the stored PDF.
+  // On a page of a PDF import's Original view (§30) the page's number stands
+  // in for the PAGE block.
   page: z
     .object({
-      blockId: z.string().min(1),
+      blockId: z.string().min(1).optional(),
+      page: z.number().int().min(1).max(100_000).optional(),
       region: regionSchema,
       question: z.string().min(1).max(500).optional(),
     })
+    .refine((d) => (d.blockId === undefined) !== (d.page === undefined), { message: "Provide blockId or page" })
     .optional(),
   })
   .refine(
@@ -952,21 +957,27 @@ async function handle(req: Request, t: TFunc) {
   // EXPLAIN on a handwritten page (SPEC.md §16): Highlight & ask. The server
   // renders the page and the circled part from the stored PDF and attaches
   // both — the page carries the context, the crop carries the circled spot.
-  let pageAnchor: { blockId: string; quotedText: string; region: unknown } | null = null;
+  let pageAnchor: { blockId: string; quotedText: string; region: unknown; page: number | null } | null = null;
   const pageImages: Uint8Array[] = [];
   if (data.type === "EXPLAIN" && data.page) {
-    const pageBlock = await db.block.findUnique({
-      where: { id: data.page.blockId },
-      select: { documentId: true, type: true, page: true },
-    });
-    if (
-      !pageBlock ||
-      pageBlock.documentId !== documentId ||
-      pageBlock.type !== "PAGE" ||
-      pageBlock.page === null
-    ) {
+    // The page's number: a PAGE block's, or the Original view's own (§30).
+    let on: { blockId: string; number: number; original: boolean } | null = null;
+    if (data.page.page !== undefined) {
+      const anchor = await originalAnchor(documentId, data.page.page);
+      if (anchor) on = { blockId: anchor.blockId, number: anchor.page, original: true };
+    } else {
+      const row = await db.block.findUnique({
+        where: { id: data.page.blockId },
+        select: { id: true, documentId: true, type: true, page: true },
+      });
+      if (row && row.documentId === documentId && row.type === "PAGE" && row.page !== null) {
+        on = { blockId: row.id, number: row.page, original: false };
+      }
+    }
+    if (!on) {
       return NextResponse.json({ error: t("api.blockNotInDocument") }, { status: 404 });
     }
+    const pageBlock = { page: on.number };
     // The stored PDF, read by name here alone (lib/db.ts omits it by default).
     const stored = await db.document.findUnique({ where: { id: documentId }, select: { fileData: true } });
     if (!stored?.fileData) {
@@ -977,12 +988,14 @@ async function handle(req: Request, t: TFunc) {
     const crop = await cropPageRegion(pageImage, data.page.region);
     if (crop) pageImages.push(crop);
     pageAnchor = {
-      blockId: data.page.blockId,
+      blockId: on.blockId,
       quotedText: pageBlockText(pageBlock.page),
       region: data.page.region,
+      page: on.original ? on.number : null,
     };
     ctx.page = {
       number: pageBlock.page,
+      original: on.original,
       hasCrop: crop !== null,
       question: data.page.question,
     };
@@ -1496,6 +1509,7 @@ async function handle(req: Request, t: TFunc) {
                     prefix: "",
                     suffix: "",
                     region: pageAnchor.region as object,
+                    page: pageAnchor.page,
                   },
                 },
               },

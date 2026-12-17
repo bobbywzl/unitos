@@ -61,7 +61,8 @@ export type PromptCtx = {
   // Set when EXPLAIN targets a highlighted spot on a handwritten page (SPEC.md
   // §16): Highlight & ask. The page image is attached; hasCrop: the highlighted part
   // is attached too, enlarged. question: what the reader typed; absent = explain.
-  page?: { number: number; hasCrop: boolean; question?: string };
+  // original: a page of a PDF import's Original view (§30), not a handwritten page.
+  page?: { number: number; hasCrop: boolean; question?: string; original?: boolean };
   // The search, for FIND.
   query?: string;
   // The destination shape, for FORMALIZE: a formal article for publishing, or

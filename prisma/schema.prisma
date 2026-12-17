@@ -431,6 +431,11 @@ model Source {
   // the frame; on a PAGE block it is a page anchor (SPEC.md §16) — offsets
   // 0/0, the text ladder skipped, orphaned only if the PAGE block is gone.
   region      Json?
+  // A region drawn on a page of a PDF import's Original view (SPEC.md §30):
+  // the PDF's page, 1-based. Set with region; the block is the first row of
+  // that page. The text ladder is skipped and the anchor never orphans: the
+  // stored PDF never changes. Null for every other source.
+  page        Int?
 
   @@index([documentId])
   @@index([noteId])

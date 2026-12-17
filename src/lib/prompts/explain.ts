@@ -96,7 +96,7 @@ export function explainPrompt(ctx: PromptCtx): string {
     return [
       profileLines(ctx.profile),
       "",
-      `The reader highlighted a spot on page ${page.number} of the handwritten document "${ctx.documentTitle}". The document's converted text, when it has any, is above.`,
+      `The reader highlighted a spot on page ${page.number} of the ${page.original ? "PDF" : "handwritten document"} "${ctx.documentTitle}". The document's ${page.original ? "text is" : "converted text, when it has any, is"} above.`,
       "",
       page.hasCrop
         ? "The first attached image is the whole page. The second is the highlighted part, enlarged."

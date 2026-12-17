@@ -85,6 +85,7 @@ function keptHome(event: EventRow, kept: Omit<KeptNote, "sideChats">, sectionTit
       startTime: s.startTime,
       endTime: s.endTime,
       ...(s.region === null || s.region === undefined ? {} : { region: s.region as Prisma.InputJsonValue }),
+      page: s.page ?? null,
       noteId: "",
     })),
     keptAs,

@@ -562,9 +562,10 @@ export default async function NotebookPage(props: {
       if (sourceById.get(r.id)?.startTime != null) continue;
       // Page anchors are drawn regions, not text spans: they paint on the
       // page through pageMarksByBlock, never as text highlights (SPEC.md §16).
+      // So are the regions drawn on an import's Original pages (§30).
       if (
         sourceById.get(r.id)?.region != null &&
-        blockById.get(r.blockId)?.type === "PAGE"
+        (blockById.get(r.blockId)?.type === "PAGE" || sourceById.get(r.id)?.page != null)
       )
         continue;
       const list = anchorHighlights[r.blockId] ?? [];
