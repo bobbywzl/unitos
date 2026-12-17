@@ -12,7 +12,6 @@ import { useIsMergeTarget, type HandleProps } from "@/components/sortable";
 import { markdownPreview } from "@/lib/markdown-preview";
 import { bodyLineOffset, gistAsTitle, splitNote } from "@/lib/note-title";
 import { setTaskChecked } from "@/lib/note-markup";
-import { NoteId } from "@/components/outline/note-id";
 import { LinkHere } from "@/components/links/link-here";
 import { sourcesTip } from "@/components/outline/sources-tip";
 import { TOUCH_HIT } from "@/components/outline/touch-hit";
@@ -50,8 +49,8 @@ function useCoarsePointer(): boolean {
   );
 }
 
-// One tile of a section's board (SPEC.md §6): the note as a tile — its id,
-// its title, and its body, whole when the board has the room for it (the
+// One tile of a section's board (SPEC.md §6): the note as a tile —
+// its title and its body, whole when the board has the room for it (the
 // board sets the tile's height limits, section-board.tsx), else as much as
 // fits, fading out at the bottom — so the tiles line up as one board. A tile is in the note's
 // draggable mode and nothing else: a hold anywhere picks it up, to reorder it
@@ -155,7 +154,6 @@ export function NoteTile({
       }
     >
       <div className="flex shrink-0 items-center gap-1.5">
-        <NoteId id={note.id} />
         {/* While a link is pending, the note can be its other end (SPEC.md §13). */}
         {canEdit && !pending && !lifted && <LinkHere notebookId={actions.notebookId} noteId={note.id} />}
         {/* A pending tile takes its Accept in one press, as the tray's card

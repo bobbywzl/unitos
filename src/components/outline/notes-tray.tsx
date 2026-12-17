@@ -233,7 +233,7 @@ export function NotesTray({
   const quoteAt = quoteOver ?? (cardOver && lastSection ? { sectionId: lastSection, top: false } : null);
 
   // A note let go over the article floats there (SPEC.md §6): the floating
-  // card lands where the card was seen, in its draggable mode.
+  // card lands where the card was seen, in its editor.
   function onDropOutside(itemId: string, at: { x: number; y: number; grab: { dx: number; dy: number } }) {
     const note = notesById.get(itemId);
     if (!note || !canEdit) return;

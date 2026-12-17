@@ -33,8 +33,7 @@ import { useCollapsedView, type CollapsedView } from "@/components/use-collapsed
 import { afterNoteClose, flushNoteDrafts, handOffNoteDraft, openDraftSave, replaceNoteDraft } from "@/components/outline/use-note-draft";
 
 // A floating card: a note taken out of the tray, over the article
-// (floating-note-editor.tsx). It opens in its draggable mode; the pencil
-// opens its editor. Several notes can float at once, one card each.
+// (floating-note-editor.tsx). It opens in its editor. Several notes can float at once, one card each.
 export type FloatingEdit = {
   id: string;
   /** The draft the floating card's editor opens with. */
