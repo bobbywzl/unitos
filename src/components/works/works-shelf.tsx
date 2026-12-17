@@ -244,7 +244,7 @@ export function WorksShelf({
 
       {view === "deck" ? (
         shownWorks.length > 0 && (
-          <ProjectDeck label={t("works.corpora")}>
+          <ProjectDeck label={t("works.corpora")} fill>
             {shownWorks.map((work, i) => (
               <WorkCard
                 key={work.id}
