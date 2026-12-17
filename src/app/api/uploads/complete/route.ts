@@ -16,7 +16,7 @@ import type { TFunc } from "@/lib/i18n/dictionaries";
 import { progressResponse } from "@/lib/ingest-response";
 import { describeIngestError, ingestFailure } from "@/lib/parse/ingest-error";
 import { addedResult, attachDocument } from "@/lib/parse/attach";
-import { sniffMedia } from "@/lib/video/storage";
+import { keepVideoBytes, sniffMedia } from "@/lib/video/storage";
 import { runTranscription } from "@/lib/video/transcription-job";
 import { MAX_VIDEO_BYTES, UPLOAD_CHUNK_BYTES } from "@/lib/video/types";
 import { parseBody } from "@/lib/validate";
@@ -324,14 +324,13 @@ async function completeVideo(data: Body, user: User, t: TFunc) {
         where: { documentId: document.id },
         select: { id: true },
       });
-      await db.$executeRaw`
-        INSERT INTO "VideoChunk" ("id", "videoId", "index", "data")
-        SELECT gen_random_uuid()::text, ${asset.id}, "index", "data"
-        FROM "UploadChunk" WHERE "uploadId" = ${data.uploadId}`;
-      const copied = await db.videoChunk.count({ where: { videoId: asset.id } });
-      if (copied !== staged.length) {
-        throw new Error(t("api.videoCopyIncomplete"));
-      }
+      // To the file store, else to VideoChunk rows (lib/video/storage.ts).
+      await keepVideoBytes({ id: asset.id, mimeType: mimeType! }, data.uploadId, staged.length, UPLOAD_CHUNK_BYTES).catch(
+        (err) => {
+          console.error("Video bytes not kept:", err);
+          throw new Error(t("api.videoCopyIncomplete"));
+        },
+      );
       await db.uploadChunk.deleteMany({ where: { uploadId: data.uploadId } });
       await attachDocument(data.notebookId, document.id, data.folderId);
       await bumpNotebook(data.notebookId);

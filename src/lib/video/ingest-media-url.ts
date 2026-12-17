@@ -4,7 +4,7 @@ import { outboundFetch } from "@/lib/outbound-fetch";
 import { PublicUrlError, publicFetch } from "@/lib/public-url";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 import type { OnIngestProgress } from "@/lib/parse/ingest";
-import { sniffMedia } from "@/lib/video/storage";
+import { keepVideoBytes, sniffMedia } from "@/lib/video/storage";
 import { MAX_VIDEO_BYTES, UPLOAD_CHUNK_BYTES } from "@/lib/video/types";
 
 // A direct video or audio file URL becomes a media document (SPEC.md §11), the
@@ -105,12 +105,13 @@ export async function ingestMediaUrl(
         where: { documentId: document.id },
         select: { id: true },
       });
-      await db.$executeRaw`
-        INSERT INTO "VideoChunk" ("id", "videoId", "index", "data")
-        SELECT gen_random_uuid()::text, ${asset.id}, "index", "data"
-        FROM "UploadChunk" WHERE "uploadId" = ${uploadId}`;
-      const copied = await db.videoChunk.count({ where: { videoId: asset.id } });
-      if (copied !== chunkCount) throw new Error(t("api.videoCopyIncomplete"));
+      // To the file store, else to VideoChunk rows (lib/video/storage.ts).
+      await keepVideoBytes({ id: asset.id, mimeType: mimeType! }, uploadId, chunkCount, UPLOAD_CHUNK_BYTES).catch(
+        (err) => {
+          console.error("Video bytes not kept:", err);
+          throw new Error(t("api.videoCopyIncomplete"));
+        },
+      );
     } catch (err) {
       // A half-saved video document must not survive; chunks cascade with it.
       await db.document.delete({ where: { id: document.id } }).catch(() => {});
