@@ -3,6 +3,7 @@ import { bumpDocument } from "@/lib/collab";
 import { refreshSkeleton } from "@/lib/graph/skeleton";
 import { cronSecret } from "@/lib/cron-auth";
 import { db } from "@/lib/db";
+import { videoBytes } from "@/lib/video/storage";
 import { parseSpeakers, parseTried, type Speaker } from "@/lib/video/types";
 import { type PastedTranscript, readPastedTranscript } from "@/lib/video/paste";
 import { transcriptLines } from "@/lib/video/tidy";
@@ -75,6 +76,7 @@ export async function runTranscription(
       youtubeId: true,
       size: true,
       mimeType: true,
+      storageKey: true,
       transcriptStatus: true,
       transcriptStartedAt: true,
       transcriptTried: true,
@@ -150,18 +152,7 @@ export async function runTranscription(
     if (asset.kind === "YOUTUBE") {
       source = { kind: "youtube", youtubeId: asset.youtubeId! };
     } else {
-      const chunks = await db.videoChunk.findMany({
-        where: { videoId: asset.id },
-        orderBy: { index: "asc" },
-        select: { data: true },
-      });
-      const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.data.length, 0));
-      let offset = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk.data, offset);
-        offset += chunk.data.length;
-      }
-      source = { kind: "upload", bytes, mimeType: asset.mimeType };
+      source = { kind: "upload", bytes: await videoBytes(asset), mimeType: asset.mimeType };
     }
 
     // A file already in Gemini's store is reused: sending an hour of media is
@@ -383,6 +374,7 @@ export async function runSpeakers(
       kind: true,
       youtubeId: true,
       mimeType: true,
+      storageKey: true,
       geminiFileUri: true,
       geminiFileExpiresAt: true,
     },
@@ -458,23 +450,13 @@ async function mediaSource(asset: {
   kind: string;
   youtubeId: string | null;
   mimeType: string | null;
+  storageKey: string | null;
 }): Promise<TranscribeSource> {
   if (asset.kind === "YOUTUBE") {
     if (!asset.youtubeId) throw new Error("This video has no YouTube id");
     return { kind: "youtube", youtubeId: asset.youtubeId };
   }
-  const chunks = await db.videoChunk.findMany({
-    where: { videoId: asset.id },
-    orderBy: { index: "asc" },
-    select: { data: true },
-  });
-  const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.data.length, 0));
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk.data, offset);
-    offset += chunk.data.length;
-  }
-  return { kind: "upload", bytes, mimeType: asset.mimeType };
+  return { kind: "upload", bytes: await videoBytes(asset), mimeType: asset.mimeType };
 }
 
 // A transcript the reader pasted (SPEC.md §11): parsed, then stored exactly

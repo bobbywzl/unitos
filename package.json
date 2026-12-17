@@ -45,6 +45,7 @@
     "@tiptap/suggestion": "3.31.3",
     "@types/katex": "^0.16.8",
     "ai": "^7.0.93",
+    "aws4fetch": "1.0.20",
     "docx": "^9.7.1",
     "fflate": "^0.8.3",
     "heic-to": "1.6.6",

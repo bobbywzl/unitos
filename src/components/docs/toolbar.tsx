@@ -234,9 +234,13 @@ export function DocsToolbar({
   onToggleHeader,
   onInsertImage,
   status,
+  leading,
   narrowPane = false,
   pageless = false,
 }: {
+  /** The row's left end, before the controls: the document's Download and
+      History (reader/document-actions.tsx). */
+  leading?: ReactNode;
   editor: Editor;
   /** The header or footer being edited: the controls format its text. */
   header: Editor | null;
@@ -829,6 +833,7 @@ export function DocsToolbar({
     <ToolbarEditor.Provider value={editor}>
       <ToolbarRow
         groups={groups}
+        leading={leading}
         label={t("docs.toolbar")}
         moreLabel={t("docs.moreTools")}
         onEscape={focusPage}

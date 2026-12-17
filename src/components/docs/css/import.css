@@ -320,25 +320,29 @@
 .docs-original-switch {
   display: flex;
   flex: none;
-  margin-left: 6px;
-  padding: 2px;
+  margin-left: 8px;
+  padding: 3px;
   border-radius: 999px;
-  background: var(--sand-200);
+  background: var(--card);
+  box-shadow: var(--elev-sm), inset 0 0 0 1px var(--clay-300);
 }
 .docs-original-switch > button {
-  padding: 3px 11px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 14px 4px 11px;
   border-radius: 999px;
-  color: var(--sand-600);
-  font: 600 12px/16px var(--docs-ui-font);
+  color: var(--clay-800);
+  font: 600 13px/18px var(--docs-ui-font);
   white-space: nowrap;
 }
 .docs-original-switch > button:hover {
-  color: var(--sand-900);
+  background: var(--clay-100);
 }
+/* The view in use is filled: the switch reads at a glance. */
 .docs-original-switch > button[aria-pressed="true"] {
-  background: var(--card);
-  color: var(--sand-900);
-  box-shadow: var(--elev-sm);
+  background: var(--clay);
+  color: var(--clay-fg);
 }
 .docs-original-switch > button:focus-visible {
   outline: 2px solid var(--clay);

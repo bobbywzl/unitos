@@ -33,6 +33,29 @@
   padding-left: 2px;
   overflow: hidden;
 }
+/* The row's left end: the document's Download and History, then a line. */
+.docs-tb-lead {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.docs-tb-lead:has(.doc-action)::after {
+  content: "";
+  width: 1px;
+  height: 20px;
+  margin: 0 6px 0 8px;
+  background: var(--docs-tb-sep);
+}
+/* The Original view's bar holds the two alone. */
+.docs-toolbar-original {
+  width: max-content;
+}
+.docs-toolbar-original .docs-tb-lead::after {
+  display: none;
+}
+.docs-toolbar-original:not(:has(.doc-action)) {
+  visibility: hidden;
+}
 .docs-tb-group,
 .docs-tb-right,
 .docs-size,

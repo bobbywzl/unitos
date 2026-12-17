@@ -153,6 +153,7 @@ import { AuthorChip } from "@/components/collab/person-badge";
 import { ConversationView } from "@/components/reader/conversation-view";
 import { DistillPage } from "@/components/reader/distill-page";
 import { ContentsMenu } from "@/components/reader/contents-menu";
+import { DocumentActionsSlot } from "@/components/reader/document-actions";
 import { TOP_ROW, TopMenuRows } from "@/components/reader/top-menu";
 import { NotePicker } from "@/components/reader/note-picker";
 import { PANE_HEADER } from "@/components/reader/reader-panes";
@@ -11210,6 +11211,8 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           }
         >
           <ContentsMenu documentId={documentId} open={contentsOpen} onOpenChange={setContentsOpen} inTopMenu={inTopMenu} />
+          {/* Download and History, after Contents (document-actions.tsx). */}
+          <DocumentActionsSlot documentId={documentId} look="band" />
         </div>
       </div>
   );

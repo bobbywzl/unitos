@@ -2,6 +2,7 @@
 
 import Link, { useLinkStatus } from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import type {
   CorpusDistillationView,
   GraphEdge,
@@ -74,6 +75,7 @@ import { Presence } from "@/components/presence";
 import { flattenNotes, useOutline } from "@/components/outline/use-outline";
 import { MergeUndoBar } from "@/components/outline/merge-undo";
 import { DocumentBar, type AttachedDocument } from "@/components/reader/document-bar";
+import { actionClass, useDocumentActionsSlot } from "@/components/reader/document-actions";
 import { DOWNLOAD_OPEN_EVENT, DownloadMenu } from "@/components/reader/download-menu";
 import type { DocumentFolderView } from "@/components/reader/document-folders";
 import { useDrawnView, type ReaderViewKind } from "@/components/reader/reader-panes";
@@ -953,6 +955,27 @@ export function Workspace({
   // The rail's button for the tab a peek shows reads pressed, as for an open tray.
   const railButton = (which: Tab) => (isOpen(which) || (peekOpen && tab === which) ? RAIL_BUTTON_ON : RAIL_BUTTON);
 
+  // Download (SPEC.md §15): the open document as a file. History (SPEC.md
+  // §12): opens the tray on History. Below md each is a row of the bar's
+  // More menu, which opens the same list.
+  const actionsSlot = useDocumentActionsSlot(activeDocumentId);
+  const documentActions = (
+    <div className="doc-actions md:[&_[role=menu]]:right-auto md:[&_[role=menu]]:left-0">
+      <DownloadMenu document={documents.find((d) => d.id === activeDocumentId) ?? null} notebookId={notebook.id} />
+      <button
+        onClick={toggleHistory}
+        data-track="history"
+        aria-expanded={isOpen("history")}
+        aria-label={t("panes.history")}
+        data-tip={t("panes.historyTitle")}
+        className={actionClass(isOpen("history"))}
+      >
+        <EditsIcon size={17} />
+        <span className="doc-action-label">{t("panes.history")}</span>
+      </button>
+    </div>
+  );
+
   return (
     // print: the shell flattens to plain flow so the whole document prints,
     // not one screen of the scroll pane; chrome and trays hide.
@@ -1011,30 +1034,13 @@ export function Workspace({
             browserConfigured={browserConfigured}
           />
         </div>
-        {/* Download and History stand beside the document's title: they act
-            on the document, and the header's right end keeps the people and
-            the guide. The menu drops from the button's left edge. */}
-        <div className="mr-auto flex shrink-0 items-center gap-1.5 md:[&_[role=menu]]:right-auto md:[&_[role=menu]]:left-0">
-          {/* Download (SPEC.md §15): the open document as a file. Below md it
-              is a row of the bar's More menu, which opens the same list. */}
-          <DownloadMenu document={documents.find((d) => d.id === activeDocumentId) ?? null} notebookId={notebook.id} />
-          {/* History (SPEC.md §12): opens the tray on History. Below md it
-              is a row of the bar's More menu. */}
-          <button
-            onClick={toggleHistory}
-            data-track="history"
-            aria-expanded={isOpen("history")}
-            aria-label={t("panes.history")}
-            data-tip={t("panes.historyTitle")}
-            className={`hidden size-[34px] shrink-0 items-center justify-center rounded-full border md:flex ${
-              isOpen("history")
-                ? "border-clay-300 bg-clay-200 text-clay-800"
-                : "border-line text-sand-600 hover:bg-clay-100 hover:text-clay-800"
-            }`}
-          >
-            <EditsIcon size={16} />
-          </button>
-        </div>
+        {/* Download and History act on the document: they stand on its own
+            row (the page editor's toolbar, the reader's band), drawn into
+            the open document's slot. A document with no slot keeps them
+            here, beside its title. The menu drops from the button's left
+            edge. */}
+        {actionsSlot && !phone ? createPortal(documentActions, actionsSlot) : documentActions}
+        <span className="mr-auto" />
         <OfflineStatus />
         <SaveIndicator />
         <ShareControl notebookId={notebook.id} presence={presence} />
@@ -1067,10 +1073,9 @@ export function Workspace({
           )}
         </TopMenu>
         {/* Save for offline (SPEC.md §17, Unitos Ultra): an icon in the
-            header, its name in the tooltip; saved, it is filled and a press
-            removes the copy. Below md it is a row of the bar's More menu.
+            header with its name from lg up; saved, it is filled and a press removes the copy. Below md it is a row of the bar's More menu.
             Until the browser's copy is known, its place stands empty. */}
-        {offlineOn === null && <span aria-hidden className="hidden size-[34px] shrink-0 md:block" />}
+        {offlineOn === null && <span aria-hidden className="hidden h-[38px] w-[42px] shrink-0 md:block" />}
         {offlineOn && (
           <button
             onClick={() => void toggleOffline()}
@@ -1078,16 +1083,13 @@ export function Workspace({
             data-track="offline-save"
             aria-label={t(offlineSaved ? "works.removeOffline" : "works.saveOffline")}
             data-tip={t(offlineSaved ? "works.removeOffline" : "works.saveOffline")}
-            className={`relative hidden size-[34px] shrink-0 items-center justify-center rounded-full hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40 md:flex ${
-              offlineSaved
-                ? "border border-sage-300 bg-sage-200 text-sage-800"
-                : "bg-card text-sand-700 shadow-soft"
-            }`}
+            className={`head-action relative hidden md:flex ${offlineSaved ? "head-action-saved" : ""}`}
           >
-            <OfflineIcon size={15} />
+            <OfflineIcon size={17} />
+            <span className="max-lg:hidden">{t(offlineSaved ? "works.offlineBadge" : "works.saveOffline")}</span>
             {!collab.ultra && !offlineSaved && (
               <span className="absolute -top-1 -right-1">
-                <TierMark state="ultra" size={10} />
+                <TierMark state="ultra" size={11} />
               </span>
             )}
           </button>
