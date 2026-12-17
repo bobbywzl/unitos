@@ -29,13 +29,10 @@ export const en = {
   recProfessionalHint: "Industry wording",
   // Scope control (SPEC.md §7): This page, or Project
   scopeDocumentLabel: "This page",
-  scopeDocumentHint: "Open document only",
-  scopeDocumentNoDocument: "Open a document",
   scopeProjectLabel: "Project",
-  scopeProjectHint: "Whole project",
   // Ask
-  askPlaceholderDocument: "Ask about this page",
-  askPlaceholderProject: "Ask about this project",
+  askPlaceholderDocument: "Ask anything",
+  askPlaceholderProject: "Ask anything",
   ask: "Ask",
   stopAsk: "Stop",
   // The conversation (SPEC.md §7)
@@ -108,16 +105,7 @@ export const en = {
   continue: "Continue",
   // Thinking control (SPEC.md §7): one chip that names the choice, Auto
   // Thinking, Fast Thinking, or Deep Thinking; a click switches to the next.
-  thinkingAuto: "Auto Thinking",
-  thinkingAutoHint: "Decides itself",
-  thinkingFast: "Fast Thinking",
-  thinkingFastHint: "Quick answers",
-  thinkingDeep: "Deep Thinking",
-  thinkingDeepHint: "Reasons first",
   // Web access (SPEC.md §7)
-  web: "Web",
-  webOnTitle: "Web on",
-  webOffTitle: "Web off",
   // Tasks: button labels, then the noun inside noTaskFound
   taskContradictions: "Contradictions",
   taskGaps: "Gaps",
@@ -125,8 +113,6 @@ export const en = {
   taskContradictionsTitle: "Find contradictions",
   taskGapsTitle: "Find gaps",
   taskUnsourcedTitle: "Find unsourced notes",
-  regenerateTitle: "Write again",
-  summaryStopTitle: "Stop",
   showNoteTitle: "Show note",
   taskNounContradictions: "contradictions",
   taskNounGaps: "gaps",
@@ -134,8 +120,6 @@ export const en = {
   noTaskFound: "No {task} found. Clean.",
   noteChip: "note {id}",
   // Assistant history (SPEC.md §7): every conversation of the project, on its own page
-  history: "History",
-  historyTitle: "History",
   historyPageTitle: "Assistant history",
   historyEmpty: "No assistant conversations in this project yet.",
   // Where a conversation comes from: the badge and the line under it

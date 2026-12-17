@@ -1187,7 +1187,13 @@ export function Workspace({
             data-track-surface="tray"
             className={`${
               mobileTray
-                ? "sheet-in z-30 flex rounded-t-[24px] border-t shadow-float md:z-auto md:rounded-none md:border-t-0 md:shadow-none"
+                ? `sheet-in z-30 flex rounded-t-[24px] border-t shadow-float md:z-auto md:rounded-none md:border-t-0 md:shadow-none ${
+                    // Below md the assistant takes the whole screen, edge to
+                    // edge, over the header and the bottom bar; ✕ closes it.
+                    tab === "assistant"
+                      ? "max-md:fixed max-md:inset-0 max-md:z-40 max-md:rounded-none max-md:border-t-0 max-md:px-4 max-md:pt-[calc(12px+env(safe-area-inset-top))] max-md:pb-[calc(12px+env(safe-area-inset-bottom))] max-md:shadow-none"
+                      : ""
+                  }`
                 : "hidden md:flex"
             } min-h-0 w-full min-w-0 shrink flex-col gap-3.5 border-line bg-sand-100 p-[18px] pb-4 md:w-[var(--tray-w)] md:shrink-0 md:border-l print:hidden`}
           >
@@ -1209,7 +1215,9 @@ export function Workspace({
                 data-track="close"
                 aria-label={t("common.close")}
                 data-tip={t("common.close")}
-                className="rounded-full px-2 text-sand-500 hover:text-clay-800 md:hidden"
+                className={`rounded-full px-2 text-sand-500 hover:text-clay-800 md:hidden ${
+                  tab === "assistant" ? "flex size-10 items-center justify-center text-[18px]" : ""
+                }`}
               >
                 ✕
               </button>

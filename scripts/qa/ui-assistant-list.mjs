@@ -33,6 +33,8 @@ const groups = () =>
 const open = async () => {
   await page.goto(`${base}/n/${NB}?doc=${DOC}`, { waitUntil: "networkidle" });
   await page.locator('[data-track="assistant"]').first().click();
+  // The panel opens on a new conversation: Conversations opens the list.
+  await page.locator('[data-track="assistant-conversations"]').click();
   await page.waitForSelector("[data-conversation-group]");
   await page.waitForTimeout(500);
 };
@@ -91,6 +93,8 @@ try {
   await page.locator('[data-track="annotations"]').first().click();
   await page.waitForTimeout(400);
   await page.locator('[data-track="assistant"]').first().click();
+  // The panel opens on a new conversation: Conversations opens the list.
+  await page.locator('[data-track="assistant-conversations"]').click();
   await page.waitForSelector("[data-conversation-group]");
   check("the panel opens on the list every time", (await tray.locator('[data-track="assistant-conversations"]').count()) === 0);
 

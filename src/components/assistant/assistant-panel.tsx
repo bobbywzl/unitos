@@ -39,7 +39,7 @@ import {
   useAnswerSelection,
   type AnswerComment,
 } from "@/components/assistant/answer-tools";
-import { ThinkingChips, useThinking } from "@/components/assistant/thinking-chips";
+import { useThinking } from "@/components/assistant/thinking-chips";
 import { proposeEdits, type EditCommand } from "@/lib/assistant/edit-notice";
 import { queuedKey } from "@/components/assistant/queued-list";
 import {
@@ -50,21 +50,18 @@ import {
 } from "@/components/assistant/suggestion-row";
 import { pageEditorIn } from "@/components/docs/layer/anchor";
 import { NEW_GLOW_CLASS, NewPill, useNewFeature } from "@/components/new-feature";
-import { useWeb, WebChip } from "@/components/assistant/web-chip";
+import { useWeb } from "@/components/assistant/web-chip";
 import { useCollab } from "@/components/collab/collab-context";
 import { useT } from "@/components/lang-provider";
-import Link from "next/link";
 import {
   ChevronLeftIcon,
   DriveIcon,
-  HistoryIcon,
   PaperclipIcon,
   PlusIcon,
   StopIcon,
   TrashIcon,
 } from "@/components/icons";
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
-import { Markdown } from "@/components/markdown";
 import { SaveAsNote } from "@/components/assistant/save-as-note";
 import { splitActionsFence } from "@/lib/assistant/fence";
 import { RatingButtons } from "@/components/rating-buttons";
@@ -77,7 +74,6 @@ import { KeptTextarea } from "@/components/kept-field";
 import { AnswerMarkdown } from "@/components/assistant/answer-markdown";
 import { ExtractAskCard } from "@/components/assistant/extract-ask";
 
-type Scope = "document" | "notebook";
 type Task = "contradictions" | "gaps" | "unsourced";
 type Issue = { noteIds: string[]; issue: string; explanation: string };
 type SuggestAction = Extract<AssistantAction, { type: "suggest" }>;
@@ -279,6 +275,9 @@ type SharedThread = Thread & {
   // Counts the conversations shown (showConversation): a save started on
   // one never lands on the next.
   shown: number;
+  // An answer is being written on this thread: the panel that opens while
+  // it runs shows it, where it would otherwise open on a new conversation.
+  running: boolean;
 };
 const threads = new Map<string, SharedThread>();
 function sharedThread(notebookId: string, documentId: string | null): SharedThread {
@@ -296,6 +295,7 @@ function sharedThread(notebookId: string, documentId: string | null): SharedThre
       listeners: new Set(),
       saving: Promise.resolve(),
       shown: 0,
+      running: false,
     };
     threads.set(key, thread);
   }
@@ -427,14 +427,6 @@ function initialBoxText(notebookId: string): string {
   return text;
 }
 
-
-// Two scopes, both reading the digest (SPEC.md §7). Scope ids stay as wire
-// values: document = This page (the open document whole), notebook = Project
-// (this project whole). Tables hold dictionary keys, translated at render.
-const SCOPES: { id: Scope; labelKey: TKey; hintKey: TKey }[] = [
-  { id: "document", labelKey: "assistant.scopeDocumentLabel", hintKey: "assistant.scopeDocumentHint" },
-  { id: "notebook", labelKey: "assistant.scopeProjectLabel", hintKey: "assistant.scopeProjectHint" },
-];
 
 type Habit = { kind: string; text: string; count: number };
 const HABITS_HIDDEN_KEY = "unitos.assistant.habitsHiddenUntil";
@@ -569,13 +561,9 @@ function AssistantPanelBody({
   const t = useT();
   const ime = useImeGuard();
   const { premium, canEdit } = useCollab();
-  // This page while a document is open, else Project: the panel remounts on
-  // every document switch, so the default follows the open document.
-  const [scope, setScope] = useState<Scope>(documentId ? "document" : "notebook");
-  // Web access (SPEC.md §7): the one toggle every surface shares (web-chip.tsx).
+  // Web access is always on, and the assistant decides how hard to think
+  // and what a message reads, the open document or the project (SPEC.md §7).
   const web = useWeb();
-  // Auto, Fast, or Deep Thinking (SPEC.md §7): one choice for every
-  // assistant surface, remembered in this browser.
   const thinking = useThinking();
   // The box's words: kept as a draft (initialBoxText above).
   const [question, setQuestion] = useState(() => initialBoxText(notebookId));
@@ -586,19 +574,20 @@ function AssistantPanelBody({
   const shared = useMemo(() => sharedThread(notebookId, documentId), [notebookId, documentId]);
   // The conversations of the open document, as the conversation route reads
   // them: documentId empty = no document open.
-  const conversationsOf = `notebookId=${encodeURIComponent(notebookId)}&documentId=${encodeURIComponent(documentId ?? "")}`;
-  const [turns, setTurnsState] = useState<Turn[]>(() => shared.turns);
-  const [conversationNoteId, setConversationNoteId] = useState<string | null>(
-    () => shared.conversationNoteId,
+  const conversationsOf = `notebookId=${encodeURIComponent(notebookId)}&documentId=`;
+  // The panel opens on a new conversation every time it opens (SPEC.md §7),
+  // unless an answer is being written: then on that thread.
+  const [turns, setTurnsState] = useState<Turn[]>(() => (shared.running ? shared.turns : []));
+  const [conversationNoteId, setConversationNoteId] = useState<string | null>(() =>
+    shared.running ? shared.conversationNoteId : null,
   );
   // The side chats of this conversation, and the one on screen (SPEC.md §7).
-  const [sideChats, setSideChatsState] = useState<SideChat[]>(() => shared.sideChats);
-  const [openKey, setOpenKeyState] = useState<string | null>(() => shared.openKey);
-  const [hydrated, setHydrated] = useState(() => shared.loaded);
-  // The conversations list (SPEC.md §7): this reader's conversations of the
-  // project, read when the list opens; null until then.
-  // The panel opens on the list, every time it opens.
-  const [listOpen, setListOpen] = useState(true);
+  const [sideChats, setSideChatsState] = useState<SideChat[]>(() => (shared.running ? shared.sideChats : []));
+  const [openKey, setOpenKeyState] = useState<string | null>(() => (shared.running ? shared.openKey : null));
+  // The conversations list (SPEC.md §7): every conversation of this reader
+  // in the project, read when the list opens; null until then. Conversations
+  // in the head row opens it.
+  const [listOpen, setListOpen] = useState(false);
   const [conversations, setConversations] = useState<ConversationEntry[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   // The thread as the running send() reads it: state is stale inside its own
@@ -622,7 +611,6 @@ function AssistantPanelBody({
       setSideChatsState(shared.sideChats);
       setOpenKeyState(shared.openKey);
       setConversationNoteId(shared.conversationNoteId);
-      setHydrated(true);
     };
     shared.listeners.add(listener);
     // What changed between the first render and now.
@@ -692,51 +680,37 @@ function AssistantPanelBody({
     setTurnsState(turnsRef.current);
     cacheThread();
   }
-  // The panel is keyed by document, so it remounts on every document switch;
-  // the thread cache (keyed by project and document) means this only fetches
-  // the first time this document's conversation is shown in this browser tab.
+  // The panel remounts each time the tray shows the assistant and on every
+  // document switch: each time it opens on a new conversation. The one that
+  // was on screen stays saved, in the list. A thread with an answer still
+  // being written stays on screen.
   useEffect(() => {
-    if (shared.loaded) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetch(`/api/assistant/conversation?${conversationsOf}`);
-        const json = (await res.json().catch(() => null)) as StoredConversation | null;
-        // A message sent while the load ran started the thread here: it stands.
-        if (cancelled || !res.ok || !json || shared.loaded) return;
-        const loaded = toTurns(json.turns ?? []);
-        const loadedSideChats = toSideChats(json.sideChats ?? []);
-        turnsRef.current = loaded;
-        sideChatsRef.current = loadedSideChats;
-        // Words of a side chat that was never answered, so never saved (its
-        // slot is still its key), are not thrown away: they join the box.
-        const orphans = Object.entries(readSideDrafts(notebookId)).filter(([id]) => id.startsWith("side-"));
-        if (orphans.length > 0) {
-          const box = boxText.get(notebookId) ?? "";
-          const joined = [box, ...orphans.map(([, words]) => words)].filter((w) => w.trim()).join("\n\n");
-          for (const [id] of orphans) writeSideDraft(notebookId, id, "");
-          boxText.set(notebookId, joined);
-          setQuestion(joined);
-        }
-        noteIdRef.current = json.conversationNoteId ?? null;
-        baseRef.current = json.updatedAt ?? null;
-        baseCountRef.current = loaded.length;
-        openKeyRef.current = null;
-        cacheThread();
-        setTurnsState(loaded);
-        setSideChatsState(loadedSideChats);
-        setConversationNoteId(json.conversationNoteId ?? null);
-      } finally {
-        if (!cancelled) setHydrated(true);
+    if (shared.running) return;
+    const first = !shared.loaded;
+    shared.shown += 1;
+    turnsRef.current = [];
+    sideChatsRef.current = [];
+    noteIdRef.current = null;
+    baseRef.current = null;
+    baseCountRef.current = 0;
+    openKeyRef.current = null;
+    if (first) {
+      // Words of a side chat that was never answered, so never saved (its
+      // slot is still its key), are not thrown away: they join the box.
+      const orphans = Object.entries(readSideDrafts(notebookId)).filter(([id]) => id.startsWith("side-"));
+      if (orphans.length > 0) {
+        const box = boxText.get(notebookId) ?? "";
+        const joined = [box, ...orphans.map(([, words]) => words)].filter((w) => w.trim()).join("\n\n");
+        for (const [id] of orphans) writeSideDraft(notebookId, id, "");
+        boxText.set(notebookId, joined);
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- once, on the first mount of the tab
+        setQuestion(joined);
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // One load per document per tab: cacheThread writes the refs it is given,
-    // so it never needs to re-run this.
+    }
+    cacheThread();
+    // Once per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notebookId, documentId]);
+  }, [shared]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   // Messages sent while an answer runs wait here and go out in order once it
   // lands (SPEC.md §7). The ref mirrors the state for the drain at the end of
@@ -815,8 +789,6 @@ function AssistantPanelBody({
   const [taskRun, setTaskRun] = useState<Task | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Recommended output: generated in this session, over the stored initials.
-  const [recDepth, setRecDepth] = useState<SummaryDepth | null>(null);
   // The reader's habits (SPEC.md §7): asks written from how they ask, for
   // this project, offered as rows under Recommended; Hide keeps them away
   // for thirty days. The browser keeps the rows with the stamp they came
@@ -869,9 +841,6 @@ function AssistantPanelBody({
       /* no storage */
     }
   }
-  const [recTexts, setRecTexts] = useState<SummaryLevels>({});
-  const [recBusy, setRecBusy] = useState<SummaryDepth | null>(null);
-  const [recError, setRecError] = useState<string | null>(null);
   // The running ask() or task, so Stop can abort it — whatever streamed in
   // already stays on screen, the read just stops.
   const runAbortRef = useRef<AbortController | null>(null);
@@ -881,12 +850,6 @@ function AssistantPanelBody({
     runAbortRef.current?.abort();
     runAbortRef.current = null;
     setBusy(false);
-  }
-  // The running Recommended generation; a stopped one leaves the stored
-  // summary, if any, in place.
-  const recAbortRef = useRef<AbortController | null>(null);
-  function stopRecommended() {
-    recAbortRef.current?.abort();
   }
 
   function reset() {
@@ -975,14 +938,6 @@ function AssistantPanelBody({
     setListOpen(true);
     void loadConversations();
   }
-  // The panel opens on the list: read it then too.
-  const loadConversationsRef = useRef(loadConversations);
-  useEffect(() => {
-    loadConversationsRef.current = loadConversations;
-  });
-  useEffect(() => {
-    void loadConversationsRef.current();
-  }, [shared]);
 
   // Pin a conversation, or unpin it (SPEC.md §7): the row moves at once,
   // and moves back when the server refuses.
@@ -1308,62 +1263,89 @@ function AssistantPanelBody({
     return false;
   }
 
-  // Recommended: open shows what exists; generating streams into the card.
-  function openRecommended(depth: SummaryDepth) {
-    if (recBusy) return;
-    setRecDepth(depth);
-    setRecError(null);
-    if (!(recTexts[depth] ?? summaries[depth])) void generateRecommended(depth);
-  }
-
-  async function generateRecommended(depth: SummaryDepth) {
-    if (!documentId || recBusy) return;
-    setRecBusy(depth);
-    setRecDepth(depth);
-    setRecError(null);
-    setRecTexts((t) => ({ ...t, [depth]: "" }));
-    const controller = new AbortController();
-    recAbortRef.current = controller;
-    try {
-      const res = await modelFetch("/api/derive", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({ type: "SUMMARIZE", documentId, notebookId, depth }),
-      }, t);
-      if (!res.ok || !res.body) {
-        const detail = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(detail?.error ?? noReason(res, t));
-      }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let streamed = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        streamed += decoder.decode(value, { stream: true });
-        const live = splitStreamError(streamed).text;
-        setRecTexts((t) => ({ ...t, [depth]: live }));
-      }
-      // A failure mid-stream arrives in-band; an empty stream is a failure too.
-      const { text, error: streamError } = splitStreamError(streamed);
-      if (streamError || !text.trim()) {
-        throw new Error(streamError ?? t("assistant.emptyResponse"));
-      }
-      setRecTexts((t) => ({ ...t, [depth]: text }));
-      router.refresh();
-    } catch (err) {
-      setRecTexts((t) => {
-        const next = { ...t };
-        delete next[depth];
-        return next;
+  // A summary asked for from its bubble is a conversation (SPEC.md §7): the
+  // bubble's words are the message and the summary is the answer, saved as
+  // any conversation is. The document's stored summary answers at once; with
+  // none stored it is written now, the words streaming into the answer.
+  async function askSummary(depth: SummaryDepth, label: string) {
+    if (!documentId || busyRef.current) return;
+    busyRef.current = true;
+    shared.running = true;
+    reset();
+    setBusy(true);
+    stickRef.current = true;
+    const userTurn: Turn = { role: "user", content: label };
+    setTurns((prev) => [...prev, userTurn, { role: "assistant", content: "" }]);
+    const setAnswer = (content: string) =>
+      setTurns((prev) => {
+        const i = prev.indexOf(userTurn);
+        if (i < 0 || prev[i + 1]?.role !== "assistant") return prev;
+        return [...prev.slice(0, i + 1), { ...prev[i + 1], content }, ...prev.slice(i + 2)];
       });
-      // Stopped, not failed: the card goes back to the stored summary, if any.
-      if (controller.signal.aborted) return;
-      setRecError(failureLine(err, t));
+    const controller = new AbortController();
+    runAbortRef.current = controller;
+    let text = summaries[depth] ?? "";
+    try {
+      if (text) {
+        setAnswer(text);
+      } else {
+        const res = await modelFetch("/api/derive", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({ type: "SUMMARIZE", documentId, notebookId, depth }),
+        }, t);
+        if (!res.ok || !res.body) {
+          const detail = (await res.json().catch(() => null)) as { error?: string } | null;
+          throw new Error(detail?.error ?? noReason(res, t));
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let streamed = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          streamed += decoder.decode(value, { stream: true });
+          text = splitStreamError(streamed).text;
+          setAnswer(text);
+        }
+        // A failure mid-stream arrives in-band; an empty stream is a failure too.
+        const end = splitStreamError(streamed);
+        if (end.error || !end.text.trim()) throw new Error(end.error ?? t("assistant.emptyResponse"));
+        text = end.text;
+        setAnswer(text);
+        // The page reads the summary now stored on the document.
+        router.refresh();
+      }
+    } catch (err) {
+      // Stopped: the words that came stay. Failed: the turn goes.
+      if (!controller.signal.aborted || !text.trim()) {
+        text = "";
+        setTurns((prev) => {
+          const i = prev.indexOf(userTurn);
+          if (i < 0) return prev;
+          return [...prev.slice(0, i), ...prev.slice(prev[i + 1]?.role === "assistant" ? i + 2 : i + 1)];
+        });
+        if (!controller.signal.aborted) setError(failureLine(err, t));
+      }
     } finally {
-      if (recAbortRef.current === controller) recAbortRef.current = null;
-      setRecBusy(null);
+      if (runAbortRef.current === controller) runAbortRef.current = null;
+      setBusy(false);
+      busyRef.current = false;
+      shared.running = false;
+    }
+    if (!text.trim()) return;
+    const answer = text;
+    void saveConversation(() => {
+      const thread = turnsRef.current;
+      const i = thread.indexOf(userTurn);
+      return [...(i >= 0 ? thread.slice(0, i) : []), userTurn, { role: "assistant", content: answer }];
+    }, null);
+    // A message sent while the summary was written goes out now.
+    const [next, ...rest] = queueRef.current;
+    if (next) {
+      setQueue(() => rest);
+      void send(next);
     }
   }
 
@@ -1569,6 +1551,7 @@ function AssistantPanelBody({
       return;
     }
     busyRef.current = true;
+    shared.running = true;
     const q = message.content;
     const { images, files } = message;
     reset();
@@ -1640,7 +1623,8 @@ function AssistantPanelBody({
     try {
       const body = {
         notebookId,
-        scope,
+        // The route picks the scope from the message (lib/assistant/scope.ts).
+        scope: "auto",
         // Project scope names the open document too: "here" means it.
         documentId: documentId ?? undefined,
         task: "ask",
@@ -1740,6 +1724,7 @@ function AssistantPanelBody({
         return last && last.role === "assistant" && !last.content ? prev.slice(0, -1) : prev;
       });
       busyRef.current = false;
+      shared.running = false;
       // The queue drains one message per finished answer, in order — after a
       // Stop too: a queued message was sent to go out next.
       const [next, ...rest] = queueRef.current;
@@ -1826,9 +1811,6 @@ function AssistantPanelBody({
     );
   }
 
-  const recommendedShown = recDepth ? (recTexts[recDepth] ?? summaries[recDepth] ?? "") : "";
-  const recommendedRow = RECOMMENDED.find((r) => r.depth === recDepth);
-  const recommendedLabel = recommendedRow ? t(recommendedRow.labelKey) : "";
   // A side chat is open on top of a conversation: both are a conversation on
   // screen, so the first layout never returns while one is open.
   const inConversation = turns.length > 0 || openSideChat !== null;
@@ -1914,34 +1896,6 @@ function AssistantPanelBody({
     <div className="flex items-center gap-1.5">{headControls}</div>
   );
 
-  // What the next message runs with, on one row right above the composer
-  // (SPEC.md §7): the scope — This page or Project — then how the assistant
-  // answers — the thinking chip, and Web.
-  const scopeRow = (
-    <div className="flex flex-wrap items-center gap-1">
-      {SCOPES.map((s) => (
-        <button
-          key={s.id}
-          onClick={() => setScope(s.id)}
-          data-track={`assistant-scope:${s.id}`}
-          // This page needs an open document; without one the pill stays,
-          // disabled, and says why.
-          disabled={s.id === "document" && !documentId}
-          data-tip={t(s.id === "document" && !documentId ? "assistant.scopeDocumentNoDocument" : s.hintKey)}
-          className={`rounded-full px-2.5 py-1.5 text-[13px] font-semibold disabled:opacity-40 ${
-            scope === s.id
-              ? "bg-ink text-paper"
-              : "bg-card text-sand-600 shadow-soft hover:text-clay-800"
-          }`}
-        >
-          {t(s.labelKey)}
-        </button>
-      ))}
-      <ThinkingChips className="ml-auto" />
-      <WebChip />
-    </div>
-  );
-
   // Before the first message the box is 45% of the panel's height, the
   // summary bubbles right under it, and a click anywhere on it types. A
   // task's findings take that room once a task ran. Below md the panel is a
@@ -1976,12 +1930,19 @@ function AssistantPanelBody({
         void addFiles([...(e.dataTransfer?.files ?? [])]);
       }}
       data-assistant-box
-      className={`cursor-text rounded-2xl bg-card p-2 shadow-soft ${
-        boxFills ? "max-md:shrink-0 md:flex md:h-[45%] md:min-h-56 md:shrink-0 md:flex-col" : "shrink-0"
-      } ${over ? "outline-2 outline-clay-300" : ""}`}
+      // md+: the form is the card. Below md the form is one row: the card
+      // with the box in it, and the big microphone beside it.
+      className={`cursor-text max-md:flex max-md:shrink-0 max-md:items-end max-md:gap-2 md:rounded-2xl md:bg-card md:p-2 md:shadow-soft ${
+        boxFills ? "md:flex md:h-[45%] md:min-h-56 md:shrink-0 md:flex-col" : "shrink-0"
+      } ${over ? "md:outline-2 md:outline-clay-300" : ""}`}
     >
+      <div
+        className={`max-md:flex max-md:min-w-0 max-md:flex-1 max-md:flex-wrap max-md:items-end max-md:rounded-[26px] max-md:bg-card max-md:p-1.5 max-md:shadow-soft md:contents ${
+          over ? "max-md:outline-2 max-md:outline-clay-300" : ""
+        }`}
+      >
       {attachments.length > 0 && (
-        <div className="mb-1.5 flex flex-wrap gap-1.5 px-1 pt-1">
+        <div className="mb-1.5 flex flex-wrap gap-1.5 px-1 pt-1 max-md:basis-full">
           {attachments.map((a) =>
             a.kind === "image" ? (
               <span key={a.key} className="relative">
@@ -2023,7 +1984,7 @@ function AssistantPanelBody({
         </div>
       )}
       {/* A side chat's header already shows the quote it started on. */}
-      {quote && quote !== openSideChat?.quote && <QuoteChip quote={quote} onClear={dropQuote} className="mb-1.5" />}
+      {quote && quote !== openSideChat?.quote && <QuoteChip quote={quote} onClear={dropQuote} className="mb-1.5 max-md:basis-full" />}
       <KeptTextarea
         fieldRef={boxRef}
         value={question}
@@ -2054,18 +2015,20 @@ function AssistantPanelBody({
               ? "assistant.sideChatPlaceholder"
               : inConversation
                 ? "assistant.followUpPlaceholder"
-                : scope === "document"
+                : documentId
                   ? "assistant.askPlaceholderDocument"
                   : "assistant.askPlaceholderProject",
         )}
-        // Three lines at the least, so the field is a target a pointer and a
-        // thumb find; it grows with the words to ten lines, and fills the
-        // card where the card fills the panel.
-        className={`block min-h-[4.75rem] w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-6 outline-none placeholder:text-sand-500 ${
-          boxFills ? "max-md:max-h-40 md:min-h-0 md:flex-1" : "max-h-40"
+        // md+: three lines at the least, so the field is a target a pointer
+        // finds; it grows with the words to ten lines, and fills the card
+        // where the card fills the panel. Below md: one line between the
+        // paperclip and Send, growing with the words; 16px, so iOS does not
+        // zoom the page on focus.
+        className={`block w-full resize-none bg-transparent outline-none! placeholder:text-sand-500 max-md:order-2 max-md:max-h-40 max-md:min-h-10 max-md:min-w-0 max-md:flex-1 max-md:px-1.5 max-md:py-2 max-md:text-[16px] max-md:leading-6 md:min-h-[4.75rem] md:px-3 md:py-2.5 md:text-[15px] md:leading-6 ${
+          boxFills ? "md:min-h-0 md:flex-1" : "md:max-h-40"
         }`}
       />
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1 max-md:contents">
         <input
           ref={fileInputRef}
           type="file"
@@ -2084,7 +2047,7 @@ function AssistantPanelBody({
           data-track="assistant-attach"
           aria-label={t("assistant.attach")}
           data-tip={t("assistant.attachTitle")}
-          className="flex size-9 items-center justify-center rounded-full text-sand-500 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40"
+          className="flex size-9 shrink-0 items-center justify-center rounded-full text-sand-500 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40 max-md:order-1 max-md:size-10"
         >
           <PaperclipIcon size={16} />
         </button>
@@ -2095,44 +2058,45 @@ function AssistantPanelBody({
             data-track="assistant-attach-drive"
             aria-label={t("assistant.attachDrive")}
             data-tip={t("assistant.attachDriveTitle")}
-            className="flex size-9 items-center justify-center rounded-full text-sand-500 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40"
+            // Below md the paperclip alone: the phone's file picker reaches Drive.
+            className="flex size-9 items-center justify-center rounded-full text-sand-500 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40 max-md:hidden"
           >
             <DriveIcon size={16} />
           </button>
         )}
-        <VoiceTypingButton field={boxRef} track="assistant-voice-typing" className="ml-auto size-9" size={15} />
-        {/* While an answer runs the button is Stop, or Queue once a message
-            is composed; the thinking row in the thread keeps its own Stop. */}
-        <button
-          type="submit"
-          data-track={canQueue ? "assistant-queue" : `assistant-ask:${scope}`}
-          onClick={(e) => {
-            if (!busy || canQueue) return;
-            e.preventDefault();
-            stopRun();
-          }}
-          disabled={!busy && !canSend}
-          data-tip={busy ? t(canQueue ? "assistant.queueTitle" : "assistant.stopAsk") : t("reader.sendTitle")}
-          aria-label={busy && !canQueue ? t("assistant.stopAsk") : undefined}
-          // The card's Send (reader-interactions.tsx): one size and color.
-          className={SEND_CLASS}
-        >
-          {busy && !canQueue ? <StopIcon size={11} /> : t(canQueue ? "assistant.queue" : "assistant.send")}
-        </button>
+        <VoiceTypingButton field={boxRef} track="assistant-voice-typing" className="ml-auto size-9 max-md:hidden" size={15} />
+        {/* Send shows once the box holds a message. While an answer runs the
+            button is Stop, or Queue once a message is composed; the thinking
+            row in the thread keeps its own Stop. */}
+        {(composed || busy) && (
+          <button
+            type="submit"
+            data-track={canQueue ? "assistant-queue" : "assistant-ask"}
+            onClick={(e) => {
+              if (!busy || canQueue) return;
+              e.preventDefault();
+              stopRun();
+            }}
+            disabled={!busy && !canSend}
+            data-tip={busy ? t(canQueue ? "assistant.queueTitle" : "assistant.stopAsk") : t("reader.sendTitle")}
+            aria-label={busy && !canQueue ? t("assistant.stopAsk") : undefined}
+            // The card's Send (reader-interactions.tsx): one size and color.
+            className={`${SEND_CLASS} max-md:order-3 max-md:h-10 max-md:shrink-0 max-md:px-4 max-md:text-[14px]`}
+          >
+            {busy && !canQueue ? <StopIcon size={11} /> : t(canQueue ? "assistant.queue" : "assistant.send")}
+          </button>
+        )}
       </div>
+      </div>
+      {/* Below md: the big microphone beside the box. */}
+      <VoiceTypingButton
+        field={boxRef}
+        track="assistant-voice-typing"
+        className="size-[52px] [&:not([aria-pressed=true])]:bg-card [&:not([aria-pressed=true])]:text-clay-800 [&:not([aria-pressed=true])]:shadow-soft md:hidden"
+        size={24}
+      />
     </form>
   );
-
-  // A saved conversation loads once per project per tab (the effect above);
-  // this is that wait, so the first layout never flashes before it swaps to
-  // the restored thread.
-  if (!hydrated) {
-    return (
-      <div className="flex h-32 items-center justify-center">
-        <ThinkingIndicator className="text-[13px]" label={t("assistant.loadingConversation")} />
-      </div>
-    );
-  }
 
   // The conversations list (SPEC.md §7), in the thread's place: every
   // conversation of this reader in the project — one line each, its title
@@ -2231,15 +2195,6 @@ function AssistantPanelBody({
             </section>
           ))}
         </div>
-        <Link
-          href={`/n/${notebookId}/assistant`}
-          data-track="assistant-history"
-          data-tip={t("assistant.historyTitle")}
-          className="flex h-10 shrink-0 items-center gap-2 self-start rounded-full bg-card px-4 text-[14px] font-semibold text-sand-700 shadow-soft hover:text-clay-800"
-        >
-          <HistoryIcon size={15} />
-          {t("assistant.history")}
-        </Link>
       </div>
     );
   }
@@ -2463,10 +2418,7 @@ function AssistantPanelBody({
             onSubmit={(text) => void postComment(text)}
           />
         ) : (
-          <>
-            {scopeRow}
-            {composer}
-          </>
+          composer
         )}
         {/* Why the last message (or comment) did not go, under the box that
             sent it; its words are back in the box (SPEC.md §7). */}
@@ -2498,83 +2450,25 @@ function AssistantPanelBody({
           scrolls when the panel is short. */}
       <div className={`space-y-3 max-md:min-h-0 max-md:flex-1 max-md:overflow-y-auto ${boxFills ? "md:-mx-1 md:min-h-0 md:shrink md:overflow-y-auto md:px-1 md:pb-1" : ""}`}>
       {head}
-      {/* A summary asked for from its bubble reads here, above the box. */}
-      {documentId && (
-        <div className="space-y-2">
-          {recDepth && (recommendedShown || recError || recBusy === recDepth) && (
-            <div className="rounded-2xl bg-card p-4 shadow-soft">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-bold tracking-[0.08em] text-clay-800 uppercase">
-                  {recommendedLabel}
-                </span>
-                {/* While the summary streams, Stop stands where Regenerate
-                    does, for the whole run: a stopped run leaves the stored
-                    summary, if any. */}
-                {recBusy === recDepth ? (
-                  <button
-                    onClick={stopRecommended}
-                    data-track="assistant-recommended-stop"
-                    data-tip={t("assistant.summaryStopTitle")}
-                    className="flex items-center gap-1 text-[13px] text-sand-500 hover:text-clay-700"
-                  >
-                    <StopIcon size={10} />
-                    {t("common.stop")}
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => void generateRecommended(recDepth)}
-                    data-track="assistant-regenerate"
-                    data-tip={t("assistant.regenerateTitle")}
-                    disabled={recBusy !== null}
-                    className="text-[13px] text-sand-500 hover:text-clay-700 disabled:opacity-40"
-                  >
-                    {t("common.regenerate")}
-                  </button>
-                )}
-              </div>
-              {recError ? (
-                <p className="text-[15px] text-red-600">{recError}</p>
-              ) : recommendedShown ? (
-                <div className="text-[15px] [&_.prose]:text-[15px] [&_.prose]:leading-6">
-                  <Markdown>{recommendedShown}</Markdown>
-                </div>
-              ) : (
-                <ThinkingIndicator
-                  className="text-[13px]"
-                  onStop={stopRecommended}
-                  stopTitle={t("assistant.summaryStopTitle")}
-                />
-              )}
-            </div>
-          )}
-        </div>
-      )}
       </div>
 
-      {scopeRow}
       {composer}
 
-      {/* Under the box of a new conversation (SPEC.md §7): the summaries as
-          small bubbles, then the reader's frequent asks. */}
-      {documentId && (
+      {/* Under the empty box of a new conversation (SPEC.md §7): the
+          summaries as small bubbles, then the reader's frequent asks. They
+          go once the box holds a message. */}
+      {documentId && !composed && !busy && (
         <div className="shrink-0 space-y-2">
           <div className="flex flex-wrap gap-1.5">
             {RECOMMENDED.map((r) => (
               <button
                 key={r.depth}
-                onClick={() => openRecommended(r.depth)}
+                onClick={() => void askSummary(r.depth, t(r.labelKey))}
                 data-track={`assistant-recommended:${r.depth}`}
                 data-tip={t(r.hintKey)}
-                disabled={recBusy !== null}
-                aria-pressed={recDepth === r.depth}
-                className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] font-semibold shadow-soft disabled:opacity-60 ${
-                  recDepth === r.depth
-                    ? "bg-clay-100 text-clay-800"
-                    : "bg-card text-sand-700 hover:bg-clay-100 hover:text-clay-800"
-                }`}
+                className="rounded-full bg-card px-3.5 py-1.5 text-[13px] font-semibold text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800 pointer-coarse:py-2.5 pointer-coarse:text-[14px]"
               >
                 {t(r.labelKey)}
-                {recBusy === r.depth && <LoadingDots />}
               </button>
             ))}
           </div>
@@ -2629,7 +2523,8 @@ function AssistantPanelBody({
         </div>
       )}
 
-      {scope === "notebook" && (
+      {/* The tasks read the project: they show with no document open. */}
+      {!documentId && !composed && (
         <div className="flex flex-wrap gap-1.5">
           {(["contradictions", "gaps", "unsourced"] as Task[]).map((task) => (
             <button
