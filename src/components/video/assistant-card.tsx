@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useImeGuard } from "@/lib/ime";
-import { ThinkingChips, useThinking } from "@/components/assistant/thinking-chips";
-import { useWeb, WebChip } from "@/components/assistant/web-chip";
+import { useThinking } from "@/components/assistant/thinking-chips";
+import { useWeb } from "@/components/assistant/web-chip";
 import { SaveAsNote } from "@/components/assistant/save-as-note";
 import { QueuedList, queuedKey, type QueuedText } from "@/components/assistant/queued-list";
 import { SparkleIcon, StopIcon } from "@/components/icons";
@@ -315,8 +315,6 @@ export function MediaAssistant({
         >
           {t("video.skillNotes")}
         </button>
-        <ThinkingChips className="ml-auto" small />
-        <WebChip small />
       </div>
 
       {activeSpot && (

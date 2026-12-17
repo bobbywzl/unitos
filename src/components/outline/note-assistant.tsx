@@ -9,7 +9,7 @@ import { quotesOf } from "@/lib/notes/quote-sources";
 import { failureLine } from "@/components/assistant/failure";
 import { ACCEPT_CLASS, REJECT_CLASS, SEND_CLASS } from "@/components/assistant/decision-classes";
 import { useThinking } from "@/components/assistant/thinking-chips";
-import { useWeb, WebChip } from "@/components/assistant/web-chip";
+import { useWeb } from "@/components/assistant/web-chip";
 import { SparkleIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { Markdown } from "@/components/markdown";
@@ -274,8 +274,7 @@ export function NoteAssistant({
       <div className="flex items-center gap-2 px-3 pt-2">
         <SparkleIcon size={16} className="text-[var(--kind-assistant)]" />
         <span className="sr-only">{t("assistant.noteAssistant")}</span>
-        {/* Web sits in the head row, so the box takes the whole row under it. */}
-        <WebChip small className="ml-auto h-6 shrink-0 pointer-coarse:h-9" />
+        <span className="ml-auto" />
         {turns.length > 0 && !busy && <ClearConversation onClear={kept.clear} track="note-assistant-clear" />}
         <button
           type="button"

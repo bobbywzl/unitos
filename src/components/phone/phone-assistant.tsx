@@ -6,8 +6,8 @@ import { failureLine, modelFetch, noReason } from "@/components/assistant/failur
 import { useT } from "@/components/lang-provider";
 import type { PhoneProject } from "@/components/phone/phone-app";
 import { ThinkingIndicator } from "@/components/thinking";
-import { ThinkingChips } from "@/components/assistant/thinking-chips";
-import { useWeb, WebChip } from "@/components/assistant/web-chip";
+import { useWeb } from "@/components/assistant/web-chip";
+import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 import { readThinking } from "@/lib/assistant/thinking";
 import type { ChatTurn } from "@/lib/conversation";
 import { useImeGuard } from "@/lib/ime";
@@ -30,10 +30,11 @@ export function PhoneAssistant({ project }: { project: PhoneProject }) {
   const [streamed, setStreamed] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  // The Web toggle every assistant surface shares (on by default): with it
-  // on, the assistant searches the web for what the project's documents do
-  // not answer and joins that to what they say (SPEC.md §7).
+  // Web access is always on: the assistant searches the web for what the
+  // project's documents do not answer and joins that to what they say
+  // (SPEC.md §7).
   const web = useWeb();
+  const boxRef = useRef<HTMLTextAreaElement>(null);
   const saved = useRef<Saved>({ conversationNoteId: null, updatedAt: null });
   const abort = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -226,50 +227,58 @@ export function PhoneAssistant({ project }: { project: PhoneProject }) {
             {error}
           </p>
         )}
-        {/* The two choices the sidebar assistant has: the web, and how hard it thinks. */}
-        <div className="mb-2 flex items-center gap-2">
-          <WebChip small />
-          <ThinkingChips small />
-        </div>
-        <textarea
-          data-phone-ask
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          {...ime.props}
-          onKeyDown={(e) => {
-            // Enter sends and Shift+Enter starts a new line, as in every
-            // assistant box (SPEC.md §7), where a keyboard with keys is
-            // likely: a mouse or a trackpad is attached. On a phone alone
-            // the on-screen keyboard's return starts a new line and Send
-            // sends, as in a chat app on a phone.
-            if (!ime.isSendEnter(e) || !window.matchMedia("(any-pointer: fine)").matches) return;
-            e.preventDefault();
-            void ask();
-          }}
-          placeholder={t("phone.assistantPlaceholder")}
-          rows={2}
-          maxLength={4000}
-          className="block max-h-[30vh] min-h-[60px] w-full resize-none rounded-2xl bg-card px-4 py-3 text-[16px] leading-relaxed shadow-soft"
-        />
-        <div className="mt-2 flex items-center gap-2">
+        {turns.length > 0 && !busy && (
           <button
             type="button"
             data-track="phone-new-chat"
             onClick={newChat}
-            disabled={busy || turns.length === 0}
-            className="h-11 shrink-0 rounded-full bg-card px-4 text-[14px] font-semibold text-sand-800 shadow-soft disabled:opacity-50"
+            className="mb-2 ml-auto block h-9 rounded-full bg-card px-3.5 text-[13px] font-semibold text-sand-800 shadow-soft"
           >
             {t("phone.newChat")}
           </button>
-          <button
-            type="button"
-            data-track="phone-ask"
-            onClick={ask}
-            disabled={!question.trim() || busy}
-            className="h-11 flex-1 rounded-full bg-clay px-5 text-[15px] font-semibold text-white disabled:opacity-50"
-          >
-            {t("phone.send")}
-          </button>
+        )}
+        {/* The box, Send in it once it holds words, and the big microphone
+            beside it. */}
+        <div className="flex items-end gap-2">
+          <div className="flex min-w-0 flex-1 items-end rounded-[26px] bg-card p-1.5 shadow-soft">
+            <textarea
+              ref={boxRef}
+              data-phone-ask
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              {...ime.props}
+              onKeyDown={(e) => {
+                // Enter sends and Shift+Enter starts a new line, as in every
+                // assistant box (SPEC.md §7), where a keyboard with keys is
+                // likely: a mouse or a trackpad is attached. On a phone alone
+                // the on-screen keyboard's return starts a new line and Send
+                // sends, as in a chat app on a phone.
+                if (!ime.isSendEnter(e) || !window.matchMedia("(any-pointer: fine)").matches) return;
+                e.preventDefault();
+                void ask();
+              }}
+              placeholder={t("phone.assistantPlaceholder")}
+              rows={1}
+              maxLength={4000}
+              className="field-sizing-content block max-h-[30vh] min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2 text-[16px] leading-6 outline-none!"
+            />
+            {question.trim() && !busy && (
+              <button
+                type="button"
+                data-track="phone-ask"
+                onClick={ask}
+                className="h-10 shrink-0 rounded-full bg-clay px-4 text-[14px] font-semibold text-white"
+              >
+                {t("phone.send")}
+              </button>
+            )}
+          </div>
+          <VoiceTypingButton
+            field={boxRef}
+            track="phone-assistant-voice-typing"
+            className="size-[52px] [&:not([aria-pressed=true])]:bg-card [&:not([aria-pressed=true])]:text-clay-800 [&:not([aria-pressed=true])]:shadow-soft"
+            size={24}
+          />
         </div>
       </div>
     </>

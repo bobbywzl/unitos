@@ -36,6 +36,7 @@ import { steadyRequest, turnEffortFailed } from "@/lib/claude";
 import { isClaudeId } from "@/lib/model-call";
 import { projectPicks } from "@/lib/assistant/project-reading";
 import { LOOKUP_STEPS, projectOverview, projectSkeletons, projectTools } from "@/lib/assistant/project-lookup";
+import { chooseScope } from "@/lib/assistant/scope";
 import { GOOGLE_SEARCH_TOOL } from "@/lib/web-search";
 import { checkOutput } from "@/lib/derive/check";
 import { currentLang, serverT } from "@/lib/i18n/server";
@@ -62,7 +63,10 @@ export const maxDuration = 300;
 // transient output.
 const assistantSchema = z.object({
   notebookId: z.string().min(1),
-  scope: z.enum(["document", "notebook"]),
+  // auto: the route picks from the message (lib/assistant/scope.ts); what
+  // every surface sends. document and notebook stay for an open tab that
+  // loaded before the scope control was removed.
+  scope: z.enum(["auto", "document", "notebook"]),
   // document scope: the open document. notebook scope: the document the
   // reader shows, when there is one: "here" and "this document" mean it.
   documentId: z.string().min(1).optional(),
@@ -134,8 +138,23 @@ async function handle(req: Request, t: TFunc) {
   if (!(await featureConfigured("assistant"))) {
     return NextResponse.json({ error: t("api.assistantNeedsKey") }, { status: 503 });
   }
-  const { data, error } = await parseBody(req, assistantSchema);
+  const { data: sent, error } = await parseBody(req, assistantSchema);
   if (error) return error;
+  // The scope the message runs at (SPEC.md §7): the assistant's own pick
+  // from the message. A task reads the project.
+  const data = {
+    ...sent,
+    scope:
+      sent.scope !== "auto"
+        ? sent.scope
+        : sent.task !== "ask"
+          ? ("notebook" as const)
+          : chooseScope({
+              message: sent.question ?? "",
+              open: Boolean(sent.documentId),
+              previous: [...(sent.history ?? [])].reverse().find((turn) => turn.role === "user")?.content,
+            }),
+  };
 
   if (data.task !== "ask" && data.scope !== "notebook") {
     return NextResponse.json({ error: t("api.taskCorpusScope") }, { status: 400 });

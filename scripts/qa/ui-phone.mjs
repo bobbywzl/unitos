@@ -22,7 +22,7 @@ function check(name, ok, detail = "") {
   if (!ok) failed++;
 }
 
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium", headless: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/opt/pw-browsers/chromium", headless: true });
 const context = await browser.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
 const page = await context.newPage();
 const open = async () => {
@@ -87,15 +87,20 @@ await open();
 const edited = await page.locator("[data-phone-note]", { hasText: `Phone note ${stamp}` }).innerText();
 check("an edited note saves", edited.includes("Edited on the phone."), edited.slice(0, 80));
 
-// 7. The assistant answers and the conversation is kept. The Web toggle is
-// on by default and rides the request, as it does in the sidebar assistant.
+// 7. The assistant answers and the conversation is kept. The web is always
+// on and rides the request; the box has no Web or thinking control, the big
+// microphone stands beside it, and Send shows once the box holds words.
 await page.click('[data-track="phone-tab:assistant"]');
 const webOf = (request) => JSON.parse(request.postData() ?? "{}").web;
 const asked = [];
 page.on("request", (r) => {
   if (r.method() === "POST" && r.url().endsWith("/api/assistant")) asked.push(webOf(r));
 });
-check("the Web toggle shows beside the thinking chip", (await page.locator('[data-track^="assistant-web"]').count()) === 1);
+check("no Web or thinking control", (await page.locator('[data-track^="assistant-web"], [data-track^="assistant-thinking"]').count()) === 0);
+check("no Send while the box is empty", (await page.locator('[data-track="phone-ask"]').count()) === 0);
+const mic = await page.locator('[data-track="phone-assistant-voice-typing"]').boundingBox();
+check("the microphone is the big button beside the box", mic !== null && mic.width >= 48, JSON.stringify(mic));
+await page.screenshot({ path: `${OUT}/phone-3-assistant-empty.png` });
 await page.fill("[data-phone-ask]", `What is the main claim? (${stamp})`);
 await page.click('[data-track="phone-ask"]');
 await page.waitForFunction(() => document.querySelectorAll("[data-phone-chat] > div").length > 0 && !document.querySelector('[data-phone-chat] [role="status"]'), null, { timeout: 90_000 });
@@ -104,13 +109,6 @@ check("the assistant answers", answer.trim().length > 20, answer.slice(0, 80));
 check("the question went out with the web on", asked[0] === true, JSON.stringify(asked));
 check("the assistant shows no error", (await page.locator('[data-phone-page] [role="alert"]').count()) === 0, await page.locator('[data-phone-page] [role="alert"]').allInnerTexts().then((a) => a.join(" | ")));
 await page.screenshot({ path: `${OUT}/phone-3-assistant.png` });
-// Web off: the next question goes out with the web off.
-await page.click('[data-track^="assistant-web"]');
-await page.fill("[data-phone-ask]", `Second question (${stamp})`);
-await page.click('[data-track="phone-ask"]');
-await page.waitForFunction(() => !document.querySelector('[data-phone-chat] [role="status"]'), null, { timeout: 90_000 });
-check("with Web turned off the question goes out with the web off", asked[1] === false, JSON.stringify(asked));
-await page.click('[data-track^="assistant-web"]');
 await open();
 await page.click('[data-track="phone-tab:assistant"]');
 await page.waitForTimeout(1200);

@@ -89,8 +89,8 @@ import {
   type AnswerComment,
 } from "@/components/assistant/answer-tools";
 import { changeWindow } from "@/lib/assistant/diff-window";
-import { ThinkingChips, useThinking } from "@/components/assistant/thinking-chips";
-import { useWeb, WebChip } from "@/components/assistant/web-chip";
+import { useThinking } from "@/components/assistant/thinking-chips";
+import { useWeb } from "@/components/assistant/web-chip";
 import { SaveAsNote } from "@/components/assistant/save-as-note";
 import { QueuedList, queuedKey, type QueuedText } from "@/components/assistant/queued-list";
 import { useLang, useT } from "@/components/lang-provider";
@@ -10797,10 +10797,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         data-chat-box=""
         className="field-sizing-content max-h-40 min-h-8 basis-full resize-none rounded-xl bg-sand-100 px-3 py-1.5 text-[12.5px] outline-none placeholder:text-sand-500"
       />
-      <span className="flex items-center gap-1.5 self-center">
-        <ThinkingChips small />
-        <WebChip small />
-      </span>
       <VoiceTypingButton track="assistant-card-voice-typing" className="ml-auto size-8" size={14} />
       {/* While an answer runs the button is Stop, or Queue once a message is
           composed (SPEC.md §7). */}
@@ -12643,8 +12639,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-1.5">
-                <ThinkingChips small />
-                <WebChip small />
                 <span className="ml-auto flex items-center gap-1.5">
                 <VoiceTypingButton track="assistant-voice" className="size-8" size={14} />
                 <button
@@ -12914,8 +12908,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             className="field-sizing-content max-h-[calc(6lh+1rem)] min-h-[calc(2lh+1rem)] w-full resize-none rounded-xl bg-sand-100 p-2 text-[12px] outline-none placeholder:text-sand-500"
           />
           <div className="flex flex-wrap items-center gap-1.5">
-            <ThinkingChips small />
-            <WebChip small />
             <span className="ml-auto flex items-center gap-1.5">
               <VoiceTypingButton track="assistant-voice" className="size-8" size={14} />
               <button
