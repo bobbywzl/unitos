@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The deployment's id, in the server's code and the browser's alike
+  // (lib/build.ts): a tab tells a newer build from its own.
+  env: {
+    NEXT_PUBLIC_BUILD: process.env.NEXT_PUBLIC_BUILD ?? process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "",
+  },
   // jsdom, unpdf, and pdfjs-dist break route modules when bundled; load them from node_modules at runtime.
   // @napi-rs/canvas is a native addon Turbopack cannot place in a chunk.
   // playwright-core drives the browser transcription rung and loads only when

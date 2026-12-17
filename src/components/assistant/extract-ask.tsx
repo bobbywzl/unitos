@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import { ACCEPT_CLASS, REJECT_CLASS } from "@/components/assistant/decision-classes";
 import { failureLine, modelFetch, noReason } from "@/components/assistant/failure";
@@ -15,6 +14,7 @@ import {
 import { api } from "@/lib/api";
 import { splitStreamError } from "@/lib/derive/config";
 import { readStaged } from "@/lib/derive/stages";
+import { useRouter } from "@/lib/held-router";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 import type { ExtractAsk } from "@/lib/types";
 

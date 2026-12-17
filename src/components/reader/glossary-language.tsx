@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { api } from "@/lib/api";
+import { useRouter } from "@/lib/held-router";
 import type { Lang } from "@/lib/i18n/config";
 
 // Glossary definitions in the reader's language (SPEC.md §8 Phase 7). The page

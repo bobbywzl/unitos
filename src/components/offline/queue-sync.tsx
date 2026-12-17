@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { DuplicateAskDialog, type DuplicateChoice } from "@/components/reader/duplicate-ask";
+import { useRouter } from "@/lib/held-router";
 import {
   answerHeld,
   heldAdds,

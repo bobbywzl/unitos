@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MicIcon, StopIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
@@ -9,6 +8,7 @@ import type { PhoneNote, PhoneProject, PhoneSection } from "@/components/phone/p
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 import { api } from "@/lib/api";
 import { clientAppShell } from "@/lib/app-shell";
+import { useRouter } from "@/lib/held-router";
 import { clearNoteDraft, draftHoldsWords, readNoteDraft, writeNoteDraft } from "@/lib/note-drafts";
 import { newNoteId } from "@/lib/notes/client-id";
 import { saveNoteText } from "@/lib/notes/save-text";

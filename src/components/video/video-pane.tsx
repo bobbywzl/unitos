@@ -1,8 +1,9 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { useRouter } from "@/lib/held-router";
 import { isImeKey } from "@/lib/ime";
 import {
   LocateIcon,

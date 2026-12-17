@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 
 // Check now: runs the model update outside its schedule (lib/model-update.ts)
 // and refreshes the list above with what it found.

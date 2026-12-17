@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import {
   createContext,
   useContext,
@@ -19,6 +18,7 @@ import {
 import { createPortal } from "react-dom";
 import { api } from "@/lib/api";
 import { ACCOUNT_HEADER } from "@/lib/constants";
+import { useRouter } from "@/lib/held-router";
 import { postUndoPill } from "@/lib/notes/undo-pill";
 import { tabAccount } from "@/lib/tab-account";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, MoreIcon, PlusIcon } from "@/components/icons";

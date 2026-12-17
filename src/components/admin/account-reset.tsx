@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 
 // Reset one account (lib/account-reset.ts) behind a typed confirmation: the
 // admin types the account's email (the local reader's id when sign-in is off);

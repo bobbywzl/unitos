@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useLang, useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 import {
   COMPOSED_KINDS,
   NOTIFICATION_KIND_LABEL,

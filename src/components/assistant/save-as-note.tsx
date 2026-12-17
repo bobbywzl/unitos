@@ -1,10 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { NotesIcon, SpinnerIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 
 // Save as note (SPEC.md §7): under every answer of the assistant and every
 // tool's output, the answer organized into one note of the project — a

@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { noteServerBuild, useRouter } from "@/lib/held-router";
 import type { Person } from "@/lib/person";
 import { readAccountCookie } from "@/lib/tab-account";
 
@@ -102,7 +102,10 @@ export function useNotebookSync({
           return;
         }
         if (!res.ok) return;
-        const data = (await res.json()) as { rev: number; people: SyncPresence[] };
+        const data = (await res.json()) as { rev: number; people: SyncPresence[]; build?: string };
+        // A newer build answers: a refresh is a full page load from now on,
+        // and waits for a model call that runs (lib/held-router.ts).
+        noteServerBuild(data.build);
         // A new list only when someone comes, goes, or opens another
         // document: each new list renders the whole workspace.
         setPeople((old) => (JSON.stringify(old) === JSON.stringify(data.people) ? old : data.people));

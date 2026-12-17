@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { authEnabled, currentUser } from "@/lib/auth";
+import { BUILD } from "@/lib/build";
 import { roleOf } from "@/lib/collab";
 import { db } from "@/lib/db";
 import { serverT } from "@/lib/i18n/server";
@@ -37,7 +38,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ notebookId: str
   // Single-reader mode has no accounts to be present as. A project shared
   // with nobody has nobody else to be present to: no stamp, no read.
   if (!authEnabled() || notebook.collaborators.length === 0) {
-    return NextResponse.json({ rev: notebook.rev, people: [] });
+    return NextResponse.json({ rev: notebook.rev, people: [], build: BUILD });
   }
 
   // The presence stamp and the others present are independent: one round of
@@ -69,5 +70,5 @@ export async function GET(req: Request, ctx: { params: Promise<{ notebookId: str
       })
       .filter((p): p is SyncPresence => p !== null);
   }
-  return NextResponse.json({ rev: notebook.rev, people });
+  return NextResponse.json({ rev: notebook.rev, people, build: BUILD });
 }

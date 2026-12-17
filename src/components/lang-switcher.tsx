@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useLang } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 import { LANGS, langLabel, writeLangCookie, type Lang } from "@/lib/i18n/config";
 
 // A big choice button: one of two side by side, the picked one filled

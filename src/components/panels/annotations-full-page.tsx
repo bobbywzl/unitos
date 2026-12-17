@@ -1,8 +1,8 @@
 "use client";
 
+import { useRouter } from "@/lib/held-router";
 import { formatTimeRange } from "@/lib/video/types";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { AnnotationItem, SectionView } from "@/lib/types";
 import type { AnnotationGroup } from "@/lib/annotations/load";

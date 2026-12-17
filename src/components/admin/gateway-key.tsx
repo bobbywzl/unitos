@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 
 // The app key's limits (lib/gateway-admin.ts): requests and tokens per
 // minute, the budget, and how often it resets. With no app key set, Create

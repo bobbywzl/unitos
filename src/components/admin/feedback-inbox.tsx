@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useLang, useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
 
 // One reply the admin sent: a notification of kind "feedback" to the account

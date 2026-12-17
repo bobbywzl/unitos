@@ -1,10 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 import type { GeneratedDocumentView } from "@/lib/types";
 import { graphNavigate } from "@/components/graph/graph-history";
 import { PANEL_SHELL, PanelHead } from "@/components/graph/link-panel";

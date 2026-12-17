@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useCollab } from "@/components/collab/collab-context";
 import { SparkleIcon, StopIcon } from "@/components/icons";
@@ -14,6 +13,7 @@ import {
 } from "@/components/reader/ingest-progress";
 import { runHeartbeat } from "@/lib/derive/heartbeat-client";
 import { STITCH_TURN_MAX } from "@/lib/graph/stitch-limits";
+import { useRouter } from "@/lib/held-router";
 import { useImeGuard } from "@/lib/ime";
 import type { GraphNode, StitchDocument, StitchResult } from "@/lib/types";
 import { transcriptErrorKey } from "@/lib/video/types";

@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useAuthor, useCollab } from "@/components/collab/collab-context";
 import { TrashIcon } from "@/components/icons";
@@ -15,6 +14,7 @@ import { useLang, useT } from "@/components/lang-provider";
 import { Markdown } from "@/components/markdown";
 import { annotationKindColor } from "@/lib/annotations/kind";
 import { resolveCommentWithUndo } from "@/lib/annotations/resolve";
+import { useRouter } from "@/lib/held-router";
 import { isImeKey } from "@/lib/ime";
 import { markdownStyleKey } from "@/lib/markdown-style";
 import type { ReplyView } from "@/lib/types";
