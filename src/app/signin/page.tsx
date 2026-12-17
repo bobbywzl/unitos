@@ -260,15 +260,6 @@ export default async function SignInPage({
                           className={inputCls}
                         />
                         <UnitosButton label={t("signin.startNow")} />
-                        {/* Someone with an account sees where to go at once:
-                            a button as tall as Start now, right under it, on
-                            every device and in the app. */}
-                        <Link
-                          href="/signin?mode=in"
-                          className="flex h-[50px] w-full items-center justify-center rounded-full border border-white/25 bg-white/[0.07] text-[15px] font-bold text-ink hover:bg-white/[0.14] active:scale-[0.99]"
-                        >
-                          {t("signin.signIn")}
-                        </Link>
                       </form>
                     )}
                     {emailEnabled() && mode === "in" && (
@@ -324,7 +315,7 @@ export default async function SignInPage({
                         </p>
                       </form>
                     )}
-                    {emailEnabled() && (googleEnabled() || appleEnabled()) && (
+                    {emailEnabled() && (mode === "up" || googleEnabled() || appleEnabled()) && (
                       <div className="my-3.5 flex items-center gap-3 text-[11px] text-sand-600">
                         <span className="h-px flex-1 bg-white/10" />
                         {t("signin.or")}
@@ -332,6 +323,17 @@ export default async function SignInPage({
                       </div>
                     )}
                     <div className="space-y-2.5">
+                      {/* Someone with an account sees where to go at once:
+                          Sign in, first under "or", as tall as Start now,
+                          on every device and in the app. */}
+                      {emailEnabled() && mode === "up" && (
+                        <Link
+                          href="/signin?mode=in"
+                          className="flex h-[50px] w-full items-center justify-center rounded-full border border-white/25 bg-white/[0.07] text-[15px] font-bold text-ink hover:bg-white/[0.14] active:scale-[0.99]"
+                        >
+                          {t("signin.signIn")}
+                        </Link>
+                      )}
                       {googleEnabled() && (
                         <a
                           href="/api/auth/login"
