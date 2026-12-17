@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { api } from "@/lib/api";
 import { dropEarlyKeys, earlyKeysFor, keepEarlyKeys } from "@/lib/docs/early-keys";
@@ -13,6 +13,7 @@ import { useCollab } from "@/components/collab/collab-context";
 import { reportError } from "@/lib/error-log";
 import { ChevronDownIcon, MoreIcon, SpinnerIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 import { clipWords } from "@/lib/markdown-preview";
 import { Logo } from "@/components/logo";
 import { Collapse, Presence } from "@/components/presence";

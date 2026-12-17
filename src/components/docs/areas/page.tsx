@@ -1,7 +1,6 @@
 "use client";
 
 import type { Editor } from "@tiptap/react";
-import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { useLang } from "@/components/lang-provider";
@@ -34,6 +33,7 @@ import { PAGE_EVENT, drawnPageless, pageStore, useDrawnSetup, usePageState, type
 import { WatermarkMark } from "@/components/docs/page/watermark";
 import { WatermarkDialog } from "@/components/docs/page/watermark-dialog";
 import { DEFAULT_PAGE_SETUP } from "@/lib/docs/schema";
+import { useRouter } from "@/lib/held-router";
 import { translatorFor } from "@/lib/i18n/dictionaries";
 
 // The page area (SPEC.md §29): the canvas, the pages, and what sits on and

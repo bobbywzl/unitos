@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { api } from "@/lib/api";
 import {
@@ -19,6 +18,7 @@ import { BOTTOM_STATUS, ProgressBar } from "@/components/progress-bar";
 import { WorkCard, type WorkItem } from "@/components/works/work-card";
 import { ProjectDeck } from "@/components/works/project-deck";
 import { SearchIcon } from "@/components/icons";
+import { useRouter } from "@/lib/held-router";
 import { rememberProjectsView, type ProjectsView } from "@/lib/projects-view";
 import { useEscapeLayer } from "@/lib/escape-layers";
 

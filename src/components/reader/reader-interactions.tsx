@@ -1,10 +1,11 @@
 "use client";
 
 import type { Editor } from "@tiptap/core";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { api } from "@/lib/api";
+import { useRouter } from "@/lib/held-router";
 import { askSimilarLinks } from "@/lib/links/similar-ask";
 import { formatKind, type BlockKind, type FormatKind } from "@/lib/block-kind";
 import { defineKey, defineWord, definableSelection } from "@/lib/define";

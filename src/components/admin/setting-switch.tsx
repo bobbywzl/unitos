@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 
 // An operator switch on the admin pages (lib/settings.ts): billing's
 // (SPEC.md §24) and the import switch (§30). Turn on / Turn off posts {on}

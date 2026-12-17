@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { NotesIcon, SparkleIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
@@ -9,6 +8,7 @@ import { Logo } from "@/components/logo";
 import { PhoneAssistant } from "@/components/phone/phone-assistant";
 import { PhoneNotes } from "@/components/phone/phone-notes";
 import { api } from "@/lib/api";
+import { useRouter } from "@/lib/held-router";
 import { QUEUE_SYNCED_EVENT, rememberPremium } from "@/lib/offline/queue";
 
 // The phone page (SPEC.md §33): the iPhone app's screen. A header with the

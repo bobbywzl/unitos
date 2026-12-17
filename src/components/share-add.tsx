@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useRouter } from "@/lib/held-router";
 import { readNdjson } from "@/lib/ndjson";
 import { parseYouTubeId } from "@/lib/video/youtube";
 import { useT } from "@/components/lang-provider";

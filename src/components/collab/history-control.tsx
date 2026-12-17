@@ -1,7 +1,8 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
+import { useRouter } from "@/lib/held-router";
 import type { HistoryEntry } from "@/lib/types";
 import type { Person } from "@/lib/person";
 import { CollabProvider, useCollab } from "@/components/collab/collab-context";

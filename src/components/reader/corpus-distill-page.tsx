@@ -1,9 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { splitStreamError } from "@/lib/derive/config";
+import { useRouter } from "@/lib/held-router";
 import { isImeKey, useImeGuard } from "@/lib/ime";
 import { quoteMarkdown } from "@/lib/quote-drag";
 import { DISTILL_REGENERATE_MAX, type CorpusDistillation, type CorpusDistillationView } from "@/lib/types";

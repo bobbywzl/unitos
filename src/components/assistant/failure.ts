@@ -1,6 +1,7 @@
 "use client";
 
 import { ApiError } from "@/lib/api";
+import { beginModelCall, endWithBody } from "@/lib/held-router";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 
 // One failure line for the assistant (SPEC.md §7): a request that never
@@ -14,16 +15,24 @@ import type { TFunc } from "@/lib/i18n/dictionaries";
 /** fetch for a call to the model: a dropped connection throws the plain
     line; a server failure (5xx) answers with the plain line as its error. */
 export async function modelFetch(path: string, init: RequestInit, t: TFunc): Promise<Response> {
+  // The call runs until its body ends: a refresh that would load the page
+  // again waits for it (lib/held-router.ts).
+  const end = beginModelCall();
   let res: Response;
   try {
     res = await fetch(path, init);
   } catch (err) {
+    end();
     if (init.signal?.aborted) throw err;
     console.error("assistant request", path, err);
     throw new Error(t("assistant.failedConnection"));
   }
-  if (res.status < 500) return res;
+  if (res.status < 500) {
+    endWithBody(res, end);
+    return res;
+  }
   const raw = await res.text().catch(() => "");
+  end();
   // A line the route worded for the reader (an assistant with no key, 503)
   // keeps its words; a failure (500) or a page from a proxy does not.
   let worded: string | null = null;

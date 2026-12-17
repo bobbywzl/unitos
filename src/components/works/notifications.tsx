@@ -1,12 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useLang, useT } from "@/components/lang-provider";
 import dynamic from "next/dynamic";
 import { NotificationKindChip } from "@/components/notification-kind";
 import { Presence } from "@/components/presence";
+import { useRouter } from "@/lib/held-router";
 
 // The markdown renderer (160KB raw) comes with the dashboard only when a
 // notification shows; the body reads as text until it lands on a soft open.

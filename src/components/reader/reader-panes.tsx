@@ -1,11 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "@/components/lang-provider";
 import type { Imported } from "@/components/docs/docs-editor";
 import { importLineParts } from "@/components/docs/import-line";
+import { useRouter } from "@/lib/held-router";
 import { clipWords } from "@/lib/markdown-preview";
 import { Presence } from "@/components/presence";
 import type { TKey } from "@/lib/i18n/dictionaries";

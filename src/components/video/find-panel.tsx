@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { useRouter } from "@/lib/held-router";
 import { useImeGuard } from "@/lib/ime";
 import { SearchIcon, SpinnerIcon } from "@/components/icons";
 import { useCollab } from "@/components/collab/collab-context";

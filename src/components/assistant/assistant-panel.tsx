@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { OPEN_CONVERSATION_EVENT, takeRequestedConversation } from "@/lib/assistant/open-conversation";
@@ -21,6 +20,7 @@ import { splitStreamError, splitStreamPlan } from "@/lib/derive/config";
 import type { DriveConfig } from "@/lib/drive/config";
 import { pickDriveFiles } from "@/lib/drive/picker-client";
 import { DRIVE_ASSISTANT_MIME_TYPES, type DrivePickedFile } from "@/lib/drive/types";
+import { useRouter } from "@/lib/held-router";
 import { useImeGuard } from "@/lib/ime";
 import { imageUrl, refuseImage, uploadImage } from "@/lib/images";
 import type { AssistantAction, ExtractAsk, PlanGroup, SummaryDepth, SummaryLevels } from "@/lib/types";

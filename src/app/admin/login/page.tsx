@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 
 export default function AdminLoginPage() {
   const router = useRouter();

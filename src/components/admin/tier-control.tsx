@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useRouter } from "@/lib/held-router";
 import type { TierState } from "@/lib/tiers";
 import { useT } from "@/components/lang-provider";
 import { TierMark } from "@/components/tier-mark";

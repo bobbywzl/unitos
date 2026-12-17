@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 
 // The block list on the admin accounts page (lib/block.ts). BlockButton sits
 // on one account's card: Block or Unblock, by the account's email. BlockList

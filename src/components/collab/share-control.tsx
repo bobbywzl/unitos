@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { useRouter } from "@/lib/held-router";
 import { isImeKey } from "@/lib/ime";
 import type { NotebookRole, Person } from "@/lib/person";
 import { useCollab } from "@/components/collab/collab-context";

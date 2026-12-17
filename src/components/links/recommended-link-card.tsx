@@ -1,10 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, LINKS_RECOMMENDED_EVENT, type RecommendedLinkNotice } from "@/lib/api";
 import { LinkIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 
 // The recommended link card (SPEC.md §13): a comment, a highlight's note, or
 // a note the reader just saved names another document of the project, so a

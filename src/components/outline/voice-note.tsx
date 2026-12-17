@@ -1,12 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StopIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { ProgressBar } from "@/components/progress-bar";
 import { useOpenDocument } from "@/components/reader/open-document-context";
 import { readThinking } from "@/lib/assistant/thinking";
+import { useRouter } from "@/lib/held-router";
 import { readNdjson } from "@/lib/ndjson";
 import type { VoiceEvent, VoiceStage } from "@/app/api/notes/voice/route";
 import { flushDocument } from "@/components/docs/layer/flush";

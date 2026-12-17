@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 
 // Force a rebuild of one corpus's digest (or all, with no notebookId).
 export function DigestRebuild({ notebookId, label }: { notebookId?: string; label: string }) {

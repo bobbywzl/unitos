@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 
 // The model per feature (lib/feature-models.ts): one row per feature with a
 // select of the role models and Other for any id. A pick saves at once;

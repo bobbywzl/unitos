@@ -1,9 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { splitStreamError } from "@/lib/derive/config";
+import { useRouter } from "@/lib/held-router";
 import { useImeGuard } from "@/lib/ime";
 import { QuestionIcon, StopIcon } from "@/components/icons";
 import { useCollab } from "@/components/collab/collab-context";

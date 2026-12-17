@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/components/lang-provider";
+import { useRouter } from "@/lib/held-router";
 
 // Conversion status under the pages of a handwritten document (SPEC.md §16).
 // Conversion starts on its own at import; this strip shows Converting…, the

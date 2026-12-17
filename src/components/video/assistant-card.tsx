@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { useRouter } from "@/lib/held-router";
 import { useImeGuard } from "@/lib/ime";
 import { useThinking } from "@/components/assistant/thinking-chips";
 import { useWeb } from "@/components/assistant/web-chip";
