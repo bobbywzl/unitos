@@ -88,6 +88,8 @@ await tool("visualize");
 await page.waitForSelector('[data-side-card="explain"] [data-track="visualize-insert"]', { timeout: 120000 });
 await shot("5-visualize-insert");
 await page.locator('[data-track="visualize-insert"]').click();
+// The picture is read for its size before it goes in.
+await page.waitForSelector("[data-docs-body] img[src]", { state: "attached", timeout: 15000 }).catch(() => null);
 await page.waitForTimeout(1200);
 const image = await page.evaluate(() => {
   const img = document.querySelector("[data-docs-body] img[src]");
