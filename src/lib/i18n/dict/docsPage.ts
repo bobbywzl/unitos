@@ -34,6 +34,11 @@ export const en = {
   keepPages: "Keep pages",
   reflowAsk: "The pages are drawn at {n}% to fit this pane.",
   reflowOn: "Read pageless: the words wrap to the pane. Editing shows the pages.",
+  // A PDF import's own pages in place of its text (page/original.tsx).
+  original: "Original",
+  originalText: "Text",
+  viewOriginal: "View original",
+  viewText: "View text",
   textWidthNarrow: "Text width: Narrow",
   textWidthMedium: "Text width: Medium",
   textWidthWide: "Text width: Wide",

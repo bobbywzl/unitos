@@ -38,6 +38,7 @@ import { SuggestLayer } from "@/components/docs/suggest/layer";
 import { PageBanner, PageCanvas, PageRuler } from "@/components/docs/areas/page";
 import { StatusPopup } from "@/components/docs/page/status-popup";
 import { scrollParent } from "@/components/docs/page/geometry";
+import { OriginalPages, OriginalSwitch, useOriginal } from "@/components/docs/page/original";
 import { PAGE_EVENT, drawnSetup, pageStore, useOutlineRoom, useSaveState } from "@/components/docs/page/store";
 import { TypingLayer } from "@/components/docs/areas/typing";
 import { VersionHistory, VersionHistoryButton } from "@/components/docs/versions/version-history";
@@ -745,6 +746,11 @@ export function DocsEditor({
   // Pages to pageless and back keep the block at the reading line in view.
   useKeepPlace(editor, shownSetup.pageless ? "pageless" : "pages");
 
+  // A PDF import may show the PDF's own pages in place of its text
+  // (page/original.tsx): a view of this tab; the document stays as it is.
+  const pdfImport = imported?.kind === "pdf";
+  const [original, chooseOriginal] = useOriginal(editor, documentId, pdfImport, shellRef);
+
   // The QA scripts drive the editor directly in development.
   useEffect(() => {
     if (process.env.NODE_ENV === "production" || !editor) return;
@@ -985,6 +991,7 @@ export function DocsEditor({
     [editor],
   );
 
+  const switchInRow = pdfImport && headerHidden;
   // The areas take a locked import as a page they may not edit: no
   // suggestions to settle, no version to restore. They get the saved setup
   // and whether its pages are drawn pageless, never a drawn setup to save.
@@ -1004,6 +1011,9 @@ export function DocsEditor({
     () =>
       area && (
         <ModeLock.Provider value={locked ? "api.importShared" : null}>
+          {/* The Original view has no text to format: the toolbar and the
+              ruler keep their state and leave the header. */}
+          <div style={{ display: original ? "none" : "contents" }}>
           <DocsToolbar
             editor={area.editor}
             header={hfEditor}
@@ -1025,16 +1035,27 @@ export function DocsEditor({
             onInsertImage={insertImage}
           />
           {!narrow && <PageRuler {...area} />}
+          </div>
           {/* The Unitos tools: under the toolbar's right end, over the
               canvas, so the page does not move down. */}
-          {hasAi && (
-            <div className="docs-unitos-row">
-              <LiveSlot live={aiLive} />
+          {(hasAi || switchInRow) && (
+            <div
+              className="docs-unitos-row"
+              // Read aloud and Collapse work on the text: from the Original
+              // view a press on one shows the text first.
+              onClickCapture={(e) => {
+                if (original && !(e.target as Element).closest(".docs-original-switch")) chooseOriginal(false);
+              }}
+            >
+              {/* A pane without the title row (a phone, a split view) keeps
+                  the switch here. */}
+              {switchInRow && <OriginalSwitch on={original} onChoose={chooseOriginal} />}
+              {hasAi && <LiveSlot live={aiLive} />}
             </div>
           )}
         </ModeLock.Provider>
       ),
-    [area, hfEditor, mode, setMode, locked, canEdit, zoom, shownSetup.pageless, hasAi, aiLive, headerHidden, insertImage, writable, saveLive, outlineRoom, narrow],
+    [area, hfEditor, mode, setMode, locked, canEdit, zoom, shownSetup.pageless, hasAi, aiLive, headerHidden, insertImage, writable, saveLive, outlineRoom, narrow, original, chooseOriginal, switchInRow],
   );
   const pages = useMemo(
     () =>
@@ -1084,6 +1105,7 @@ export function DocsEditor({
       data-import={imported?.kind}
       data-reflow={reflowing ? (reflowed ? "pageless" : "pages") : undefined}
       data-full-screen={fullScreen || undefined}
+      data-original={pdfImport ? (original ? "on" : "off") : undefined}
     >
       <div className="docs-header" data-edit-control data-away={away || undefined}>
         {/* A pane of a split view: the pane header (reader-interactions.tsx)
@@ -1104,6 +1126,7 @@ export function DocsEditor({
               }}
             />
             {imported && <ImportLine imported={imported} />}
+            {pdfImport && <OriginalSwitch on={original} onChoose={chooseOriginal} />}
           </div>
         )}
         {/* Hidden, not taken away, in full screen: the toolbar's keys still answer. */}
@@ -1128,8 +1151,16 @@ export function DocsEditor({
           )
         }
       >
-        {pages}
+        {/* The text keeps its place and its size under the Original view:
+            unseen and clipped, never taken away, so the page editor's
+            measures and the reader's unsaved words stay. */}
+        <div className="docs-text-view" aria-hidden={original || undefined}>
+          {pages}
+        </div>
       </PageBanner.Provider>
+      {pdfImport && original && imported && (
+        <OriginalPages documentId={documentId} pages={imported.pages} pdfPages={imported.pdfPages ?? null} setup={pageSetup} />
+      )}
       <CollapsedView editor={editor} collapse={collapse} highlightsByBlock={highlightsByBlock} editing={editing} />
       {footer}
     </div>

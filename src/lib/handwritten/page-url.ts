@@ -10,3 +10,9 @@ export const PAGE_RENDER_REV = 2;
 export function pageImageUrl(documentId: string, blockId: string): string {
   return `/api/documents/${documentId}/page/${blockId}?r=${PAGE_RENDER_REV}`;
 }
+
+/** One page of a PDF import's stored file as the PDF draws it: the Original
+    view (SPEC.md §30). page is the PDF's own page number, 1-based. */
+export function originalPageUrl(documentId: string, page: number): string {
+  return `/api/documents/${documentId}/original/${page}?r=${PAGE_RENDER_REV}`;
+}

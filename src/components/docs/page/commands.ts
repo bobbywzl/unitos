@@ -43,6 +43,14 @@ const reflowOf = (editor: Editor): "pageless" | "pages" | null => {
   return reflow === "pageless" || reflow === "pages" ? reflow : null;
 };
 
+/** A PDF import's view (page/original.tsx): its own pages or its text; null
+    for every other page. */
+const originalOf = (editor: Editor): "on" | "off" | null => {
+  const shell = editor.view.dom.closest<HTMLElement>("[data-docs-editor]");
+  const original = shell?.dataset.original;
+  return original === "on" || original === "off" ? original : null;
+};
+
 const editHeader = (area: HeaderArea) => (editor: Editor) => fireDocs(editor, PAGE_EVENT.editHeader, { area } satisfies EditHeaderDetail);
 
 const TEXT_WIDTH_LABELS = {
@@ -159,6 +167,24 @@ registerDocsCommands([
     keywords: ["pages", "pageless", "reflow"],
     run: (editor) => fireDocs(editor, PAGE_EVENT.reflow, false),
     enabled: (editor) => reflowOf(editor) === "pageless",
+  },
+  {
+    // A PDF import: the PDF's own pages in place of the text, a view of
+    // this browser tab that the document never stores (page/original.tsx).
+    id: "page:view-original",
+    label: "docsPage.viewOriginal",
+    menu: "view",
+    keywords: ["original", "pdf", "pages", "layout", "source"],
+    run: (editor) => fireDocs(editor, PAGE_EVENT.original, true),
+    enabled: (editor) => originalOf(editor) === "off",
+  },
+  {
+    id: "page:view-text",
+    label: "docsPage.viewText",
+    menu: "view",
+    keywords: ["text", "original", "pdf", "editable"],
+    run: (editor) => fireDocs(editor, PAGE_EVENT.original, false),
+    enabled: (editor) => originalOf(editor) === "on",
   },
   ...(["narrow", "medium", "wide", "full"] as const).map((width) => ({
     id: `page:text-width-${width}`,
