@@ -11,10 +11,11 @@ import { belowSlot, marginPlace, pageGeometry, paneReach, slotAt } from "@/compo
 import { setCardsUnderWords } from "@/components/docs/suggest/under-words";
 import { applyAssistantOps, type Landing } from "@/components/docs/suggest/assistant";
 import { SuggestionCard, focusSuggestionCard } from "@/components/docs/suggest/card";
+import { SettlePill } from "@/components/docs/suggest/settle-pill";
 import { ReviewPanel } from "@/components/docs/suggest/review";
 import { DOCS_EVENT, fireDocs } from "@/components/docs/typing/events";
 import type { TKey } from "@/lib/i18n/dictionaries";
-import { assistantAuthor, type ResolvedOp } from "@/lib/docs/assistant-suggestions";
+import { ASSISTANT_SUGGEST, assistantAuthor, isAssistantAuthor, type ResolvedOp } from "@/lib/docs/assistant-suggestions";
 import { suggestionAuthor } from "@/lib/docs/schema";
 import { personColor } from "@/lib/person";
 import type { SuggestCommand } from "@/lib/prompts/suggest";
@@ -386,7 +387,8 @@ export function SuggestLayer({ editor, canEdit, editing, suggesting }: DocsAreaP
   const colors = useMemo(
     () =>
       [...new Set(ids.map(suggestionAuthor))].map(
-        (author) => `.docs-prose [data-author="${CSS.escape(author)}"]{--docs-suggest:${authorOf(author)?.color ?? personColor(author)}}`,
+        (author) =>
+          `.docs-prose [data-author="${CSS.escape(author)}"]{--docs-suggest:${isAssistantAuthor(author) ? ASSISTANT_SUGGEST : (authorOf(author)?.color ?? personColor(author))}}`,
       ),
     [ids, authorOf],
   );
@@ -400,6 +402,7 @@ export function SuggestLayer({ editor, canEdit, editing, suggesting }: DocsAreaP
         {[...colors, active && !viewing ? `.docs-prose [data-suggestion="${CSS.escape(active)}"]{--docs-suggest-tint:24%}` : ""].join("\n")}
       </style>
       {column && !viewing && createPortal(cards, column)}
+      {active && canSettle && isAssistantAuthor(suggestionAuthor(active)) && <SettlePill key={active} editor={editor} id={active} />}
       {review && reviewShown && header && !viewing && (
         <ReviewPanel
           editor={editor}

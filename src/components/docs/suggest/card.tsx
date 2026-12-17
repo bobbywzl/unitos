@@ -14,7 +14,7 @@ import { useCardsUnderWords } from "@/components/docs/suggest/under-words";
 import { blockStyle } from "@/components/docs/toolbar/styles";
 import { STYLE_LABEL } from "@/components/docs/toolbar/styles-menu";
 import { useLang, useT } from "@/components/lang-provider";
-import { askerOf, isAssistantAuthor } from "@/lib/docs/assistant-suggestions";
+import { askerOf, ASSISTANT_SUGGEST, isAssistantAuthor } from "@/lib/docs/assistant-suggestions";
 import { suggestionAuthor, suggestionTime, type RichMark } from "@/lib/docs/schema";
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
 import { personColor, type Person } from "@/lib/person";
@@ -317,7 +317,7 @@ export const SuggestionCard = memo(function SuggestionCard({
     e.stopPropagation();
     editor.view.focus();
   };
-  const style = { borderColor: person?.color ?? personColor(author) };
+  const style = { borderColor: isAssistantAuthor(author) ? ASSISTANT_SUGGEST : (person?.color ?? personColor(author)) };
   if (!active || under) {
     const settleHere = active && canSettle;
     return (

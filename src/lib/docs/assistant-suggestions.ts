@@ -9,6 +9,9 @@ import { suggestionAuthor } from "@/lib/docs/suggestion-id";
 export const ASSISTANT_AUTHOR_PREFIX = "assistant-";
 export const assistantAuthor = (userId: string): string => `${ASSISTANT_AUTHOR_PREFIX}${userId}`;
 export const isAssistantAuthor = (author: string): boolean => author.startsWith(ASSISTANT_AUTHOR_PREFIX);
+/** The color the assistant's suggestions draw in, in the text and on their
+    cards' edge: teal (css/suggest.css). */
+export const ASSISTANT_SUGGEST = "var(--docs-assistant-suggest)";
 /** The account that asked ("" when the author is not the assistant). */
 export const askerOf = (author: string): string => (isAssistantAuthor(author) ? author.slice(ASSISTANT_AUTHOR_PREFIX.length) : "");
 /** A suggestion id ("<author>.<ms>") the assistant made. */
