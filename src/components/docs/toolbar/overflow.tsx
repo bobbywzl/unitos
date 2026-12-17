@@ -8,8 +8,8 @@ import { OPEN_MENU_EVENT, Sep, ToolbarEditor } from "@/components/docs/toolbar/c
 // The toolbar's row (SPEC.md §29). When the controls do not fit, the right
 // end's captions fold first — a Unitos tool to its symbol, then the mode's
 // name — then whole groups move into More (⋯), the least used first (each
-// group's `fold`), so Bold and the lists stay on the row while Zoom, Paint
-// format and voice typing fold. The row is one Tab stop: Left and Right move
+// group's `fold`), so the size, Bold, the font and the styles stay on the row
+// while Zoom, Paint format and voice typing fold. The row is one Tab stop: Left and Right move
 // between controls, Escape goes back to the page.
 
 export type ToolbarGroup = {

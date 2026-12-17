@@ -667,15 +667,17 @@ export function DocsToolbar({
         {
           key: "styles",
           sep: true,
-          fold: 40,
+          fold: 78,
           menus: ["styles"],
           content: bodyOnly(<StylesSelect editor={editor} style={s.style} styles={s.styles} onBorders={() => setDialog("borders")} />),
         },
-        { key: "font", sep: true, fold: 30, menus: ["font"], content: <FontSelect editor={target} font={s.font} /> },
+        { key: "font", sep: true, fold: 80, menus: ["font"], content: <FontSelect editor={target} font={s.font} /> },
         {
           key: "size",
           sep: true,
-          fold: 35,
+          // The size folds last of the format controls: a narrow pane
+          // keeps it on the row.
+          fold: 95,
           content: (
             <div className="docs-size">
               {button(A.sizeDown)}
