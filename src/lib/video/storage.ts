@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
+import { deleteObject, fileStoreOn, getObject, getObjectRange, MIN_PART_BYTES, objectSize, putObjectParts } from "@/lib/file-store";
 
-// Server-side video and audio storage (SPEC.md §11): bytes live in VideoChunk
+// Server-side video and audio storage (SPEC.md §11): bytes live in the file
+// store when VideoAsset.storageKey is set, else in VideoChunk
 // rows of one uniform chunkSize (the upload staging slice size), so a byte
 // range maps straight to chunk indices and streams without assembling the file
 // in memory.
@@ -203,13 +205,38 @@ export function parseByteRange(header: string | null, size: number): ByteRange {
   return { kind: "range", start, end };
 }
 
-// Stream bytes [start, end] (inclusive) of a video, one stored chunk per pull.
+// Where a recording's bytes are: the file store's object when storageKey is
+// set, else its VideoChunk rows.
+export type StoredVideo = { id: string; chunkSize: number; storageKey: string | null };
+
+// Stream bytes [start, end] (inclusive) of a video: from the file store's
+// object, else one stored chunk per pull.
 export function videoByteStream(
-  videoId: string,
-  chunkSize: number,
+  video: StoredVideo,
   start: number,
   end: number,
 ): ReadableStream<Uint8Array> {
+  const { id: videoId, chunkSize, storageKey } = video;
+  if (storageKey) {
+    // The store answers when the first bytes are asked for, so the response
+    // can start at once.
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+    return new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          reader ??= (await getObjectRange(storageKey, start, end)).getReader();
+          const { done, value } = await reader.read();
+          if (done) controller.close();
+          else controller.enqueue(value);
+        } catch (err) {
+          controller.error(err);
+        }
+      },
+      async cancel() {
+        await reader?.cancel().catch(() => {});
+      },
+    });
+  }
   let index = Math.floor(start / chunkSize);
   let offset = start - index * chunkSize;
   let remaining = end - start + 1;
@@ -235,4 +262,80 @@ export function videoByteStream(
       if (remaining <= 0) controller.close();
     },
   });
+}
+
+/** A recording's bytes whole, in memory: for a transcription. */
+export async function videoBytes(video: { id: string; storageKey: string | null }): Promise<Uint8Array<ArrayBuffer>> {
+  if (video.storageKey) return getObject(video.storageKey);
+  const chunks = await db.videoChunk.findMany({
+    where: { videoId: video.id },
+    orderBy: { index: "asc" },
+    select: { data: true },
+  });
+  const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.data.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk.data, offset);
+    offset += chunk.data.length;
+  }
+  return bytes;
+}
+
+// The staged chunks of an upload as parts of one size for the file store:
+// as many chunks to a part as reach the store's smallest part.
+async function* stagedParts(uploadId: string, chunkCount: number, chunkBytes: number): AsyncGenerator<Uint8Array> {
+  const perPart = Math.ceil(MIN_PART_BYTES / chunkBytes);
+  for (let from = 0; from < chunkCount; from += perPart) {
+    const rows = await db.uploadChunk.findMany({
+      where: { uploadId, index: { gte: from, lt: Math.min(from + perPart, chunkCount) } },
+      orderBy: { index: "asc" },
+      select: { data: true },
+    });
+    const part = new Uint8Array(rows.reduce((n, row) => n + row.data.length, 0));
+    let offset = 0;
+    for (const row of rows) {
+      part.set(row.data, offset);
+      offset += row.data.length;
+    }
+    yield part;
+  }
+}
+
+/** Keep a new recording's bytes: the staged chunks of an upload become the
+    asset's bytes. With the file store set they go there as one object; with
+    it unset, or when it refuses, they are copied to VideoChunk rows, so the
+    upload is kept either way. The staged rows are left for the caller to
+    remove. Throws when neither holds every chunk. */
+export async function keepVideoBytes(
+  asset: { id: string; mimeType: string },
+  uploadId: string,
+  chunkCount: number,
+  chunkBytes: number,
+): Promise<void> {
+  if (fileStoreOn()) {
+    const key = `video/${asset.id}`;
+    try {
+      let sent = 0;
+      const parts = async function* () {
+        for await (const part of stagedParts(uploadId, chunkCount, chunkBytes)) {
+          sent += part.length;
+          yield part;
+        }
+      };
+      await putObjectParts(key, asset.mimeType, parts());
+      const kept = await objectSize(key);
+      if (kept !== sent) throw new Error(`File store: kept ${kept} of ${sent} bytes`);
+      await db.videoAsset.update({ where: { id: asset.id }, data: { storageKey: key } });
+      return;
+    } catch (err) {
+      console.error("[file-store] a recording stays in the database:", err);
+      await deleteObject(key).catch(() => {});
+    }
+  }
+  await db.$executeRaw`
+    INSERT INTO "VideoChunk" ("id", "videoId", "index", "data")
+    SELECT gen_random_uuid()::text, ${asset.id}, "index", "data"
+    FROM "UploadChunk" WHERE "uploadId" = ${uploadId}`;
+  const copied = await db.videoChunk.count({ where: { videoId: asset.id } });
+  if (copied !== chunkCount) throw new Error("The recording's bytes were not all copied");
 }

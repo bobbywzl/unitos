@@ -15,7 +15,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ documentId: str
   const { documentId } = await ctx.params;
   const asset = await db.videoAsset.findUnique({
     where: { documentId },
-    select: { id: true, kind: true, mimeType: true, size: true, chunkSize: true },
+    select: { id: true, kind: true, mimeType: true, size: true, chunkSize: true, storageKey: true },
   });
   if (!asset) return NextResponse.json({ error: t("api.videoNotFound") }, { status: 404 });
   if (asset.kind !== "UPLOAD" || asset.mimeType === null || asset.size === null || asset.chunkSize === null) {
@@ -36,7 +36,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ documentId: str
   }
   const start = range.kind === "range" ? range.start : 0;
   const end = range.kind === "range" ? range.end : asset.size - 1;
-  return new Response(videoByteStream(asset.id, asset.chunkSize, start, end), {
+  return new Response(videoByteStream({ id: asset.id, chunkSize: asset.chunkSize, storageKey: asset.storageKey }, start, end), {
     status: range.kind === "range" ? 206 : 200,
     headers: {
       ...sharedHeaders,

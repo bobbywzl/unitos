@@ -579,6 +579,7 @@ model VideoAsset {
   mimeType         String?          // kind UPLOAD only
   size             Int?             // kind UPLOAD only
   chunkSize        Int?             // kind UPLOAD only
+  storageKey       String?          // kind UPLOAD only: the object in the file store that holds the bytes; null = the bytes are in VideoChunk rows
   duration         Float?           // seconds; written by the client after metadata loads
   width            Int?
   height           Int?
@@ -605,7 +606,7 @@ enum TranscriptStatus { NONE PENDING READY FAILED }
 - The upload box takes a video or audio file (mp4/webm/ogg/mov or mp3/m4a/aac/wav/flac/ogg) or a YouTube link in its URL box. A file becomes kind `UPLOAD` (an audio/* sniff makes it an audio document); a YouTube link becomes kind `YOUTUBE` (title from oEmbed, no bytes stored; the same video added again is a separate document, asked first by `youtubeId`, §15). A YouTube link pasted into Add URL lands in the same path.
 - Every video document has exactly one `VIDEO` block at order 0. Video anchors point at it when no transcript block fits.
 - Transcript lines are `TRANSCRIPT` blocks with `Block.startTime`/`Block.endTime` (seconds). Same text machinery as every other block.
-- Upload bytes live in `VideoChunk` rows, streamed by `GET /api/video/[documentId]` with HTTP Range support so the scrubber seeks without downloading the file. 200 MB cap per video. Postgres holds the bytes for the same reason it holds PDF bytes: zero-config deploys. Blob storage is the upgrade path, not a v1 requirement.
+- Upload bytes live in `VideoChunk` rows, streamed by `GET /api/video/[documentId]` with HTTP Range support so the scrubber seeks without downloading the file. 200 MB cap per video. Postgres holds the bytes for the same reason it holds PDF bytes: zero-config deploys. Blob storage is the upgrade path, not a v1 requirement. The file store is that path: with `STORAGE_ENDPOINT`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, and `STORAGE_SECRET_ACCESS_KEY` set (any S3-compatible store; `lib/file-store.ts`), a new recording's bytes go to the file store as one object, `video/<asset id>`, and `VideoAsset.storageKey` names it. With the file store unset, or when it refuses the write, the bytes go to `VideoChunk` rows as before, so an upload is kept either way. A recording added before the file store was set stays in its `VideoChunk` rows and plays from there. The same route streams both. Nothing removes an object or a `VideoChunk` row on its own.
 - A YouTube video plays through the IFrame player behind the same overlay, controls, markers, and Visual strip. Its frame cannot be drawn from the iframe (cross-origin), so the real frame comes from the storyboard sheets YouTube publishes for its scrubber, proxied through this origin so the canvas stays readable. Those frames feed both the Visual cards and Explain.
 
 ### Time anchors (§5 extended)
