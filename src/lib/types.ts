@@ -280,6 +280,25 @@ export type LinkIn = {
 
 /** One entry of the History panel: a NotebookEvent (note and section removals,
     detachments) or a BlockEdit (document edits and links), merged newest first. */
+/** What a NOTE_REMOVE entry deleted. */
+export type HistorySubject = "note" | "conversation" | "annotation" | AnnotationItem["kind"];
+/** What a BlockEdit entry is on: the block's type, in the reader's words. */
+export type HistoryPart =
+  | "paragraph"
+  | "heading"
+  | "listItem"
+  | "tableCell"
+  | "table"
+  | "figure"
+  | "equation"
+  | "code"
+  | "divider"
+  | "line"
+  | "slide"
+  | "sheet"
+  | "page"
+  | "blankLine";
+
 export type HistoryEntry = {
   id: string;
   userId: string | null;
@@ -317,6 +336,18 @@ export type HistoryEntry = {
   // (lib/notes/removed.ts); restored once it is back.
   restorable?: boolean;
   restored?: boolean;
+  // NOTE_REMOVE entries: what was deleted (lib/history/subject.ts): a note,
+  // or an annotation by its kind. A note row holds both, so the entry says
+  // which. "annotation": an annotation whose kind was not kept.
+  subject?: HistorySubject;
+  // NOTE_REMOVE entries: the words the note or annotation was anchored to.
+  quote?: string;
+  // NOTE_REMOVE entries: the color of a deleted highlight.
+  color?: string | null;
+  // SECTION_REMOVE entries: how many notes went with the section.
+  noteCount?: number;
+  // BlockEdit entries: what the edit is on (lib/history/subject.ts).
+  part?: HistoryPart;
   // DOCUMENT_DETACH entries: the removed document, while it is out of the
   // project and still exists, so the row can offer Add back.
   addBackDocumentId?: string;

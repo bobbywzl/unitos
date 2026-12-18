@@ -3,7 +3,7 @@
 import { useParams } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "@/lib/held-router";
-import type { HistoryEntry } from "@/lib/types";
+import type { AnnotationItem, HistoryEntry, HistoryPart } from "@/lib/types";
 import type { Person } from "@/lib/person";
 import { CollabProvider, useCollab } from "@/components/collab/collab-context";
 import { PersonBadge } from "@/components/collab/person-badge";
@@ -14,37 +14,62 @@ import { markdownPreview } from "@/lib/markdown-preview";
 import { api } from "@/lib/api";
 import { refreshWhenOnline } from "@/lib/offline/queue";
 import { tellNoteBack } from "@/lib/notes/undo-pill";
+import { ANNOTATION_KIND_KEY, LINK_KIND_VAR, annotationKindColor } from "@/lib/annotations/kind";
+import { editDiff } from "@/lib/history/diff";
+import { AnnotationKindIcon } from "@/components/annotation-kind-icon";
+import { CommentIcon, EditsIcon, FolderIcon, LinkIcon, NotesIcon, PageIcon } from "@/components/icons";
 
 // One page of History rows (lib/history/list.ts HISTORY_PAGE): a first page
 // this long may have older rows under it.
 const HISTORY_PAGE = 100;
 
-const KIND_KEY: Record<HistoryEntry["kind"], TKey> = {
-  TEXT_EDIT: "panes.historyTextEdit",
-  BLOCK_ADD: "panes.historyBlockAdd",
-  BLOCK_REMOVE: "panes.historyBlockRemove",
-  BLOCK_MOVE: "panes.historyBlockMove",
-  FORMAT: "panes.historyFormat",
-  STYLE: "panes.historyStyle",
-  LINE_JOIN: "panes.historyLineJoin",
-  LINE_SPLIT: "panes.historyLineSplit",
-  SPEAKER: "panes.historySpeaker",
-  LINK_ADD: "panes.historyLinkAdd",
-  LINK_REMOVE: "panes.historyLinkRemove",
-  NOTE_REMOVE: "panes.historyNoteRemove",
-  SECTION_REMOVE: "panes.historySectionRemove",
-  DOCUMENT_DETACH: "panes.historyDocumentDetach",
-  NOTE_MERGE: "panes.historyNoteMerge",
-  REPARSE: "panes.historyReparse",
+// What an entry's head says: what it is about, then what was done to it.
+// The action's words and its tone: red for what went, sage for what came.
+type Tone = "gone" | "new" | "plain";
+const ACTION: Record<HistoryEntry["kind"], { key: TKey; tone: Tone }> = {
+  TEXT_EDIT: { key: "panes.historyDidEdit", tone: "plain" },
+  BLOCK_ADD: { key: "panes.historyDidAdd", tone: "new" },
+  BLOCK_REMOVE: { key: "panes.historyDidRemove", tone: "gone" },
+  BLOCK_MOVE: { key: "panes.historyDidMove", tone: "plain" },
+  FORMAT: { key: "panes.historyDidFormat", tone: "plain" },
+  STYLE: { key: "panes.historyDidStyle", tone: "plain" },
+  LINE_JOIN: { key: "panes.historyDidJoin", tone: "plain" },
+  LINE_SPLIT: { key: "panes.historyDidSplit", tone: "plain" },
+  SPEAKER: { key: "panes.historyDidSpeaker", tone: "plain" },
+  LINK_ADD: { key: "panes.historyDidAdd", tone: "new" },
+  LINK_REMOVE: { key: "panes.historyDidRemove", tone: "gone" },
+  NOTE_REMOVE: { key: "panes.historyDidDelete", tone: "gone" },
+  SECTION_REMOVE: { key: "panes.historyDidDelete", tone: "gone" },
+  DOCUMENT_DETACH: { key: "panes.historyDidRemove", tone: "gone" },
+  NOTE_MERGE: { key: "panes.historyDidMerge", tone: "plain" },
+  REPARSE: { key: "panes.historyDidReparse", tone: "plain" },
+};
+const TONE_CLASS: Record<Tone, string> = {
+  gone: "history-did history-did-gone",
+  new: "history-did history-did-new",
+  plain: "history-did",
 };
 
-const REMOVALS = new Set<HistoryEntry["kind"]>([
-  "BLOCK_REMOVE",
-  "LINK_REMOVE",
-  "NOTE_REMOVE",
-  "SECTION_REMOVE",
-  "DOCUMENT_DETACH",
-]);
+const PART_KEY: Record<HistoryPart, TKey> = {
+  paragraph: "panes.historyPartParagraph",
+  heading: "panes.historyPartHeading",
+  listItem: "panes.historyPartListItem",
+  tableCell: "panes.historyPartTableCell",
+  table: "panes.historyPartTable",
+  figure: "panes.historyPartFigure",
+  equation: "panes.historyPartEquation",
+  code: "panes.historyPartCode",
+  divider: "panes.historyPartDivider",
+  line: "panes.historyPartLine",
+  slide: "panes.historyPartSlide",
+  sheet: "panes.historyPartSheet",
+  page: "panes.historyPartPage",
+  blankLine: "panes.historyPartBlankLine",
+};
+
+const ANNOTATION_KINDS = new Set<string>(["comment", "highlight", "explain", "simplify", "analyze", "visualize", "assistant"]);
+const isAnnotationKind = (subject: string | undefined): subject is AnnotationItem["kind"] =>
+  !!subject && ANNOTATION_KINDS.has(subject);
 
 // FORMAT and STYLE meta values are wire data; these map them to display
 // labels. Unknown values show raw.
@@ -320,24 +345,41 @@ export function HistoryPanel({
     return () => router.push(href);
   };
 
-  // What an edit changed, as the row's words: the words before struck and
-  // the words after, a format's two names, a style and its words, a move's
-  // new place. A deletion's words are struck; any other row shows its
-  // snippet as the reader sees the text (markdown markers off).
-  const struck = "text-sand-500 line-through decoration-sand-400";
+  // What an edit changed, as the panel's words: the change alone, what
+  // went struck on red and what came on sage, with a few words each side; a
+  // format's two names, a style and its words, a move's new place. A
+  // deleted note or annotation shows the words it was anchored to, then its
+  // text, as the reader sees the text (markdown markers off).
   const words = (entry: HistoryEntry): React.ReactNode => {
     const edit = entry.edit;
     const meta = edit?.meta ?? null;
     if (edit) {
       switch (entry.kind) {
-        case "TEXT_EDIT":
+        case "TEXT_EDIT": {
+          // The change alone, with a few words each side to place it.
+          const parts = editDiff(markdownPreview(edit.before ?? ""), markdownPreview(edit.after ?? ""));
+          if (parts.length === 0) return markdownPreview(edit.after ?? edit.before ?? "") || null;
+          return parts.map((part, n) =>
+            part.kind === "removed" ? (
+              <del key={n} className="history-del">
+                {part.text}
+              </del>
+            ) : part.kind === "added" ? (
+              <ins key={n} className="history-ins">
+                {part.text}
+              </ins>
+            ) : (
+              part.text
+            ),
+          );
+        }
         case "LINE_JOIN":
         case "LINE_SPLIT":
           return (
             <>
-              {edit.before && <span className={struck}>{markdownPreview(edit.before)}</span>}
+              {edit.before && <del className="history-del">{markdownPreview(edit.before)}</del>}
               {edit.before && edit.after ? " " : null}
-              {edit.after && markdownPreview(edit.after)}
+              {edit.after && <ins className="history-ins">{markdownPreview(edit.after)}</ins>}
             </>
           );
         case "FORMAT":
@@ -357,7 +399,7 @@ export function HistoryPanel({
         case "LINK_REMOVE":
           return (
             <>
-              <span className={entry.kind === "LINK_REMOVE" ? struck : ""}>{meta?.quotedText ?? ""}</span>
+              <span className="history-quote">{meta?.quotedText ?? ""}</span>
               {` → ${meta?.toTitle ?? t("panels.documentFallback")}`}
             </>
           );
@@ -367,14 +409,61 @@ export function HistoryPanel({
           break;
       }
     }
-    const snippet = entry.content ? markdownPreview(entry.content) : "";
-    if (!snippet) return null;
-    return REMOVALS.has(entry.kind) ? <span className={struck}>{snippet}</span> : snippet;
+    // A visualization's text is its drawing's code: the quote says it.
+    const snippet = entry.content && entry.subject !== "visualize" ? markdownPreview(entry.content) : "";
+    // A deleted note or annotation: the words it was anchored to, then its text.
+    const quote = entry.kind === "NOTE_REMOVE" && entry.quote ? markdownPreview(entry.quote) : "";
+    if (!snippet && !quote) return null;
+    return (
+      <>
+        {quote && <span className="history-quote">{quote}</span>}
+        {snippet && snippet !== quote && (quote ? <span className="block">{snippet}</span> : snippet)}
+      </>
+    );
   };
 
+  // The head of a panel: what the entry is about — its symbol and its name,
+  // in its color — then what was done. A deleted annotation names itself an
+  // annotation and its kind, in the kind color; a note is a note.
+  const subjectOf = (entry: HistoryEntry): { icon: React.ReactNode; name: string; color?: string } => {
+    switch (entry.kind) {
+      case "NOTE_REMOVE": {
+        const subject = entry.subject ?? "note";
+        if (subject === "note") return { icon: <NotesIcon size={12} />, name: t("panes.historyNote") };
+        if (subject === "conversation") {
+          return { icon: <AnnotationKindIcon kind="assistant" size={12} />, name: t("panes.historyConversation"), color: annotationKindColor("assistant", null) };
+        }
+        if (!isAnnotationKind(subject)) return { icon: <CommentIcon size={12} />, name: t("panes.historyAnnotation") };
+        return {
+          icon: subject === "highlight" ? <span className="size-2 rounded-full bg-current" /> : <AnnotationKindIcon kind={subject} size={12} />,
+          name: `${t("panes.historyAnnotation")} · ${t(ANNOTATION_KIND_KEY[subject])}`,
+          color: annotationKindColor(subject, entry.color ?? null),
+        };
+      }
+      case "NOTE_MERGE":
+        return {
+          icon: <NotesIcon size={12} />,
+          name: entry.noteCount ? t("panes.historyNotesCount", { n: entry.noteCount }) : t("panes.historyNotes"),
+        };
+      case "SECTION_REMOVE":
+        return { icon: <FolderIcon size={12} />, name: t("panes.historySection") };
+      case "DOCUMENT_DETACH":
+      case "REPARSE":
+        return { icon: <PageIcon size={12} />, name: t("panes.historyDocument") };
+      case "LINK_ADD":
+      case "LINK_REMOVE":
+        return { icon: <LinkIcon size={12} />, name: t("panes.historyLink"), color: LINK_KIND_VAR };
+      case "LINE_JOIN":
+        return { icon: <EditsIcon size={12} />, name: t("panes.historyLines") };
+      default:
+        return { icon: <EditsIcon size={12} />, name: t(PART_KEY[entry.part ?? "paragraph"]) };
+    }
+  };
+  const NEUTRAL = "var(--sand-500)";
+
   const actionButton =
-    "shrink-0 rounded-full border border-line px-2.5 py-0.5 text-[11px] font-semibold text-clay-800 hover:bg-clay-100 disabled:opacity-60 pointer-coarse:px-3.5 pointer-coarse:py-2";
-  const doneLabel = "shrink-0 text-[11px] font-semibold text-sage-700";
+    "shrink-0 rounded-full bg-clay-100 px-3 py-1 text-[11.5px] font-semibold text-clay-800 hover:bg-clay-200 disabled:opacity-60 pointer-coarse:px-3.5 pointer-coarse:py-2";
+  const doneLabel = "shrink-0 rounded-full bg-sage-100 px-2.5 py-1 text-[11px] font-semibold text-sage-700";
 
   // The one action a row carries, at the right of its name line: Restore a
   // removed note or section, Add back a removed document, and — in the open document,
@@ -454,41 +543,49 @@ export function HistoryPanel({
     return null;
   };
 
-  // Under the words: the document (when the rows span the project) and the
-  // time, on one line.
-  const placeLine = (entry: HistoryEntry) => (
-    <span className="flex min-w-0 gap-1.5 text-[10px] text-sand-500">
-      {entry.documentTitle && scope === "project" && <span className="truncate">{entry.documentTitle}</span>}
+  // The foot of a panel: who, when, and (when the rows span the project)
+  // the document, on one line; the panel's one action at its right.
+  const footLine = (entry: HistoryEntry, action: React.ReactNode) => (
+    <div className="flex min-h-6 items-center gap-1.5 text-[11px] text-sand-600">
+      {badge(entry.userId)}
+      {/* Without sign-in every entry is the local reader's. */}
+      <span className="shrink-0 font-semibold text-sand-800">{nameOf(entry.userId)}</span>
       <span suppressHydrationWarning className="shrink-0">
         {when(entry.createdAt)}
       </span>
-    </span>
+      {entry.documentTitle && scope === "project" && <span className="min-w-0 truncate">· {entry.documentTitle}</span>}
+      {action && <span className="ml-auto flex shrink-0 pl-1">{action}</span>}
+    </div>
   );
   const badge = (id: string | null) => {
     const person = personOf(id);
     return person ? (
-      <PersonBadge person={person} size={20} />
+      <PersonBadge person={person} size={18} />
     ) : (
-      <span className="size-5 shrink-0 rounded-full bg-sand-200" />
+      <span className="size-[18px] shrink-0 rounded-full bg-sand-200" />
     );
   };
 
-  // One entry as a row: the badge, the person and what they did, the
-  // action at the right; under it the words, then the place line; under an
-  // edit, its replies. A row with a place locates it on a press.
+  // One entry as a panel of its own (the kind box, globals.css): the head
+  // band says what the entry is about and what was done; the body holds the
+  // words; the foot says who and when, with the one action at the right;
+  // under an edit, its replies. A panel with a place locates it on a press.
   const row = (entry: HistoryEntry) => {
     const locate = locateOf(entry);
     const text = words(entry);
-    const body = (
-      <>
-        <span className="block truncate text-[12px]">
-          {/* Without sign-in every entry is the local reader's. */}
-          <span className="font-semibold">{nameOf(entry.userId)}</span>{" "}
-          <span className="text-sand-600">{t(KIND_KEY[entry.kind] ?? "panes.historyTextEdit")}</span>
-        </span>
-        {text && <span className="line-clamp-2 text-[11.5px] text-sand-700">{text}</span>}
-        {placeLine(entry)}
-      </>
+    const subject = subjectOf(entry);
+    const action = ACTION[entry.kind] ?? ACTION.TEXT_EDIT;
+    // A section's or a document's title is its panel's words, in bold.
+    const titled = entry.kind === "SECTION_REMOVE" || entry.kind === "DOCUMENT_DETACH";
+    const body = text && (
+      <span
+        className={`line-clamp-4 text-[12.5px] leading-relaxed break-words ${titled ? "font-semibold text-sand-900" : "text-sand-800"}`}
+      >
+        {text}
+        {entry.kind === "SECTION_REMOVE" && typeof entry.noteCount === "number" && (
+          <span className="font-normal text-sand-600"> · {t("panes.historyNotesCount", { n: entry.noteCount })}</span>
+        )}
+      </span>
     );
     // An edit's discussion: every edit that has one, and every edit of the
     // open document, where the Edits tab offered Reply.
@@ -497,26 +594,39 @@ export function HistoryPanel({
         <ReplyThread target={{ blockEditId: entry.id }} replies={entry.edit.replies} />
       ) : null;
     return (
-      <div key={entry.id} data-history-row={entry.id} className="flex items-start gap-2.5">
-        {badge(entry.userId)}
-        <div className="min-w-0 flex-1">
-          {locate ? (
-            <button
-              type="button"
-              onClick={locate}
-              data-track="history-open"
-              data-tip={t("panes.historyOpenTitle")}
-              className="-mx-1.5 -my-0.5 flex w-[calc(100%+12px)] flex-col rounded-lg px-1.5 py-0.5 text-left hover:bg-clay-100"
-            >
-              {body}
-            </button>
-          ) : (
-            <div className="flex flex-col">{body}</div>
-          )}
+      <div
+        key={entry.id}
+        data-history-row={entry.id}
+        data-history-subject={entry.subject ?? entry.part ?? entry.kind}
+        className="kind-box shadow-soft"
+        style={{ "--kind": subject.color ?? NEUTRAL } as React.CSSProperties}
+      >
+        <div className="kind-box-head">
+          <span className="kind-box-name min-w-0">
+            <span className="kind-box-icon">{subject.icon}</span>
+            <span className="truncate">{subject.name}</span>
+          </span>
+          <span className={`ml-auto ${TONE_CLASS[action.tone]}`}>{t(action.key)}</span>
+        </div>
+        <div className="kind-box-body flex flex-col gap-1.5">
+          {body &&
+            (locate ? (
+              <button
+                type="button"
+                onClick={locate}
+                data-track="history-open"
+                data-tip={t("panes.historyOpenTitle")}
+                className="-mx-1.5 -my-0.5 rounded-lg px-1.5 py-0.5 text-left hover:bg-[color-mix(in_srgb,var(--kind)_10%,transparent)]"
+              >
+                {body}
+              </button>
+            ) : (
+              body
+            ))}
+          {footLine(entry, actionOf(entry))}
           {rowError?.id === entry.id && <p className="text-[11px] text-clay-700">{rowError.message}</p>}
           {thread}
         </div>
-        {actionOf(entry)}
       </div>
     );
   };
@@ -579,32 +689,37 @@ export function HistoryPanel({
             const opened = openRuns.has(head.id);
             return (
               <div key={`run-${head.id}`} className="flex flex-col gap-2.5">
-                <div className="flex items-start gap-2.5">
-                  {badge(head.userId)}
-                  <div className="min-w-0 flex-1">
-                    <span className="block truncate text-[12px]">
-                      <span className="font-semibold">{nameOf(head.userId)}</span>{" "}
-                      <span className="text-sand-600">{t("panes.historySmallEdits", { n: item.entries.length })}</span>
+                <div className="kind-box shadow-soft" style={{ "--kind": NEUTRAL } as React.CSSProperties}>
+                  <div className="kind-box-head">
+                    <span className="kind-box-name min-w-0">
+                      <span className="kind-box-icon">
+                        <EditsIcon size={12} />
+                      </span>
+                      <span className="truncate">{t("panes.historySmallEdits", { n: item.entries.length })}</span>
                     </span>
-                    {placeLine(head)}
                   </div>
-                  <button
-                    onClick={() =>
-                      setOpenRuns((prev) => {
-                        const next = new Set(prev);
-                        if (opened) next.delete(head.id);
-                        else next.add(head.id);
-                        return next;
-                      })
-                    }
-                    data-track="history-small-edits"
-                    aria-expanded={opened}
-                    className="shrink-0 text-[11px] font-semibold text-clay-700 hover:text-clay-800"
-                  >
-                    {t(opened ? "panes.historyHideSmall" : "panes.historyShowSmall")}
-                  </button>
+                  <div className="kind-box-body">
+                    {footLine(
+                      head,
+                      <button
+                        onClick={() =>
+                          setOpenRuns((prev) => {
+                            const next = new Set(prev);
+                            if (opened) next.delete(head.id);
+                            else next.add(head.id);
+                            return next;
+                          })
+                        }
+                        data-track="history-small-edits"
+                        aria-expanded={opened}
+                        className={actionButton}
+                      >
+                        {t(opened ? "panes.historyHideSmall" : "panes.historyShowSmall")}
+                      </button>,
+                    )}
+                  </div>
                 </div>
-                {opened && <div className="flex flex-col gap-2.5 pl-4">{item.entries.map(row)}</div>}
+                {opened && <div className="flex flex-col gap-2.5 pl-3">{item.entries.map(row)}</div>}
               </div>
             );
           })}
