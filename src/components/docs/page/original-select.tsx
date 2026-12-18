@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { OriginalMark } from "@/app/api/documents/[documentId]/original-marks/route";
+import { failureLine, modelFetch } from "@/components/assistant/failure";
+import { useThinking } from "@/components/assistant/thinking-chips";
+import { useWeb } from "@/components/assistant/web-chip";
 import { useT } from "@/components/lang-provider";
 import { Markdown } from "@/components/markdown";
 import { HIGHLIGHT_HUES, HUE_DOT, HUE_KEY, type HighlightHue } from "@/components/reader/hues";
@@ -9,9 +12,12 @@ import { STROKE_WIDTH } from "@/components/reader/page-block";
 import { ThinkingIndicator } from "@/components/thinking";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 import { api } from "@/lib/api";
+import { useRemovedNotes } from "@/lib/notes/undo-pill";
+import type { ChatTurn } from "@/lib/conversation";
 import { splitStreamError, splitStreamNote } from "@/lib/derive/config";
 import { useRouter } from "@/lib/held-router";
 import { useImeGuard } from "@/lib/ime";
+import type { AssistantPlan } from "@/lib/types";
 import { regionBounds, regionPathD, strokePathD, type Region } from "@/lib/video/types";
 
 // Selection on the pages of a PDF import's Original view (SPEC.md §30). Three
@@ -24,6 +30,10 @@ import { regionBounds, regionPathD, strokePathD, type Region } from "@/lib/video
 // The region opens the card of a handwritten page (Highlight & ask): Ask,
 // Explain, Comment, a color to keep it as a highlight, and Add to notes. A
 // region anchors by the PDF's page (`Source.page`), so it never orphans.
+// Ask starts a conversation with the assistant in the card: the question,
+// the answer, and a box for the next message. Explain's output continues
+// into a conversation the same way. A press on the region of a conversation
+// opens the card with every turn.
 
 export type OriginalTool = "lasso" | "box" | "highlighter";
 const TOOLS: OriginalTool[] = ["lasso", "box", "highlighter"];
@@ -146,7 +156,12 @@ type Draw =
   // held: a finger or a pen paints while it is down; a mouse paints between
   // two clicks.
   | { tool: "highlighter"; points: Point[]; held: boolean };
-type Answer = { content: string; done: boolean; error: string | null; asked: string | null; noteId: string | null };
+// The conversation in the card. tool: Explain's output and the turns after
+// it (a tool conversation, SPEC.md §21); else the assistant's. live: Explain's
+// output as it streams.
+type Chat = { noteId: string | null; tool: boolean; turns: ChatTurn[]; live: string | null };
+const CHAT_WIDTH = 420;
+const ASK_WIDTH = 344;
 
 const round = ([x, y]: Point): Point => [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
 
@@ -201,19 +216,32 @@ export function OriginalLayer({
   const [pending, setPending] = useState<Region | null>(null);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState<"ask" | "save" | null>(null);
-  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [chat, setChat] = useState<Chat | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const thinking = useThinking();
+  const web = useWeb();
+  // The conversations of this visit, by note: a region opens its
+  // conversation with the turns just sent, before the stored regions are
+  // read again.
+  const removed = useRemovedNotes();
+  const visitRef = useRef(new Map<string, { region: Region; chat: Chat }>());
+  const turnsRef = useRef<HTMLDivElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
   // The page's height in units of its width, times 100: the SVG's viewBox,
   // so a band is as wide down the page as across it.
   const [viewH, setViewH] = useState(141);
+  const [pageW, setPageW] = useState(0);
   useEffect(() => {
     const el = overlayRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const read = () => {
       const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) setViewH((r.height / r.width) * 100);
+      if (r.width > 0 && r.height > 0) {
+        setViewH((r.height / r.width) * 100);
+        setPageW(r.width);
+      }
     };
     read();
     const observer = new ResizeObserver(read);
@@ -227,7 +255,7 @@ export function OriginalLayer({
     abortRef.current?.abort();
     setDraw(null);
     setPending(null);
-    setAnswer(null);
+    setChat(null);
     setError(null);
     setQuestion("");
   }, []);
@@ -295,7 +323,18 @@ export function OriginalLayer({
 
   // The smallest stored mark under a point.
   function markAt([x, y]: Point): OriginalMark | null {
-    const hits = marks
+    const visit: OriginalMark[] = [...visitRef.current]
+      .filter(([noteId]) => !removed.has(noteId) && !marks.some((m) => m.noteId === noteId))
+      .map(([noteId, { region, chat }]) => ({
+        sourceId: noteId,
+        noteId,
+        kind: chat.tool ? "explain" : "assistant",
+        color: null,
+        page,
+        region,
+        turns: chat.turns,
+      }));
+    const hits = [...marks, ...visit]
       .map((m) => ({ m, b: regionBounds(m.region, aspect) }))
       .filter(({ b }) => x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2)
       .sort((a, z) => (a.b.x2 - a.b.x1) * (a.b.y2 - a.b.y1) - (z.b.x2 - z.b.x1) * (z.b.y2 - z.b.y1));
@@ -304,6 +343,16 @@ export function OriginalLayer({
   function openAt(p: Point | undefined) {
     const mark = p ? markAt(p) : null;
     if (!mark) return;
+    // A conversation opens in the card, on its region, with every turn.
+    if ((mark.kind === "assistant" || mark.kind === "explain") && mark.turns) {
+      if (busy !== null) return;
+      onActive();
+      setError(null);
+      setQuestion("");
+      setPending(mark.region);
+      setChat(visitRef.current.get(mark.noteId)?.chat ?? { noteId: mark.noteId, tool: mark.kind === "explain", turns: mark.turns, live: null });
+      return;
+    }
     window.dispatchEvent(
       mark.kind === "note"
         ? new CustomEvent("dissect:show-note", { detail: { noteId: mark.noteId } })
@@ -319,7 +368,7 @@ export function OriginalLayer({
     if (
       region.kind === "stroke" &&
       pending?.kind === "stroke" &&
-      answer === null &&
+      chat === null &&
       pending.strokes.length < STROKES_MAX
     ) {
       setPending({ ...pending, strokes: [...pending.strokes, ...region.strokes] });
@@ -328,7 +377,7 @@ export function OriginalLayer({
     abortRef.current?.abort();
     setPending(region);
     setQuestion("");
-    setAnswer(null);
+    setChat(null);
   }
   function finish(done: Draw) {
     setDraw(null);
@@ -384,14 +433,14 @@ export function OriginalLayer({
 
   const target = { page, region: pending };
 
-  // Ask streams EXPLAIN with the typed question; Explain streams it without
-  // one. replaceNoteId: the annotation Run again replaces, once the new one
-  // is stored (SPEC.md §4).
-  async function run(asked: string | null, replaceNoteId?: string | null) {
+  // Explain streams EXPLAIN on the region. replaceNoteId: the annotation Run
+  // again replaces, once the new one is stored (SPEC.md §4).
+  async function explain(replaceNoteId?: string | null) {
     if (!pending || busy !== null) return;
+    const before = chat;
     setBusy("ask");
     setError(null);
-    setAnswer({ content: "", done: false, error: null, asked, noteId: null });
+    setChat({ noteId: null, tool: true, turns: [], live: "" });
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -399,12 +448,7 @@ export function OriginalLayer({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({
-          type: "EXPLAIN",
-          documentId,
-          notebookId,
-          page: { ...target, question: asked ?? undefined },
-        }),
+        body: JSON.stringify({ type: "EXPLAIN", documentId, notebookId, page: target }),
       });
       if (!res.ok || !res.body) {
         const detail = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -418,19 +462,30 @@ export function OriginalLayer({
         if (done) break;
         raw += decoder.decode(value, { stream: true });
         const live = splitStreamNote(splitStreamError(raw).text).text;
-        setAnswer({ content: live, done: false, error: null, asked, noteId: null });
+        setChat({ noteId: null, tool: true, turns: [], live });
       }
       const { text: withoutError, error: streamError } = splitStreamError(raw);
       const { text: content, noteId } = splitStreamNote(withoutError);
-      setAnswer({ content, done: true, error: streamError, asked, noteId });
+      // Nothing stored: what stood stays, with the reason.
+      if (!noteId || !content.trim()) {
+        setChat(before);
+        setError(streamError ?? t("common.requestFailed"));
+        return;
+      }
+      const next: Chat = { noteId, tool: true, turns: [{ role: "assistant", content }], live: null };
+      visitRef.current.set(noteId, { region: pending, chat: next });
+      if (replaceNoteId) visitRef.current.delete(replaceNoteId);
+      setChat(next);
+      setError(streamError);
       if (replaceNoteId && noteId) await api(`/api/notes/${replaceNoteId}`, "DELETE").catch(() => {});
       if (!streamError) {
         onSaved();
         router.refresh();
       }
     } catch (err) {
-      setAnswer(null);
-      // Stopped, not failed: back to the question.
+      // What stood stays: the question, or the output Run again ran on.
+      setChat(before);
+      // Stopped, not failed.
       if (controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : t("common.requestFailed"));
     } finally {
@@ -438,6 +493,92 @@ export function OriginalLayer({
       setBusy(null);
     }
   }
+
+  // One message to the assistant about the region: the first starts the
+  // conversation, the next continue it. The conversation is stored with the
+  // region as its source, so the region opens it again. A message that did
+  // not go (a failed request, Stop) stores nothing: its words go back to the
+  // box.
+  async function send(text: string) {
+    if (!pending || busy !== null || !text) return;
+    const before = chat;
+    const history = before?.turns ?? [];
+    setBusy("ask");
+    setError(null);
+    setQuestion("");
+    setChat({
+      noteId: before?.noteId ?? null,
+      tool: before?.tool ?? false,
+      turns: [...history, { role: "user", content: text }],
+      live: null,
+    });
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const res = await modelFetch(
+        "/api/assistant/act",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            notebookId,
+            documentId,
+            command: text,
+            thinking,
+            web,
+            // Explain's output continues on its own annotation; the
+            // assistant's conversation carries the region and its turns.
+            ...(before?.tool && before.noteId
+              ? { toolNoteId: before.noteId }
+              : {
+                  page: target,
+                  history: history.slice(-12).map(({ role, content }) => ({ role, content: content.slice(0, 8000) })),
+                  conversationNoteId: before?.noteId ?? undefined,
+                }),
+          }),
+        },
+        t,
+      );
+      const plan = (await res.json().catch(() => null)) as (AssistantPlan & { error?: string }) | null;
+      if (!res.ok || !plan || plan.error) throw new Error(plan?.error ?? t("assistant.failedServer"));
+      const reply = plan.reply ?? t("video.assistantNoReply");
+      const next: Chat = {
+        noteId: plan.conversationNoteId ?? before?.noteId ?? null,
+        tool: before?.tool ?? false,
+        turns: [...history, { role: "user", content: text }, { role: "assistant", content: reply }],
+        live: null,
+      };
+      if (next.noteId) visitRef.current.set(next.noteId, { region: pending, chat: next });
+      setChat(next);
+      onSaved();
+      router.refresh();
+    } catch (err) {
+      setChat(before);
+      setQuestion(text);
+      // Stopped, not failed.
+      if (controller.signal.aborted) return;
+      setError(failureLine(err, t));
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      setBusy(null);
+    }
+  }
+
+  // The card follows the conversation: the newest question at the top of
+  // the turns, and the card's foot in view.
+  const turnCount = chat?.turns.length ?? 0;
+  const chatOpen = chat !== null;
+  useEffect(() => {
+    if (!chatOpen) return;
+    const box = turnsRef.current;
+    if (box) {
+      const asked = box.querySelectorAll<HTMLElement>("[data-original-turn='user']");
+      const last = asked[asked.length - 1];
+      box.scrollTop = last ? last.offsetTop : 0;
+    }
+    cardRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [chatOpen, turnCount]);
 
   // Comment saves the typed text; a color keeps the region as a highlight,
   // and typed text rides on it.
@@ -483,7 +624,10 @@ export function OriginalLayer({
 
   const typed = question.trim();
   const bounds = pending ? regionBounds(pending, aspect) : null;
-  const cardLeft = bounds ? Math.max(23, Math.min(77, (bounds.x1 + bounds.x2) / 2)) : 50;
+  // The card is wider once it holds a conversation, and stays on the page.
+  const cardWidth = Math.min(chat ? CHAT_WIDTH : ASK_WIDTH, pageW > 0 ? pageW * 0.96 : ASK_WIDTH);
+  const cardHalf = pageW > 0 ? Math.min(50, (cardWidth / pageW) * 50 + 1) : 23;
+  const cardLeft = bounds ? Math.max(cardHalf, Math.min(100 - cardHalf, (bounds.x1 + bounds.x2) / 2)) : 50;
   const cardTop = bounds ? Math.min(96, bounds.y2 + 1.5) : 50;
   const scaled = (points: Point[]): Point[] => points.map(([x, y]): Point => [x, y * sy]);
   const loop = { fill: "rgba(246, 160, 107, 0.1)", stroke: "var(--clay-400)", strokeWidth: 2, strokeLinejoin: "round" as const, vectorEffect: "non-scaling-stroke" as const };
@@ -568,14 +712,18 @@ export function OriginalLayer({
 
       {pending && (
         <div
+          ref={cardRef}
           data-selection-popover
           data-original-card
-          className="pop-in absolute z-20 w-[344px] -translate-x-1/2 rounded-2xl bg-card p-3 text-left shadow-float print:hidden"
-          style={{ left: `${cardLeft}%`, top: `${cardTop}%` }}
+          data-original-chat={chat ? "" : undefined}
+          className="pop-in absolute z-20 -translate-x-1/2 scroll-mb-4 rounded-2xl bg-card p-3 text-left shadow-float print:hidden"
+          style={{ left: `${cardLeft}%`, top: `${cardTop}%`, width: cardWidth }}
         >
           <div className="mb-2 flex items-center gap-1">
-            <span className="mr-auto text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase">{t("panes.circleAsk")}</span>
-            {answer === null && sectionId && (
+            <span className="mr-auto text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase">
+              {t(chat === null ? "panes.circleAsk" : chat.tool ? "panes.pageExplain" : "reader.assistant")}
+            </span>
+            {chat === null && sectionId && (
               <button onClick={() => void addToNotes()} data-track="original-add-to-notes" disabled={busy !== null} className={quietButtonClass}>
                 {t("panes.addToNotes")}
               </button>
@@ -591,7 +739,24 @@ export function OriginalLayer({
               ✕
             </button>
           </div>
-          {answer === null && (
+          {chat !== null && (
+            <div ref={turnsRef} className="relative mb-2 flex max-h-[min(60vh,30rem)] flex-col gap-2.5 overflow-y-auto text-[13px] leading-relaxed">
+              {chat.turns.map((turn, i) =>
+                turn.role === "user" ? (
+                  <p key={i} data-original-turn="user" className="max-w-[88%] self-end rounded-2xl bg-sand-100 px-3.5 py-2 whitespace-pre-wrap text-sand-800">
+                    {turn.content}
+                  </p>
+                ) : (
+                  <div key={i} data-original-turn="assistant">
+                    <Markdown>{turn.content}</Markdown>
+                  </div>
+                ),
+              )}
+              {chat.live !== null && chat.live && <Markdown>{chat.live}</Markdown>}
+              {busy === "ask" && !chat.live && <ThinkingIndicator onStop={() => abortRef.current?.abort()} />}
+            </div>
+          )}
+          {chat === null && (
             <textarea
               autoFocus
               value={question}
@@ -600,26 +765,21 @@ export function OriginalLayer({
               onKeyDown={(e) => {
                 if (!ime.isSendEnter(e)) return;
                 e.preventDefault();
-                void run(typed || null);
+                if (typed) void send(typed);
+                else void explain();
               }}
               placeholder={t("panes.pageAskPlaceholder")}
               rows={2}
               className="field-sizing-content mb-2 max-h-40 min-h-[calc(2lh+1rem)] w-full resize-none rounded-xl bg-sand-100 px-3 py-2 text-[13px] outline-none placeholder:text-sand-500"
             />
           )}
-          {answer !== null && (
-            <div className="mb-2 max-h-56 overflow-y-auto text-[13px] leading-relaxed">
-              {answer.content ? <Markdown>{answer.content}</Markdown> : <ThinkingIndicator onStop={() => abortRef.current?.abort()} />}
-              {answer.error && <p className="mt-1.5 text-[12px] text-red-600">{answer.error}</p>}
-            </div>
-          )}
           {error && <p className="mb-2 text-[12px] text-red-600">{error}</p>}
-          {answer === null ? (
+          {chat === null ? (
             <div className="flex items-center gap-1.5">
-              <button onClick={() => void run(typed)} data-track="original-ask" disabled={busy !== null || !typed} className={buttonClass}>
+              <button onClick={() => void send(typed)} data-track="original-ask" disabled={busy !== null || !typed} className={buttonClass}>
                 {t("panes.pageAsk")}
               </button>
-              <button onClick={() => void run(null)} data-track="original-explain" disabled={busy !== null} className={quietButtonClass}>
+              <button onClick={() => void explain()} data-track="original-explain" disabled={busy !== null} className={quietButtonClass}>
                 {t("panes.pageExplain")}
               </button>
               <button onClick={() => void annotate({ comment: typed })} data-track="original-comment" disabled={busy !== null || !typed} className={quietButtonClass}>
@@ -641,15 +801,42 @@ export function OriginalLayer({
               </span>
             </div>
           ) : (
-            answer.done && (
-              <div className="flex items-center gap-1.5">
-                <button onClick={() => void run(answer.asked, answer.noteId)} data-track="original-answer-regenerate" disabled={busy !== null} data-tip={t("panes.pageRegenerateTitle")} className={quietButtonClass}>
-                  {t("common.regenerate")}
+            canEdit &&
+            chat.live === null && (
+              // The next message: Enter sends, as in every assistant box.
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void send(typed);
+                }}
+                className="flex items-end gap-1.5"
+              >
+                <textarea
+                  autoFocus
+                  value={question}
+                  rows={1}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  {...ime.props}
+                  onKeyDown={(e) => {
+                    if (!ime.isSendEnter(e)) return;
+                    e.preventDefault();
+                    void send(typed);
+                  }}
+                  placeholder={t("assistant.followUpPlaceholder")}
+                  aria-label={t("reader.assistant")}
+                  data-original-follow-up
+                  className="field-sizing-content max-h-32 min-w-0 flex-1 resize-none rounded-2xl bg-sand-100 px-3.5 py-2 text-[13px] outline-none placeholder:text-sand-500"
+                />
+                {chat.tool && chat.turns.length === 1 && busy === null && !typed && (
+                  <button type="button" onClick={() => void explain(chat.noteId)} data-track="original-answer-regenerate" data-tip={t("panes.pageRegenerateTitle")} className={`mb-[3px] ${quietButtonClass}`}>
+                    {t("common.regenerate")}
+                  </button>
+                )}
+                <VoiceTypingButton track="original-voice-typing" className="mb-[3px] size-7" />
+                <button type="submit" data-track="original-send" disabled={busy !== null || !typed} data-tip={t("reader.sendTitle")} className={`mb-[3px] ${buttonClass}`}>
+                  {t("reader.send")}
                 </button>
-                <button onClick={close} data-track="original-answer-close" className={quietButtonClass}>
-                  {t("common.close")}
-                </button>
-              </div>
+              </form>
             )
           )}
         </div>
