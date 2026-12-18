@@ -635,3 +635,14 @@
     animation-range-end: entry 76%;
   }
 }
+
+/* The tools grid holds four cards: one column, then two by two, so no card
+   stands alone on a row. */
+.pn-tools { grid-template-columns: 1fr; width: min(100%, 1180px); }
+@media (min-width: 760px) { .pn-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* The last Ultra cards, two of them: centered while they fit the window. */
+.pn-418 > :first-child { margin-left: auto; }
+.pn-418 > :last-child { margin-right: auto; }
+/* In the wider card the graph stands in the middle: the link count sits
+   between the nodes, clear of them. */
+.pn-tools .pn-116 { left: calc(50% - 62px); top: 128px; }
