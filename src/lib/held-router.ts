@@ -24,6 +24,11 @@ export function noteServerBuild(build: unknown): void {
   if (BUILD && typeof build === "string" && build && build !== BUILD) newerBuild = true;
 }
 
+/** A model call runs in this tab. */
+export function modelCallRuns(): boolean {
+  return calls > 0;
+}
+
 /** A model call starts. The function it answers ends it; a second call of it does nothing. */
 export function beginModelCall(): () => void {
   calls += 1;
