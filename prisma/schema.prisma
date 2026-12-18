@@ -278,8 +278,8 @@ model Note {
   // (SYNTHESIS) keeps its transcript in content instead.
   conversation   Json?
   // The condensed log of the conversation (SPEC.md §21): {turns, lines:
-  // [{role, text}]}, one line per message, written by AI when the reader
-  // hovers the mark; stale when turns no longer matches the conversation.
+  // [{role, text}]}, one line per message, written by AI when an annotation
+  // reference asks for it; stale when turns no longer matches the conversation.
   log            Json?
   pinned         Boolean         @default(false) // pinning also moves the note to the top of its section
   order          Int

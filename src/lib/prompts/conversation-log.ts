@@ -1,7 +1,7 @@
 import type { ChatTurn } from "@/lib/conversation";
 
-// LOG: the condensed log of a conversation (SPEC.md §21) — the lines the
-// reader sees when hovering the conversation's mark, one per message, so the
+// LOG: the condensed log of a conversation (SPEC.md §21) — the lines an
+// annotation reference in a note shows, one per message, so the
 // conversation's point is clear at a glance. Not a derivation — nothing lands
 // in a note — so it is not in promptTemplates.
 export type ConversationLogCtx = { turns: ChatTurn[] };
@@ -14,7 +14,7 @@ export const LOG_LINE_MAX_CHARS = 150;
 export const LOG_LINE_MAX_CHARS_ZH = 65;
 export const LOG_LINE_MAX_WORDS = 25;
 // Bumped when these rules change, so a log stored under the old rules is
-// written again on the next hover instead of standing.
+// written again on the next ask instead of standing.
 export const LOG_VERSION = 2;
 // A long message is cut for the prompt: its line comes from its start.
 const MESSAGE_CHARS = 2000;

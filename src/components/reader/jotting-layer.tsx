@@ -45,7 +45,7 @@ const BLOCK_SELECTOR = "[data-block-id], [data-edit-block]";
 // press there does what it does for a mouse.
 const CONTROL =
   "button, input, textarea, select, summary, video, audio, [role=dialog], [role=menu], [data-jot-bar], " +
-  "[data-selection-popover], [data-side-card], [data-log-card], [data-annotation-card], [data-floating-note], " +
+  "[data-selection-popover], [data-side-card], [data-annotation-card], [data-floating-note], " +
   "[data-edit-toolbar], [data-layer-toolbar], [data-no-jot]";
 
 // What a pen's tap presses: a tap here is passed on as a click and draws no

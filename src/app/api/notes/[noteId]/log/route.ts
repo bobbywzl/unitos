@@ -4,8 +4,8 @@ import { ensureConversationLog } from "@/lib/notes/conversation-log";
 
 export const maxDuration = 60;
 
-// The condensed log of a note's conversation (SPEC.md §21): the reader hovers
-// the conversation's mark, the reader's card shows this. Written once per
+// The condensed log of a note's conversation (SPEC.md §21): an annotation
+// reference in a note shows it (reference-drop.ts). Written once per
 // conversation length and stored on the note; a stored log that matches the
 // conversation returns as it is. Returns {log: {turns, lines}} or {log: null}
 // when the note has no conversation.

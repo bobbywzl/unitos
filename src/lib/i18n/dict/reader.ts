@@ -224,10 +224,6 @@ export const en = {
   simplifyPlus: "Simplify+",
   analyzePlus: "Analyze+",
   visualizePlus: "Visualize+",
-  // The log card: the conversation's condensed log, shown on hover
-  log: "Log",
-  logUnavailable: "The log could not be written. Click the mark to open the conversation.",
-  logOpenHint: "Click the mark to open the conversation.",
 
   // Match-it card
   extractLabel: "Match-it {label}",

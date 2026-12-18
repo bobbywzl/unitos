@@ -200,10 +200,6 @@ export const zh: Record<keyof typeof en, string> = {
   simplifyPlus: "简化+",
   analyzePlus: "分析+",
   visualizePlus: "可视化+",
-  // The log card: the conversation's condensed log, shown on hover
-  log: "日志",
-  logUnavailable: "无法写出日志。点击标记打开对话。",
-  logOpenHint: "点击标记打开对话。",
 
   // Match-it card
   extractLabel: "匹配 {label}",

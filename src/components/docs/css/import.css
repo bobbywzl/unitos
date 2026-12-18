@@ -361,7 +361,7 @@
   visibility: hidden;
 }
 /* The cards beside the text have no text to stand beside. */
-[data-page-editor]:has(.docs-shell[data-original="on"]) :is(.docs-column, [data-side-card], [data-log-card], [data-annotation-card], [data-comment-card], [data-suggestion-card]) {
+[data-page-editor]:has(.docs-shell[data-original="on"]) :is(.docs-column, [data-side-card], [data-annotation-card], [data-comment-card], [data-suggestion-card]) {
   visibility: hidden !important;
 }
 .docs-original {

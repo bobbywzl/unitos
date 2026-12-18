@@ -42,7 +42,7 @@
 
 /* Cards: Unitos's 20 px corners, flat at rest, darker on hover, the card
    color and the float shadow while in use. The border keeps the kind color. */
-[data-page-editor] :is([data-side-card], [data-log-card], [data-annotation-card], [data-comment-card], [data-suggestion-card]) {
+[data-page-editor] :is([data-side-card], [data-annotation-card], [data-comment-card], [data-suggestion-card]) {
   border-radius: 20px;
   background: var(--docs-card-rest);
   box-shadow: none;
@@ -56,7 +56,7 @@
       top 0.35s ease;
   }
 }
-[data-page-editor] :is([data-side-card], [data-log-card], [data-annotation-card], [data-comment-card], [data-suggestion-card]):hover {
+[data-page-editor] :is([data-side-card], [data-annotation-card], [data-comment-card], [data-suggestion-card]):hover {
   background: var(--docs-card-hover);
 }
 /* The card in use: focused, dragged, a comment's card, which opens in use

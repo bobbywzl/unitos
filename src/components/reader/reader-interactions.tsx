@@ -57,7 +57,6 @@ import { readStaged } from "@/lib/derive/stages";
 import { advanceIngestSteps, initialIngestSteps, type IngestStep } from "@/components/reader/ingest-progress";
 import {
   type ChatTurn,
-  type ConversationLog,
   parseTranscript,
   type ToolKind,
 } from "@/lib/conversation";
@@ -953,28 +952,6 @@ type ExplainBubble = ToolChat & {
 // its row reads the run by this key.
 type ChatMessage = ChatTurn & { suggestKey?: string };
 
-// The log card (SPEC.md §21): hovering a mark whose annotation holds a
-// conversation shows the conversation's condensed log where the card would
-// open — one line per message. Leaving the mark closes it; a click opens the
-// card in its place.
-type LogCard = {
-  sourceId: string;
-  noteId: string;
-  tool: ToolKind | "assistant";
-  anchor: Anchor | null;
-  left: number;
-  top: number;
-  width: number;
-  side: "right" | "left";
-  log: ConversationLog | null; // null while it loads
-  failed: boolean;
-};
-// Logs fetched this session, by note id: a log is written once per
-// conversation length, so a hover on the same conversation asks once.
-const logCache = new Map<string, { turns: number; log: ConversationLog }>();
-const HOVER_LOG_DELAY = 320;
-const HOVER_LOG_LINGER = 220;
-
 // The tool card's title and symbol, with the plus once its output continued
 // into a conversation.
 const TOOL_PLUS_KEY: Record<ToolKind, TKey> = {
@@ -1427,8 +1404,7 @@ export function ReaderInteractions({
   // Stored EXPLAIN, SIMPLIFY, ANALYZE, comment, and assistant conversation
   // content by source id: clicking their mark (or icon) reopens the card with
   // this content. conversation: the turns after a tool's output (Explain+,
-  // Simplify+, Analyze+, Visualize+) or the assistant conversation's own;
-  // a mark with turns shows the log on hover (SPEC.md §21).
+  // Simplify+, Analyze+, Visualize+) or the assistant conversation's own.
   annotationBubbles: Record<
     string,
     {
@@ -2388,10 +2364,6 @@ export function ReaderInteractions({
     explain: null,
     simplify: null,
   });
-  // The log card a hovered conversation mark shows (SPEC.md §21).
-  const [logCard, setLogCard] = useState<LogCard | null>(null);
-  const logCardRef = useRef(logCard);
-  logCardRef.current = logCard;
   const editModeRef = useRef(editMode);
   editModeRef.current = editMode;
   // Opened in edit mode: the caret lands in the first block once its editable
@@ -2525,7 +2497,7 @@ export function ReaderInteractions({
   const CARD_ESTIMATE = 360;
   const CARD_GAP = 14;
   function claimSideSlot(
-    kind: "explain" | "simplify" | "assistant" | "comment" | "link" | "log" | "annotation" | "extract",
+    kind: "explain" | "simplify" | "assistant" | "comment" | "link" | "annotation" | "extract",
     preferredTop: number,
     // The words the card is about: under them when there is no room beside.
     anchor?: Anchor | null,
@@ -2536,12 +2508,11 @@ export function ReaderInteractions({
     const underWords = words ? words.bottom + 10 : Math.max(8, preferredTop) + 34;
     // The page editor (SPEC.md §29): one column in the page's right margin,
     // each card level with its words or below the card above; the page moves
-    // left to make room, but not for a log card. No room: under the words.
+    // left to make room. No room: under the words.
     const shift = docsShiftRef.current;
     const page = richTextRef.current ? pageGeometry(containerRef.current, shift) : null;
     if (page) {
-      const kept = kind === "log" ? slotAt(page, shift) : null;
-      const place = splitRef.current ? null : kind === "log" ? (kept ? { shift, ...kept } : null) : marginPlace(page);
+      const place = splitRef.current ? null : marginPlace(page);
       if (!place) return { ...belowSlot(page, shift), top: underWords, side: "right" as const };
       const pageMid = (page.pageLeft + page.pageRight) / 2 - shift;
       let top = Math.max(8, preferredTop);
@@ -2923,7 +2894,7 @@ export function ReaderInteractions({
     const startEl = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
     const onArticle =
       Boolean(startEl?.closest("article")) &&
-      !startEl?.closest("[data-side-card], [data-log-card], [data-selection-popover], [data-anchor-skip]");
+      !startEl?.closest("[data-side-card], [data-selection-popover], [data-anchor-skip]");
     if (!startBlock && !pageSegments && !onArticle) return null;
     // A layer inside this one (the article card in the video pane, SPEC.md
     // §11) takes its own selections: a block whose nearest reader root is
@@ -3481,7 +3452,7 @@ export function ReaderInteractions({
       // selected words opens the toolbar.
       if (
         target.closest(
-          "[data-selection-popover], [data-side-card], [data-log-card], [data-annotation-card], [data-anchor-skip], mark, a, button, input, textarea, select, [role=dialog], [contenteditable=true]",
+          "[data-selection-popover], [data-side-card], [data-annotation-card], [data-anchor-skip], mark, a, button, input, textarea, select, [role=dialog], [contenteditable=true]",
         )
       )
         return;
@@ -3648,7 +3619,7 @@ export function ReaderInteractions({
       const anchorEl = anchorNode instanceof Element ? anchorNode : anchorNode.parentElement;
       if (
         !anchorEl?.closest("article") ||
-        anchorEl.closest("[data-side-card], [data-log-card], [data-selection-popover], [data-anchor-skip]")
+        anchorEl.closest("[data-side-card], [data-selection-popover], [data-anchor-skip]")
       )
         return;
       const blocks = Array.from(container.querySelectorAll<HTMLElement>("[data-block-id], [data-edit-block]")).filter(
@@ -4064,7 +4035,6 @@ export function ReaderInteractions({
     assistant: assistantChat?.anchor,
     comment: commentCard?.anchor,
     link: linkCard?.anchor,
-    log: logCard?.anchor,
     annotation: annotationCard?.anchor,
     extract: extractCard?.anchor,
   };
@@ -4076,14 +4046,12 @@ export function ReaderInteractions({
     }
     const crect = container.getBoundingClientRect();
     const lines: { x1: number; y1: number; x2: number; y2: number }[] = [];
-    // The log card (data-log-card) gets its line too; it is not a side card,
-    // so it never takes a slot or pushes a card.
     // The narrow reader's cards sit right under their paragraphs: no line.
     const narrowText = narrowRef.current && !richTextRef.current;
-    for (const el of container.querySelectorAll<HTMLElement>("[data-side-card], [data-log-card]")) {
+    for (const el of container.querySelectorAll<HTMLElement>("[data-side-card]")) {
       if (el.closest(".presence-exit")) continue;
       if (narrowText && el.dataset.sideCard) continue;
-      const anchor = cardAnchorsRef.current[el.dataset.sideCard ?? el.dataset.logCard ?? ""];
+      const anchor = cardAnchorsRef.current[el.dataset.sideCard ?? ""];
       if (!anchor) continue;
       const blockEl = container.querySelector<HTMLElement>(
         `[data-block-id="${anchor.blockId}"], [data-edit-block="${anchor.blockId}"]`,
@@ -4117,7 +4085,7 @@ export function ReaderInteractions({
   useEffect(() => {
     const raf = requestAnimationFrame(measureConnectors);
     return () => cancelAnimationFrame(raf);
-  }, [bubble, simplifyCard, assistantChat, commentCard, linkCard, logCard, extractCard, measureConnectors]);
+  }, [bubble, simplifyCard, assistantChat, commentCard, linkCard, extractCard, measureConnectors]);
   // The line follows its ends while they move: a scroll box inside the pane
   // (the transcript's) scrolls the text under a card, and a card pushed down
   // by a growing neighbor slides to its new place (globals.css
@@ -5040,105 +5008,6 @@ export function ReaderInteractions({
     return () => container.removeEventListener("pointerdown", onDown);
   }, [anchorOfSource]);
 
-  // The log card (SPEC.md §21): hovering a mark whose annotation holds a
-  // conversation — an assistant conversation, or a tool's output continued
-  // into one — shows the conversation's log where its card would open, one
-  // line per message. It waits out a passing pointer, leaves when the pointer
-  // leaves the mark and the card, and gives way to the card on a click.
-  const openNoteIdsRef = useRef(new Set<string>());
-  openNoteIdsRef.current = new Set(
-    [bubble?.noteId, simplifyCard?.noteId, assistantChat?.noteId].filter((id): id is string => Boolean(id)),
-  );
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    let showTimer: number | null = null;
-    let pendingSourceId: string | null = null; // the mark the show timer waits on
-    let hideTimer: number | null = null;
-    const clearTimers = () => {
-      if (showTimer !== null) clearTimeout(showTimer);
-      if (hideTimer !== null) clearTimeout(hideTimer);
-      showTimer = null;
-      pendingSourceId = null;
-      hideTimer = null;
-    };
-    const hide = () => {
-      clearTimers();
-      if (logCardRef.current) setLogCard(null);
-    };
-    const show = (sourceId: string) => {
-      const stored = annotationBubblesRef.current[sourceId];
-      if (!stored || stored.kind === "comment" || stored.conversation.length === 0) return;
-      if (openNoteIdsRef.current.has(stored.noteId)) return; // the card itself is open
-      const slot = claimSideSlot("log", markTop(sourceId), anchorOfSource(sourceId));
-      const key = `${stored.noteId}:${stored.conversation.length}`;
-      const cached = logCache.get(key)?.log ?? null;
-      setLogCard({
-        sourceId,
-        noteId: stored.noteId,
-        tool: stored.kind,
-        anchor: anchorOfSource(sourceId),
-        ...slot,
-        log: cached,
-        failed: false,
-      });
-      if (cached) return;
-      void fetch(`/api/notes/${stored.noteId}/log`, { method: "POST" })
-        .then((res) => (res.ok ? (res.json() as Promise<{ log?: ConversationLog | null }>) : null))
-        .then((data) => {
-          const log = data?.log ?? null;
-          if (log) logCache.set(key, { turns: log.turns, log });
-          setLogCard((c) => (c && c.noteId === stored.noteId ? { ...c, log, failed: log === null } : c));
-        })
-        .catch(() => {
-          setLogCard((c) => (c && c.noteId === stored.noteId ? { ...c, failed: true } : c));
-        });
-    };
-    const onOver = (e: MouseEvent) => {
-      const target = e.target as Element | null;
-      if (target?.closest("[data-log-card]")) {
-        // Over the card: it stays.
-        if (hideTimer !== null) clearTimeout(hideTimer);
-        hideTimer = null;
-        return;
-      }
-      const markEl = target?.closest<HTMLElement>("[data-source-id], [data-hover-source]");
-      const sourceId = markEl?.dataset.sourceId ?? markEl?.dataset.hoverSource ?? null;
-      const current = logCardRef.current;
-      if (sourceId && current?.sourceId === sourceId) {
-        if (hideTimer !== null) clearTimeout(hideTimer);
-        hideTimer = null;
-        return;
-      }
-      // Still on the mark the timer waits on (its text, then its chip): wait on.
-      if (sourceId && showTimer !== null && pendingSourceId === sourceId) return;
-      clearTimers();
-      if (sourceId) {
-        pendingSourceId = sourceId;
-        showTimer = window.setTimeout(() => {
-          showTimer = null;
-          pendingSourceId = null;
-          show(sourceId);
-        }, HOVER_LOG_DELAY);
-      }
-      if (current) hideTimer = window.setTimeout(hide, HOVER_LOG_LINGER);
-    };
-    const onLeave = () => {
-      clearTimers();
-      if (logCardRef.current) hideTimer = window.setTimeout(hide, HOVER_LOG_LINGER);
-    };
-    container.addEventListener("mouseover", onOver);
-    container.addEventListener("mouseleave", onLeave);
-    container.addEventListener("scroll", hide, true);
-    window.addEventListener("mousedown", hide);
-    return () => {
-      clearTimers();
-      container.removeEventListener("mouseover", onOver);
-      container.removeEventListener("mouseleave", onLeave);
-      container.removeEventListener("scroll", hide, true);
-      window.removeEventListener("mousedown", hide);
-    };
-  }, [anchorOfSource, markTop]);
 
   // Clicking an annotation mark: EXPLAIN and SIMPLIFY reopen their bubble with
   // the stored content, beside the mark; everything else focuses its card in
@@ -5254,8 +5123,6 @@ export function ReaderInteractions({
         });
         return;
       }
-      // The card takes the log card's place (SPEC.md §21).
-      setLogCard(null);
       const top = markTop(sourceId);
       // Rebuild the anchor from the mark's highlight entry: the connector line
       // needs it, and SIMPLIFY's sentence mirroring maps against it.
@@ -5766,7 +5633,6 @@ export function ReaderInteractions({
     setCommentCard((c) => (c && !drawn(c.anchor) && !c.busy && c.draft === c.saved ? null : c));
     setLinkCard((c) => (c && !drawn(c.anchor) && !c.busy && !c.draft.trim() ? null : c));
     setAnnotationCard((c) => (c && !drawn(c.anchor) && !c.busy && c.draft === c.saved ? null : c));
-    setLogCard(null);
   }, [collapseView]);
   // Collapse on or off keeps the reader's place: the block at the reading
   // line stays there, cut at the same share (lib/reading-position.ts), read
@@ -13290,58 +13156,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             </div>
           )}
           {toolChatFoot("simplify", simplifyCard, "simplify")}
-        </div>
-      )}
-      </Presence>
-
-      {/* The log card (SPEC.md §21): the conversation's condensed log, where
-          its card would open, while the pointer rests on the mark. */}
-      <Presence show={logCard !== null} exit="fade">
-      {logCard && (
-        <div
-          data-log-card="log"
-          data-selection-popover
-          className={`kind-card bubble-in absolute ${TOOL_LAYER} flex flex-col rounded-[20px] border bg-card p-4 shadow-float${underView}`}
-          style={{
-            left: logCard.left,
-            top: logCard.top,
-            width: logCard.width,
-            maxHeight: cardMaxHeight,
-            ...kindVar(annotationKindColor(logCard.tool, null)),
-          }}
-        >
-          <div className="kind-card-head flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.08em] text-clay-800 uppercase">
-              <ToolSymbol tool={logCard.tool} plus={logCard.tool !== "assistant"} size={12} />
-              {logCard.tool === "assistant" ? t("reader.assistant") : t(TOOL_PLUS_KEY[logCard.tool])}
-            </span>
-            <span className="text-[10px] font-semibold tracking-[0.08em] text-sand-500 uppercase">
-              {t("reader.log")}
-            </span>
-          </div>
-          {logCard.log ? (
-            <ol className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
-              {logCard.log.lines.map((line, i) =>
-                line.role === "user" ? (
-                  <li
-                    key={i}
-                    className="ml-6 self-end rounded-2xl bg-clay-100 px-2.5 py-1 text-[12px] whitespace-pre-wrap text-clay-800"
-                  >
-                    {line.text}
-                  </li>
-                ) : (
-                  <li key={i} className="text-[12.5px] leading-snug text-sand-800">
-                    {line.text}
-                  </li>
-                ),
-              )}
-            </ol>
-          ) : logCard.failed ? (
-            <p className="text-[12.5px] text-sand-600">{t("reader.logUnavailable")}</p>
-          ) : (
-            <ThinkingIndicator className="py-1 text-[12.5px]" />
-          )}
-          <p className="mt-2 text-[11px] text-sand-500">{t("reader.logOpenHint")}</p>
         </div>
       )}
       </Presence>

@@ -212,7 +212,7 @@ function textColumn(pane: HTMLElement): { left: number; right: number; flows: bo
     beside an article. They stand over a floating note (SPEC.md §6), so a
     note keeps clear of them. */
 const PANE_CARDS =
-  "[data-comment-card], [data-suggestion-card], [data-side-card], [data-log-card], [data-annotation-card]";
+  "[data-comment-card], [data-suggestion-card], [data-side-card], [data-annotation-card]";
 
 /** The pane's cards that stand level with the card, right of the column's
     left edge, in the pane's content: their right edge and their lowest
