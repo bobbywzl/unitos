@@ -10,6 +10,20 @@ import { languageName, profileLines, type ReaderProfileCtx } from "@/lib/prompts
 // message. Not in promptTemplates: it is no DerivationType, and its routes
 // are the selection chat's and the document's.
 
+/** The lines of a second call: the first call landed no suggestion. `noun`
+    names what the answer must hold: an op, or a change. */
+export function againLines(again: string[] | null | undefined, noun: "op" | "change"): string[] {
+  if (!again) return [];
+  return again.length === 0
+    ? ["", `An earlier answer to this command returned no ${noun}. The command asks for a change: make it. Return at least one ${noun}.`]
+    : [
+        "",
+        "An earlier answer to this command landed no suggestion. What went wrong:",
+        ...again.map((why) => `- ${why}`),
+        `Answer again so that none of this happens: make the change the command asks, on the scope alone. Return at least one ${noun}.`,
+      ];
+}
+
 /** The seven commands on selected words, by the chip's name. */
 export const SUGGEST_COMMANDS = {
   rephrase: "Rephrase the selected words: the same meaning in other words.",
@@ -42,6 +56,9 @@ export type SuggestCtx = {
   history: ChatTurn[];
   // The command moves blocks too: the order pass does that (lib/assistant/reorder.ts).
   reorder?: boolean;
+  // A second call (lib/derive/suggest.ts): why the first call's ops did not
+  // land; empty when the first call returned no op.
+  again?: string[] | null;
   // Where the ops land: the page editor, as the assistant's suggestions
   // (page); or the plan card, as the block edits of a document without rich
   // text (plan, lib/assistant/revise.ts).
@@ -123,7 +140,7 @@ export function suggestPrompt(ctx: SuggestCtx): string {
         ]),
     `Keep the document's language. Write summary and every why in ${languageName(ctx.lang)}.`,
     "why: one sentence on what the op changes and why.",
-    "summary: one sentence whose subject is the suggestion, or the suggestions when there are more than one, on the kind of change and where, in the command's own words (\"The suggestions write the two formulas as plain text.\"). Old and new words the command itself gives may be named; words the pass wrote (a correction, a rewrite, a translation) are never named, the selected words are never quoted back (they are \"the selected sentence\", line, or words), and what stays as it is is left out. When the command asks no change, return no ops and say so in summary.",
+    `summary: one sentence whose subject is the suggestion, or the suggestions when there are more than one, on the kind of change and where, in the command's own words ("The suggestions write the two formulas as plain text."). Old and new words the command itself gives may be named; words the pass wrote (a correction, a rewrite, a translation) are never named, the selected words are never quoted back (they are "the selected sentence", line, or words), and what stays as it is is left out.${ctx.again ? "" : " When the command asks no change, return no ops and say so in summary."}`,
     ...(ctx.reorder
       ? [
           "Another pass of this command moves the blocks and adds a heading for each group. Never move, reorder, or group blocks, and add no heading for a group. Change only the words the command asks to change; when the command asks for nothing but a new order, return no ops.",
@@ -154,6 +171,7 @@ export function suggestPrompt(ctx: SuggestCtx): string {
     ...(ctx.history.length > 0
       ? ["The conversation so far:", ...ctx.history.map((m) => `${m.role === "user" ? "Reader" : "Assistant"}: ${m.content}`)]
       : []),
+    ...againLines(ctx.again, "op"),
     "",
     "Ops (each an object whose \"op\" is its name, with the fields its line names):",
     ...(plan ? PLAN_OP_LINES : OP_LINES),
