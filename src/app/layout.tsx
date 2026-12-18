@@ -9,6 +9,7 @@ import { LangProvider } from "@/components/lang-provider";
 import { LangProviderZh } from "@/components/lang-provider-zh";
 import { Nudges } from "@/components/nudges";
 import { QueueSync } from "@/components/offline/queue-sync";
+import { FreshTab } from "@/components/fresh-tab";
 import { ServiceWorker } from "@/components/offline/service-worker";
 import { TooltipLayer } from "@/components/tooltip";
 import { htmlLangOf } from "@/lib/i18n/config";
@@ -66,6 +67,7 @@ function shell(children: React.ReactNode) {
       <FeedbackButton />
       <TooltipLayer />
       <ServiceWorker />
+      <FreshTab />
       <QueueSync />
     </>
   );
