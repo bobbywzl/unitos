@@ -3843,6 +3843,50 @@ button.kind-box-name:hover {
   margin-bottom: 0;
 }
 
+/* History (SPEC.md §12, components/collab/history-control.tsx): a panel
+   per entry, drawn as a kind box. The pill at the head's end says what was
+   done: red for what went, sage for what came. In the words, what an edit
+   took out is struck on red and what it put in stands on sage. */
+.history-did {
+  flex: none;
+  border-radius: 999px;
+  padding: 2px 9px;
+  background: var(--card);
+  color: var(--sand-700);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+.history-did-gone {
+  background: color-mix(in srgb, #d14343 14%, var(--card));
+  color: color-mix(in srgb, #d14343 78%, var(--ink));
+}
+.history-did-new {
+  background: var(--sage-100);
+  color: var(--sage-700);
+}
+.history-del {
+  border-radius: 4px;
+  padding: 0 2px;
+  background: color-mix(in srgb, #d14343 14%, transparent);
+  color: color-mix(in srgb, #d14343 70%, var(--ink));
+  text-decoration: line-through;
+}
+.history-ins {
+  border-radius: 4px;
+  padding: 0 2px;
+  background: var(--sage-200);
+  color: var(--sage-900);
+  text-decoration: none;
+}
+.history-quote {
+  display: block;
+  border-left: 2px solid color-mix(in srgb, var(--kind, var(--sand-400)) 55%, transparent);
+  padding-left: 8px;
+  color: var(--sand-600);
+  font-style: italic;
+}
+
 /* The New glow (SPEC.md §18, components/new-feature.tsx): a control a
    release added pulses in sage until it is pressed; the pill names it. The
    onboarding nudge's glow is clay (.nudge-glow): the two never show on one
