@@ -377,8 +377,17 @@
   outline: 1px solid var(--docs-page-border);
   box-shadow: var(--elev-sm);
 }
+/* A conversation's card stands beside a page (page/original-select.tsx):
+   where the right margin is too narrow for it, the pages move left by
+   --docs-original-shift, as the page of the text moves for its cards. */
 .docs-original-page {
   position: relative;
+  left: calc(var(--docs-original-shift, 0px) * -1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .docs-original-page {
+    transition: left 0.18s ease;
+  }
 }
 /* The tools that draw a region on a page (page/original-select.tsx): three
    round buttons on the view's bar; the tool in use is filled. */

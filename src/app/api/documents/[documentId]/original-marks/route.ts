@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { notebookAccess } from "@/lib/collab";
+import { type ChatTurn, parseStoredConversation, parseTranscript } from "@/lib/conversation";
 import { db } from "@/lib/db";
 import { parseRegion, type Region } from "@/lib/video/types";
 
@@ -11,8 +12,11 @@ import { parseRegion, type Region } from "@/lib/video/types";
 export type OriginalMark = {
   sourceId: string;
   noteId: string;
-  kind: "explain" | "comment" | "highlight" | "note";
+  kind: "assistant" | "explain" | "comment" | "highlight" | "note";
   color: string | null; // highlight only
+  // The conversation the region's card opens with: an assistant
+  // conversation's turns, or Explain's output and the turns after it.
+  turns?: ChatTurn[];
   page: number;
   region: Region;
 };
@@ -40,7 +44,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ documentId: str
         noteId: true,
         page: true,
         region: true,
-        note: { select: { color: true, derivationType: true, section: { select: { hidden: true } } } },
+        note: {
+          select: { color: true, derivationType: true, content: true, conversation: true, section: { select: { hidden: true } } },
+        },
       },
     }),
     // Where Add to notes lands: the project's first section.
@@ -55,12 +61,20 @@ export async function GET(req: Request, ctx: { params: Promise<{ documentId: str
     if (!region || s.page === null) return [];
     const kind: OriginalMark["kind"] = !s.note.section.hidden
       ? "note"
-      : s.note.derivationType === "EXPLAIN"
-        ? "explain"
-        : s.note.color !== null
-          ? "highlight"
-          : "comment";
-    return [{ sourceId: s.id, noteId: s.noteId, kind, color: s.note.color, page: s.page, region }];
+      : s.note.derivationType === "SYNTHESIS"
+        ? "assistant"
+        : s.note.derivationType === "EXPLAIN"
+          ? "explain"
+          : s.note.color !== null
+            ? "highlight"
+            : "comment";
+    const turns: ChatTurn[] | undefined =
+      kind === "assistant"
+        ? parseTranscript(s.note.content)
+        : kind === "explain"
+          ? [{ role: "assistant", content: s.note.content }, ...parseStoredConversation(s.note.conversation)]
+          : undefined;
+    return [{ sourceId: s.id, noteId: s.noteId, kind, color: s.note.color, page: s.page, region, turns }];
   });
   return NextResponse.json({ marks, sectionId: section?.id ?? null });
 }

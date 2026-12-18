@@ -20,7 +20,8 @@ import { stripSimplifyMarkers } from "@/lib/sentences";
 import { db } from "@/lib/db";
 import { MAX_OUTPUT_TOKENS, SUGGEST_MAX_NEW_CHARS } from "@/lib/derive/config";
 import { cropPageRegion, pageBlockText, renderPdfPage } from "@/lib/handwritten/pages";
-import { parseRegion } from "@/lib/video/types";
+import { parseRegion, type Region } from "@/lib/video/types";
+import { originalAnchor } from "@/lib/original/anchor";
 
 // A revise action reads its windows within the route's time: those not
 // started by then are reported (lib/assistant/revise.ts).
@@ -105,6 +106,18 @@ const requestSchema = z.object({
         .max(2_000_000)
         .optional(),
     })
+    .optional(),
+  // A region drawn on a page (SPEC.md §16, §30): a PAGE block of a
+  // handwritten document, or a page of a PDF import's Original view by its
+  // number — the same shape EXPLAIN takes. The server renders the page and
+  // the region from the stored PDF.
+  page: z
+    .object({
+      blockId: z.string().min(1).optional(),
+      page: z.number().int().min(1).max(100_000).optional(),
+      region: regionSchema,
+    })
+    .refine((d) => (d.blockId === undefined) !== (d.page === undefined), { message: "Provide blockId or page" })
     .optional(),
   // How hard the model thinks about this command (SPEC.md §7): Fast Thinking
   // or Deep Thinking. Absent = Deep, the effort every answer used before the
@@ -265,7 +278,7 @@ async function handle(req: Request, t: TFunc) {
     kind: ToolKind;
     content: string;
     turns: ChatTurn[];
-    sources: { blockId: string; startOffset: number; endOffset: number; quotedText: string; prefix: string; suffix: string; layer: string | null; region: unknown }[];
+    sources: { blockId: string; startOffset: number; endOffset: number; quotedText: string; prefix: string; suffix: string; layer: string | null; region: unknown; page: number | null }[];
   } | null = null;
   if (data.toolNoteId) {
     const note = await db.note.findUnique({
@@ -278,7 +291,7 @@ async function handle(req: Request, t: TFunc) {
         section: { select: { notebookId: true } },
         sources: {
           where: { documentId: data.documentId },
-          select: { blockId: true, startOffset: true, endOffset: true, quotedText: true, prefix: true, suffix: true, layer: true, region: true },
+          select: { blockId: true, startOffset: true, endOffset: true, quotedText: true, prefix: true, suffix: true, layer: true, region: true, page: true },
         },
       },
     });
@@ -307,8 +320,17 @@ async function handle(req: Request, t: TFunc) {
   // §16): the tool's source is a region on a PAGE block, not words, so it
   // resolves to no text. The spot's crop and the page go to the model
   // instead, as the first Explain sent them.
+  // A region the request carries is the selection of an assistant
+  // conversation: the same images, and the region is the conversation's
+  // source. `page` set: the region is on that page of a PDF import's
+  // Original view (§30); null: on a PAGE block.
   const pageRegion = toolNote ? parseRegion(toolNote.sources[0]?.region) : null;
-  const pageSource = toolNote && pageRegion ? { blockId: toolNote.sources[0].blockId, region: pageRegion } : null;
+  const pageSource: { blockId: string | null; page: number | null; region: Region } | null =
+    toolNote && pageRegion
+      ? { blockId: toolNote.sources[0].blockId, page: toolNote.sources[0].page, region: pageRegion }
+      : !toolNote && data.page
+        ? { blockId: data.page.blockId ?? null, page: data.page.page ?? null, region: data.page.region }
+        : null;
   // The anchor resolves through the ladder (SPEC.md §5): block id and offsets,
   // then the quote inside the block, then the quote across the document. A
   // re-parse gives every block a new id while an open reader still sends the
@@ -338,6 +360,8 @@ async function handle(req: Request, t: TFunc) {
   // one, an SVG chart's source, or the PDF page it sits on. The model sees
   // it, so words read from it can go under it (figureBlockId).
   let figureBlockId: string | null = null;
+  // The page and the row a region resolves to.
+  let pageSpot: { blockId: string; number: number; original: boolean; region: Region } | null = null;
   const selectFigure = async (blockId: string): Promise<boolean> => {
     const block = await db.block.findFirst({
       where: { id: blockId, documentId: document.id },
@@ -373,24 +397,34 @@ async function handle(req: Request, t: TFunc) {
   } else if (data.figureBlockId) {
     if (!(await selectFigure(data.figureBlockId))) return NextResponse.json({ error: t("api.anchorNotResolvedInDocument") }, { status: 400 });
   } else if (pageSource) {
-    const pageBlock = document.blocks.find((b) => b.id === pageSource.blockId);
-    const file =
-      pageBlock?.type === "PAGE" && pageBlock.page !== null
-        ? await db.document.findUnique({ where: { id: document.id }, select: { fileData: true } })
-        : null;
-    if (!pageBlock || pageBlock.type !== "PAGE" || pageBlock.page === null || !file?.fileData) {
+    if (pageSource.page !== null) {
+      const on = await originalAnchor(document.id, pageSource.page);
+      if (on) pageSpot = { blockId: on.blockId, number: on.page, original: true, region: pageSource.region };
+    } else {
+      const row = document.blocks.find((b) => b.id === pageSource.blockId);
+      if (row && row.type === "PAGE" && row.page !== null) {
+        pageSpot = { blockId: row.id, number: row.page, original: false, region: pageSource.region };
+      }
+    }
+    const spot = pageSpot;
+    const file = spot ? await db.document.findUnique({ where: { id: document.id }, select: { fileData: true } }) : null;
+    if (!spot || !file?.fileData) {
       return NextResponse.json({ error: t("api.anchorNotResolvedInDocument") }, { status: 400 });
     }
-    const pageImage = await renderPdfPage(new Uint8Array(file.fileData), pageBlock.page);
-    const crop = await cropPageRegion(pageImage, pageSource.region);
+    const pageImage = await renderPdfPage(new Uint8Array(file.fileData), spot.number);
+    const crop = await cropPageRegion(pageImage, spot.region);
     attachedImage = { bytes: crop ?? pageImage, mediaType: "image/png" };
     if (crop) extraImages.push({ bytes: pageImage, mediaType: "image/png" });
     selectionBlock = [
-      `The reader highlighted a spot on page ${pageBlock.page} ("${pageBlockText(pageBlock.page)}", block ${pageSource.blockId}) of this handwritten document.`,
+      spot.original
+        ? `The reader marked a spot on page ${spot.number} of this document's PDF.`
+        : `The reader highlighted a spot on page ${spot.number} ("${pageBlockText(spot.number)}", block ${spot.blockId}) of this handwritten document.`,
       crop
-        ? "The first attached image is the highlighted part, enlarged. The second is the whole page."
-        : "The attached image is the whole page; find the highlighted spot on it.",
-      "The command applies to this spot unless it says otherwise. Never state anything about the image you cannot actually see; where the handwriting is illegible, say so plainly.",
+        ? `The first attached image is the ${spot.original ? "marked" : "highlighted"} part, enlarged. The second is the whole page.`
+        : `The attached image is the whole page; find the ${spot.original ? "marked" : "highlighted"} spot on it.`,
+      spot.original
+        ? "The command applies to this spot unless it says otherwise. Never state anything about the image you cannot actually see."
+        : "The command applies to this spot unless it says otherwise. Never state anything about the image you cannot actually see; where the handwriting is illegible, say so plainly.",
     ].join("\n");
   } else if (data.video) {
     // A circled spot of a video document: the frame is attached when the
@@ -879,6 +913,49 @@ async function handle(req: Request, t: TFunc) {
         conversationNoteId = note.id;
         await bumpNotebook(data.notebookId);
       }
+    }
+  }
+
+  if (!data.sideChatOf && !toolNote && !anchor && data.page && pageSpot) {
+    // A conversation on a region of a page persists like one on words: one
+    // note in the hidden Annotations section, the region its source, so the
+    // spot stays marked on the page and a press on it opens the conversation.
+    const spot: { blockId: string; number: number; original: boolean; region: Region } = pageSpot;
+    if (conversationNoteId) {
+      if (await appendExchange(conversationNoteId, data.notebookId, turns.slice(-2))) {
+        await bumpNotebook(data.notebookId);
+      } else {
+        conversationNoteId = null; // the note was deleted; a new one starts below
+      }
+    }
+    if (!conversationNoteId) {
+      const section = await annotationsSection(data.notebookId);
+      const count = await db.note.count({ where: { sectionId: section.id } });
+      const note = await db.note.create({
+        data: {
+          sectionId: section.id,
+          content: renderTranscript(turns),
+          status: "ACCEPTED",
+          derivationType: "SYNTHESIS",
+          createdById: user.id,
+          order: count,
+          sources: {
+            create: {
+              documentId: data.documentId,
+              blockId: spot.blockId,
+              startOffset: 0,
+              endOffset: 0,
+              quotedText: pageBlockText(spot.number),
+              prefix: "",
+              suffix: "",
+              region: spot.region as object,
+              page: spot.original ? spot.number : null,
+            },
+          },
+        },
+      });
+      conversationNoteId = note.id;
+      await bumpNotebook(data.notebookId);
     }
   }
 
