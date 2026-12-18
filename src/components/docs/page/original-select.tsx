@@ -4,6 +4,21 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { createPortal } from "react-dom";
 import type { OriginalMark } from "@/app/api/documents/[documentId]/original-marks/route";
 import { AnswerMarkdown } from "@/components/assistant/answer-markdown";
+import {
+  ANSWER_MARK,
+  type AnswerComment,
+  AnswerTint,
+  AnswerToolbar,
+  CommentBox,
+  CommentsPointer,
+  QuoteChip,
+  quoteMessage,
+  shownComments,
+  SideChatChips,
+  SideChatHeader,
+  useAnswerSelection,
+} from "@/components/assistant/answer-tools";
+import { QueuedList, queuedKey, type QueuedText } from "@/components/assistant/queued-list";
 import { deleteConversationWithUndo } from "@/components/assistant/conversation-delete";
 import { SEND_CLASS } from "@/components/assistant/decision-classes";
 import { failureLine, modelFetch } from "@/components/assistant/failure";
@@ -169,7 +184,89 @@ type Draw =
 // The conversation in the card. tool: Explain's output and the turns after
 // it (a tool conversation, SPEC.md §21); else the assistant's. live: Explain's
 // output as it streams.
-type Chat = { noteId: string | null; tool: boolean; turns: ChatTurn[]; live: string | null };
+type Chat = {
+  // The conversation's name on this page for the visit: a run that started
+  // before its note was stored is found by it.
+  key: string;
+  region: Region;
+  noteId: string | null;
+  tool: boolean;
+  turns: ChatTurn[];
+  live: string | null;
+  // An answer is on its way. The run goes on with the card closed or
+  // another region's card open, as the reader's AI tools go on.
+  busy: boolean;
+  // The box's words while another card shows, and why the last message did
+  // not go: both come back when the region opens the card again.
+  draft: string;
+  error: string | null;
+  // As on the assistant's card (SPEC.md §7): the words of an answer the
+  // next message carries; the messages sent while an answer runs, each for
+  // the thread that was open; the side chats off a quote of an answer, and
+  // the one on screen.
+  quote: string | null;
+  queue: (QueuedText & { side: string | null })[];
+  sides: SideChat[];
+  side: string | null;
+};
+type SideChat = { key: string; noteId: string | null; quote: string; turns: ChatTurn[] };
+const NEW_CHAT: Pick<Chat, "live" | "busy" | "draft" | "error" | "quote" | "queue" | "sides" | "side"> = {
+  live: null,
+  busy: false,
+  draft: "",
+  error: null,
+  quote: null,
+  queue: [],
+  sides: [],
+  side: null,
+};
+
+/** The toolbar a highlighted answer offers, and the tint over the words:
+    mounted with the one card that shows, since the selection is the
+    window's. `act` gets the highlighted words, and the tint stays until
+    `clearRef` is called. */
+function AnswerTools({
+  canSideChat,
+  onSideChat,
+  onAsk,
+  onComment,
+  clearRef,
+}: {
+  canSideChat: boolean;
+  onSideChat: (text: string) => void;
+  onAsk: (text: string) => void;
+  onComment: (text: string) => void;
+  clearRef: React.MutableRefObject<() => void>;
+}) {
+  const { selection, tintRects, hold, clear } = useAnswerSelection();
+  useEffect(() => {
+    clearRef.current = clear;
+    return () => {
+      clearRef.current = () => {};
+    };
+  }, [clear, clearRef]);
+  const take = (act: (text: string) => void) => () => {
+    const text = hold();
+    if (text) act(text);
+  };
+  return (
+    <>
+      <AnswerTint rects={tintRects} />
+      {selection && (
+        <AnswerToolbar
+          selection={selection}
+          canSideChat={canSideChat}
+          onSideChat={take(onSideChat)}
+          onAsk={take(onAsk)}
+          onComment={take(onComment)}
+        />
+      )}
+    </>
+  );
+}
+const chatKey = () => `c-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+// Two lots of the reader's words in one box, the older first.
+const joinWords = (first: string, then: string) => (!first.trim() ? then : !then.trim() ? first : `${first.trim()}\n\n${then}`);
 const CHAT_WIDTH = 420;
 // The conversation's card beside the page: the width of the assistant's
 // card beside the words, and its gap from the page.
@@ -234,20 +331,46 @@ export function OriginalLayer({
   const [draw, setDraw] = useState<Draw | null>(null);
   const [pending, setPending] = useState<Region | null>(null);
   const [question, setQuestion] = useState("");
-  const [busy, setBusy] = useState<"ask" | "save" | null>(null);
-  const [chat, setChat] = useState<Chat | null>(null);
+  // A save in flight (a comment, a highlight, Add to notes).
+  const [busy, setBusy] = useState<"save" | null>(null);
+  // The conversations of this visit, by key, and the one whose card shows.
+  // A region opens its conversation with the turns just sent, before the
+  // stored regions are read again; a run lands in its conversation whatever
+  // card shows.
+  const [chats, setChats] = useState<Record<string, Chat>>({});
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const chat = openKey ? (chats[openKey] ?? null) : null;
+  const chatsRef = useRef(chats);
+  chatsRef.current = chats;
+  const openKeyRef = useRef(openKey);
+  openKeyRef.current = openKey;
+  const questionRef = useRef(question);
+  questionRef.current = question;
+  const patch = useCallback((key: string, change: (c: Chat) => Chat | null) => {
+    setChats((all) => {
+      const held = all[key];
+      if (!held) return all;
+      const next = change(held);
+      if (next) return { ...all, [key]: next };
+      const rest = { ...all };
+      delete rest[key];
+      return rest;
+    });
+  }, []);
+  // The box's words stay with the conversation whose card goes away.
+  const stash = useCallback(() => {
+    const key = openKeyRef.current;
+    const words = questionRef.current;
+    if (key) patch(key, (c) => ({ ...c, draft: words }));
+  }, [patch]);
+  const runsRef = useRef(new Map<string, AbortController>());
   // The full conversation view (SPEC.md §21), over the pane: the element it
   // draws in, null while the card alone shows.
   const [viewIn, setViewIn] = useState<Element | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
   const thinking = useThinking();
   const web = useWeb();
-  // The conversations of this visit, by note: a region opens its
-  // conversation with the turns just sent, before the stored regions are
-  // read again.
   const removed = useRemovedNotes();
-  const visitRef = useRef(new Map<string, { region: Region; chat: Chat }>());
   const turnsRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
 
@@ -273,15 +396,16 @@ export function OriginalLayer({
   const sy = viewH / 100;
   const aspect = 100 / viewH;
 
+  // The card goes away; a run goes on and lands in its conversation.
   const close = useCallback(() => {
-    abortRef.current?.abort();
+    stash();
     setDraw(null);
     setPending(null);
-    setChat(null);
+    setOpenKey(null);
     setViewIn(null);
     setError(null);
     setQuestion("");
-  }, []);
+  }, [stash]);
   // A region on another page, or another tool, puts this page's region away.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -344,19 +468,22 @@ export function OriginalLayer({
     ];
   }
 
-  // The smallest stored mark under a point.
+  // The conversations of this visit whose region no stored mark draws yet:
+  // an answer on its way, or a first message that did not go.
+  const unstored = Object.values(chats).filter(
+    (c) => !(c.noteId && (removed.has(c.noteId) || marks.some((m) => m.noteId === c.noteId))),
+  );
+  // The smallest mark under a point.
   function markAt([x, y]: Point): OriginalMark | null {
-    const visit: OriginalMark[] = [...visitRef.current]
-      .filter(([noteId]) => !removed.has(noteId) && !marks.some((m) => m.noteId === noteId))
-      .map(([noteId, { region, chat }]) => ({
-        sourceId: noteId,
-        noteId,
-        kind: chat.tool ? "explain" : "assistant",
-        color: null,
-        page,
-        region,
-        turns: chat.turns,
-      }));
+    const visit: OriginalMark[] = unstored.map((c) => ({
+      sourceId: c.key,
+      noteId: c.noteId ?? c.key,
+      kind: c.tool ? "explain" : "assistant",
+      color: null,
+      page,
+      region: c.region,
+      turns: c.turns,
+    }));
     const hits = [...marks, ...visit]
       .map((m) => ({ m, b: regionBounds(m.region, aspect) }))
       .filter(({ b }) => x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2)
@@ -366,14 +493,36 @@ export function OriginalLayer({
   function openAt(p: Point | undefined) {
     const mark = p ? markAt(p) : null;
     if (!mark) return;
-    // A conversation opens in the card, on its region, with every turn.
+    // A conversation opens in the card, on its region, with every turn,
+    // while another region's answer is on its way too.
     if ((mark.kind === "assistant" || mark.kind === "explain") && mark.turns) {
       if (busy !== null) return;
+      const held = chats[mark.sourceId] ?? Object.values(chats).find((c) => c.noteId === mark.noteId) ?? null;
+      if (held && held.key === openKey) return;
       onActive();
-      setError(null);
-      setQuestion("");
+      stash();
+      setViewIn(null);
       setPending(mark.region);
-      setChat(visitRef.current.get(mark.noteId)?.chat ?? { noteId: mark.noteId, tool: mark.kind === "explain", turns: mark.turns, live: null });
+      // A first message that did not go: the question's card, with its words.
+      if (held && !held.busy && !held.noteId && held.turns.length === 0) {
+        patch(held.key, () => null);
+        setOpenKey(null);
+        setQuestion(held.draft);
+        setError(held.error);
+        return;
+      }
+      const next: Chat = held ?? {
+        key: mark.noteId,
+        region: mark.region,
+        noteId: mark.noteId,
+        tool: mark.kind === "explain",
+        turns: mark.turns,
+        ...NEW_CHAT,
+      };
+      if (!held) setChats((all) => ({ ...all, [next.key]: next }));
+      setOpenKey(next.key);
+      setQuestion(next.draft);
+      setError(next.error);
       return;
     }
     window.dispatchEvent(
@@ -397,10 +546,10 @@ export function OriginalLayer({
       setPending({ ...pending, strokes: [...pending.strokes, ...region.strokes] });
       return;
     }
-    abortRef.current?.abort();
+    stash();
     setPending(region);
     setQuestion("");
-    setChat(null);
+    setOpenKey(null);
     setViewIn(null);
   }
   function finish(done: Draw) {
@@ -457,21 +606,61 @@ export function OriginalLayer({
 
   const target = { page, region: pending };
 
+  // The tint over the words of an answer a quote, a side chat, or a comment
+  // holds (AnswerTools).
+  const clearAnswerRef = useRef<() => void>(() => {});
+
+  // A run that did not land. A conversation with turns keeps them, and the
+  // words that did not go wait in its box with the reason, with every
+  // message queued behind them. A first message goes back to the question's
+  // card: at once when its card shows, else when its region is pressed
+  // (openAt).
+  function unsent(key: string, words: string, reason: string | null, sideKey: string | null = null) {
+    const held = chatsRef.current[key];
+    if (!held) return;
+    const shown = openKeyRef.current === key;
+    const first = !sideKey && !held.noteId && held.turns.length <= 1;
+    const back = held.queue.reduce((text, q) => joinWords(text, q.content), words);
+    const less = (turns: ChatTurn[]) => (turns.at(-1)?.role === "user" ? turns.slice(0, -1) : turns);
+    patch(key, (c) => {
+      // Explain with no words typed leaves nothing to keep.
+      if (first && (shown || (!back && !reason))) return null;
+      return {
+        ...c,
+        turns: sideKey ? c.turns : less(c.turns),
+        sides: sideKey ? c.sides.map((x) => (x.key === sideKey ? { ...x, turns: less(x.turns) } : x)) : c.sides,
+        live: null,
+        busy: false,
+        queue: [],
+        draft: shown ? "" : joinWords(back, c.draft),
+        error: shown ? null : reason,
+      };
+    });
+    if (!shown) return;
+    if (first) setOpenKey(null);
+    setQuestion((typed) => joinWords(back, typed));
+    setError(reason);
+  }
+
   // Explain streams EXPLAIN on the region.
   async function explain() {
-    if (!pending || busy !== null) return;
-    const before = chat;
-    setBusy("ask");
+    if (!pending || busy !== null || chat !== null) return;
+    const key = chatKey();
+    const region = pending;
+    setChats((all) => ({
+      ...all,
+      [key]: { key, region, noteId: null, tool: true, turns: [], ...NEW_CHAT, live: "", busy: true },
+    }));
+    setOpenKey(key);
     setError(null);
-    setChat({ noteId: null, tool: true, turns: [], live: "" });
     const controller = new AbortController();
-    abortRef.current = controller;
+    runsRef.current.set(key, controller);
     try {
       const res = await fetch("/api/derive", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({ type: "EXPLAIN", documentId, notebookId, page: target }),
+        body: JSON.stringify({ type: "EXPLAIN", documentId, notebookId, page: { page, region } }),
       });
       if (!res.ok || !res.body) {
         const detail = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -485,56 +674,84 @@ export function OriginalLayer({
         if (done) break;
         raw += decoder.decode(value, { stream: true });
         const live = splitStreamNote(splitStreamError(raw).text).text;
-        setChat({ noteId: null, tool: true, turns: [], live });
+        patch(key, (c) => ({ ...c, live }));
       }
       const { text: withoutError, error: streamError } = splitStreamError(raw);
       const { text: content, noteId } = splitStreamNote(withoutError);
-      // Nothing stored: what stood stays, with the reason.
+      // Nothing stored: the question's card is back, with the reason.
       if (!noteId || !content.trim()) {
-        setChat(before);
-        setError(streamError ?? t("common.requestFailed"));
+        unsent(key, "", streamError ?? t("common.requestFailed"));
         return;
       }
-      const next: Chat = { noteId, tool: true, turns: [{ role: "assistant", content }], live: null };
-      visitRef.current.set(noteId, { region: pending, chat: next });
-      setChat(next);
-      setError(streamError);
+      patch(key, (c) => ({ ...c, noteId, turns: [{ role: "assistant", content }], live: null, busy: false, error: streamError }));
+      if (openKeyRef.current === key) setError(streamError);
       if (!streamError) {
         onSaved();
         router.refresh();
       }
     } catch (err) {
-      // What stood stays: the question, or the output Run again ran on.
-      setChat(before);
-      // Stopped, not failed.
-      if (controller.signal.aborted) return;
-      setError(err instanceof Error ? err.message : t("common.requestFailed"));
+      // Stopped, not failed: no reason shows.
+      unsent(key, "", controller.signal.aborted ? null : err instanceof Error ? err.message : t("common.requestFailed"));
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      setBusy(null);
+      runsRef.current.delete(key);
     }
   }
 
   // One message to the assistant about the region: the first starts the
-  // conversation, the next continue it. The conversation is stored with the
-  // region as its source, so the region opens it again. A message that did
+  // conversation, the next continue it, in the conversation or in the side
+  // chat on screen. The conversation is stored with the region as its
+  // source, so the region opens it again. The answer lands in its
+  // conversation whatever card shows by then. While an answer runs the
+  // message queues and goes out in its turn (SPEC.md §7). A message that did
   // not go (a failed request, Stop) stores nothing: its words go back to the
   // box.
-  async function send(text: string) {
-    if (!pending || busy !== null || !text) return;
-    const before = chat;
-    const history = before?.turns ?? [];
-    setBusy("ask");
-    setError(null);
-    setQuestion("");
-    setChat({
-      noteId: before?.noteId ?? null,
-      tool: before?.tool ?? false,
-      turns: [...history, { role: "user", content: text }],
-      live: null,
-    });
+  async function send(text: string, queued?: Chat["queue"][number], inKey?: string) {
+    const before = inKey ? (chatsRef.current[inKey] ?? null) : chat;
+    if (inKey && !before) return;
+    const region = before?.region ?? pending;
+    if (!region || busy !== null || (!queued && !text)) return;
+    if (before?.busy) {
+      if (queued) return;
+      const content = before.quote ? quoteMessage(before.quote, text) : text;
+      if (before.quote) clearAnswerRef.current();
+      patch(before.key, (c) => ({ ...c, quote: null, error: null, queue: [...c.queue, { key: queuedKey(), content, side: c.side }] }));
+      setQuestion("");
+      setError(null);
+      return;
+    }
+    const key = before?.key ?? chatKey();
+    const sideKey = queued ? queued.side : (before?.side ?? null);
+    const side = sideKey ? (before?.sides.find((x) => x.key === sideKey) ?? null) : null;
+    // A side chat belongs to a stored conversation.
+    if (sideKey && (!side || !before?.noteId)) {
+      if (queued) patch(key, (c) => ({ ...c, queue: c.queue.filter((q) => q.key !== queued.key) }));
+      return;
+    }
+    const content = queued ? queued.content : before?.quote ? quoteMessage(before.quote, text) : text;
+    if (before?.quote && !queued) clearAnswerRef.current();
+    const history = side ? side.turns : (before?.turns ?? []);
+    const asked: ChatTurn = { role: "user", content };
+    const base: Chat = before ?? { key, region, noteId: null, tool: false, turns: [], ...NEW_CHAT };
+    setChats((all) => ({
+      ...all,
+      [key]: {
+        ...(all[key] ?? base),
+        turns: side ? base.turns : [...history, asked],
+        sides: side ? base.sides.map((x) => (x.key === side.key ? { ...x, turns: [...history, asked] } : x)) : base.sides,
+        busy: true,
+        error: null,
+        ...(queued
+          ? { queue: (all[key] ?? base).queue.filter((q) => q.key !== queued.key) }
+          : { quote: null, draft: "" }),
+      },
+    }));
+    if (!queued) {
+      setOpenKey(key);
+      setError(null);
+      setQuestion("");
+    }
     const controller = new AbortController();
-    abortRef.current = controller;
+    runsRef.current.set(key, controller);
     try {
       const res = await modelFetch(
         "/api/assistant/act",
@@ -545,17 +762,19 @@ export function OriginalLayer({
           body: JSON.stringify({
             notebookId,
             documentId,
-            command: text,
+            command: content,
             thinking,
             web,
             // Explain's output continues on its own annotation; the
-            // assistant's conversation carries the region and its turns.
-            ...(before?.tool && before.noteId
-              ? { toolNoteId: before.noteId }
+            // assistant's conversation carries the region and its turns; a
+            // side chat names the conversation and the quote it started on.
+            ...(base.tool && base.noteId && !side
+              ? { toolNoteId: base.noteId }
               : {
-                  page: target,
-                  history: history.slice(-12).map(({ role, content }) => ({ role, content: content.slice(0, 8000) })),
-                  conversationNoteId: before?.noteId ?? undefined,
+                  page: { page, region },
+                  history: history.slice(-12).map((turn) => ({ role: turn.role, content: turn.content.slice(0, 8000) })),
+                  conversationNoteId: (side ? side.noteId : base.noteId) ?? undefined,
+                  ...(side && base.noteId ? { sideChatOf: base.noteId, sideChatQuote: side.quote.slice(0, 2000) } : {}),
                 }),
           }),
         },
@@ -563,27 +782,125 @@ export function OriginalLayer({
       );
       const plan = (await res.json().catch(() => null)) as (AssistantPlan & { error?: string }) | null;
       if (!res.ok || !plan || plan.error) throw new Error(plan?.error ?? t("assistant.failedServer"));
-      const reply = plan.reply ?? t("video.assistantNoReply");
-      const next: Chat = {
-        noteId: plan.conversationNoteId ?? before?.noteId ?? null,
-        tool: before?.tool ?? false,
-        turns: [...history, { role: "user", content: text }, { role: "assistant", content: reply }],
-        live: null,
-      };
-      if (next.noteId) visitRef.current.set(next.noteId, { region: pending, chat: next });
-      setChat(next);
+      const answered: ChatTurn[] = [...history, asked, { role: "assistant", content: plan.reply ?? t("video.assistantNoReply") }];
+      patch(key, (c) =>
+        side
+          ? {
+              ...c,
+              busy: false,
+              sides: c.sides.map((x) => (x.key === side.key ? { ...x, noteId: plan.conversationNoteId ?? x.noteId, turns: answered } : x)),
+            }
+          : { ...c, noteId: plan.conversationNoteId ?? c.noteId, turns: answered, busy: false },
+      );
       onSaved();
       router.refresh();
     } catch (err) {
-      setChat(before);
-      setQuestion(text);
-      // Stopped, not failed.
-      if (controller.signal.aborted) return;
-      setError(failureLine(err, t));
+      // Stopped, not failed: no reason shows.
+      unsent(key, content, controller.signal.aborted ? null : failureLine(err, t), sideKey);
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      setBusy(null);
+      runsRef.current.delete(key);
     }
+  }
+  // The queue drains one message per finished answer, in order.
+  const waiting = Object.values(chats).find((c) => !c.busy && c.queue.length > 0) ?? null;
+  const waitingHead = waiting ? `${waiting.key}:${waiting.queue[0].key}` : null;
+  useEffect(() => {
+    if (!waiting) return;
+    // Sent from a task of its own, so the effect settles before the send.
+    const id = setTimeout(() => void send("", waiting.queue[0], waiting.key), 0);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitingHead]);
+
+  // A conversation opened from its region brings its side chats with it,
+  // and the count of the comments on its answers.
+  const [comments, setComments] = useState<AnswerComment[]>([]);
+  const [commentQuote, setCommentQuote] = useState<string | null>(null);
+  const [commentBusy, setCommentBusy] = useState(false);
+  const openSide = chat?.side ? (chat.sides.find((x) => x.key === chat.side) ?? null) : null;
+  const threadNoteId = openSide ? openSide.noteId : (chat?.noteId ?? null);
+  const sidesOf = chat && !chat.tool ? chat.noteId : null;
+  const sidesFor = chat?.key ?? null;
+  const sidesLoaded = useRef(new Set<string>());
+  useEffect(() => {
+    if (!sidesOf || !sidesFor || sidesLoaded.current.has(sidesOf)) return;
+    sidesLoaded.current.add(sidesOf);
+    fetch(`/api/assistant/conversation?noteId=${encodeURIComponent(sidesOf)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { sideChats?: { id: string; quote: string; turns: ChatTurn[] }[] } | null) => {
+        if (!json?.sideChats) return;
+        const loaded: SideChat[] = json.sideChats.map((x) => ({
+          key: x.id,
+          noteId: x.id,
+          quote: x.quote,
+          turns: x.turns.map(({ role, content }) => ({ role, content })),
+        }));
+        // A side chat started in this card and not yet stored keeps its place.
+        patch(sidesFor, (c) => ({ ...c, sides: [...loaded, ...c.sides.filter((x) => !loaded.some((l) => l.key === x.key || l.noteId === x.noteId))] }));
+      })
+      .catch(() => {});
+  }, [sidesOf, sidesFor, patch]);
+  useEffect(() => {
+    let stale = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCommentQuote(null);
+    if (!threadNoteId) {
+      setComments([]);
+      return;
+    }
+    fetch(`/api/replies?noteId=${encodeURIComponent(threadNoteId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { replies?: AnswerComment[] } | null) => {
+        if (json && !stale) setComments(shownComments(json.replies ?? []));
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [threadNoteId]);
+  async function postComment(text: string) {
+    if (!threadNoteId || commentBusy) return;
+    setCommentBusy(true);
+    try {
+      const made = await api<AnswerComment>("/api/replies", "POST", { noteId: threadNoteId, content: quoteMessage(commentQuote ?? "", text) });
+      setComments((list) => [...list, made]);
+      setCommentQuote(null);
+      clearAnswerRef.current();
+      router.refresh();
+    } catch {
+      setError(t("common.notSaved"));
+    } finally {
+      setCommentBusy(false);
+    }
+  }
+  function startSideChat(text: string) {
+    if (!chat?.noteId) return;
+    const key = `side-${queuedKey()}`;
+    patch(chat.key, (c) => ({ ...c, sides: [...c.sides, { key, noteId: null, quote: text, turns: [] }], side: key, quote: text }));
+    setCommentQuote(null);
+  }
+
+  // The head moves the card, as the assistant's card moves by its head.
+  const [moved, setMoved] = useState({ x: 0, y: 0 });
+  const [movedFor, setMovedFor] = useState(openKey);
+  if (movedFor !== openKey) {
+    setMovedFor(openKey);
+    setMoved({ x: 0, y: 0 });
+  }
+  function moveCard(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0 || (e.target as Element).closest("button")) return;
+    const from = { x: e.clientX - moved.x, y: e.clientY - moved.y };
+    const head = e.currentTarget;
+    head.setPointerCapture(e.pointerId);
+    const onMove = (m: PointerEvent) => setMoved({ x: m.clientX - from.x, y: m.clientY - from.y });
+    const onEnd = () => {
+      head.removeEventListener("pointermove", onMove);
+      head.removeEventListener("pointerup", onEnd);
+      head.removeEventListener("pointercancel", onEnd);
+    };
+    head.addEventListener("pointermove", onMove);
+    head.addEventListener("pointerup", onEnd);
+    head.addEventListener("pointercancel", onEnd);
   }
 
   // The conversation's card stands beside the page, at its right, level with
@@ -690,18 +1007,18 @@ export function OriginalLayer({
   // once and the notes' Undo pill brings it back.
   function deleteChat() {
     const noteId = chat?.noteId;
-    if (!noteId || busy !== null) return;
-    const kept = visitRef.current.get(noteId);
+    if (!chat || !noteId || busy !== null || chat.busy) return;
+    const kept = chat;
     deleteConversationWithUndo({
       noteId,
       message: t("outline.conversationDeleted"),
       gone: () => {
-        visitRef.current.delete(noteId);
+        patch(kept.key, () => null);
         window.dispatchEvent(new CustomEvent("dissect:note-removed", { detail: { noteId } }));
         close();
       },
       back: () => {
-        if (kept) visitRef.current.set(noteId, kept);
+        setChats((all) => ({ ...all, [kept.key]: kept }));
         window.dispatchEvent(new CustomEvent("dissect:note-restored", { detail: { noteId } }));
       },
       failed: () => setError(t("common.notSaved")),
@@ -710,9 +1027,10 @@ export function OriginalLayer({
 
   const typed = question.trim();
   const kind = annotationKindColor("assistant", null);
-  const asking = busy === "ask";
+  const asking = chat?.busy ?? false;
   // The turns, as the assistant's card draws them; inView: in the full
   // conversation view, a size larger.
+  const shownSide = (shown: Chat) => (shown.side ? (shown.sides.find((x) => x.key === shown.side) ?? null) : null);
   const turns = (shown: Chat, inView: boolean) => {
     const bubble = `self-end rounded-2xl bg-clay-100 whitespace-pre-wrap text-clay-800 ${
       inView ? "ml-10 px-3.5 py-2 text-[13.5px]" : "ml-6 px-3 py-1.5 text-[12.5px]"
@@ -720,20 +1038,24 @@ export function OriginalLayer({
     return (
       <>
         {/* Explain's output answers the press on Explain. */}
-        {shown.tool && (
+        {shown.tool && !shown.side && (
           <p data-original-turn="user" className={bubble}>
             {t("panes.pageExplain")}
           </p>
         )}
-        {shown.turns.map((turn, i, list) =>
+        {(shownSide(shown)?.turns ?? shown.turns).map((turn, i, list) =>
           turn.role === "user" ? (
             <p key={i} data-original-turn="user" className={bubble}>
               {turn.content}
             </p>
           ) : (
             <div key={i} data-original-turn="assistant" className={inView ? "text-[14px]" : "text-[13px]"}>
-              <AnswerMarkdown>{turn.content}</AnswerMarkdown>
-              {!asking && (
+              {/* Highlighting the answer offers the side chat, the quoted
+                  question, and the comment (SPEC.md §7). */}
+              <div {...{ [ANSWER_MARK]: "" }}>
+                <AnswerMarkdown>{turn.content}</AnswerMarkdown>
+              </div>
+              {!shown.busy && (
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <RatingButtons
                     tool="act"
@@ -764,7 +1086,11 @@ export function OriginalLayer({
             <Markdown>{shown.live}</Markdown>
           </div>
         )}
-        {asking && !shown.live && <ThinkingIndicator className="py-0.5 text-[12px]" />}
+        {shown.busy && !shown.live && <ThinkingIndicator className="py-0.5 text-[12px]" />}
+        <QueuedList
+          items={shown.queue.filter((q) => q.side === shown.side)}
+          onRemove={(key) => patch(shown.key, (c) => ({ ...c, queue: c.queue.filter((q) => q.key !== key) }))}
+        />
       </>
     );
   };
@@ -772,6 +1098,40 @@ export function OriginalLayer({
   // Send (Stop while an answer runs), and Delete.
   const foot = (shown: Chat, className: string, errorClassName: string) => (
     <>
+      {shown.side ? (
+        <SideChatHeader quote={shownSide(shown)?.quote ?? ""} onBack={() => patch(shown.key, (c) => ({ ...c, side: null, quote: null }))} className={errorClassName} />
+      ) : (
+        <SideChatChips
+          sideChats={shown.sides.filter((x) => x.turns.length > 0)}
+          onOpen={(key) => patch(shown.key, (c) => ({ ...c, side: key, quote: null }))}
+          className={errorClassName}
+        />
+      )}
+      {/* The comments are in the Annotations tab, under the conversation. */}
+      <CommentsPointer count={comments.length} noteId={threadNoteId} className={errorClassName} />
+      {shown.quote && !(shown.side && shown.quote === shownSide(shown)?.quote) && (
+        <QuoteChip
+          quote={shown.quote}
+          onClear={() => {
+            patch(shown.key, (c) => ({ ...c, quote: null }));
+            clearAnswerRef.current();
+          }}
+          className={errorClassName}
+        />
+      )}
+      {commentQuote ? (
+        <CommentBox
+          key={commentQuote}
+          quote={commentQuote}
+          busy={commentBusy}
+          onCancel={() => {
+            setCommentQuote(null);
+            clearAnswerRef.current();
+          }}
+          onSubmit={(text) => void postComment(text)}
+          className={errorClassName}
+        />
+      ) : (
       <form
         className={`${className} flex-wrap`}
         onSubmit={(e) => {
@@ -790,30 +1150,32 @@ export function OriginalLayer({
             e.preventDefault();
             void send(typed);
           }}
-          placeholder={t("assistant.messagePlaceholder")}
+          placeholder={t(shown.busy ? "assistant.queuePlaceholder" : "assistant.messagePlaceholder")}
           aria-label={t("reader.messageAssistant")}
           data-original-follow-up
           className="field-sizing-content max-h-40 min-h-8 basis-full resize-none rounded-xl bg-sand-100 px-3 py-1.5 text-[12.5px] outline-none placeholder:text-sand-500"
         />
         <VoiceTypingButton track="original-voice-typing" className="ml-auto size-8" size={14} />
+        {/* While an answer runs the button is Stop, or Queue once a message
+            is composed (SPEC.md §7). */}
         <button
           type="submit"
-          data-track="original-send"
+          data-track={shown.busy && typed ? "assistant-queue" : "original-send"}
           onClick={(e) => {
-            if (!asking) return;
+            if (!shown.busy || typed) return;
             e.preventDefault();
-            abortRef.current?.abort();
+            runsRef.current.get(shown.key)?.abort();
           }}
-          disabled={busy === "save" || (!asking && !typed)}
-          data-tip={t(asking ? "reader.stopAssistant" : "reader.sendTitle")}
-          aria-label={asking ? t("reader.stopAssistant") : undefined}
+          disabled={busy === "save" || (!shown.busy && !typed)}
+          data-tip={shown.busy ? t(typed ? "assistant.queueTitle" : "reader.stopAssistant") : t("reader.sendTitle")}
+          aria-label={shown.busy && !typed ? t("reader.stopAssistant") : undefined}
           className={SEND_CLASS}
         >
-          {asking ? <StopIcon size={11} /> : t("reader.send")}
+          {shown.busy ? typed ? t("assistant.queue") : <StopIcon size={11} /> : t("reader.send")}
         </button>
         <CardMore
           items={
-            shown.noteId && !asking
+            shown.noteId && !shown.busy
               ? [
                   {
                     label: t("common.delete"),
@@ -829,6 +1191,7 @@ export function OriginalLayer({
           className={CARD_ACTION}
         />
       </form>
+      )}
       {error && (
         <p role="alert" className={`${errorClassName} text-[12px] font-medium text-red-600`}>
           {error}
@@ -906,6 +1269,21 @@ export function OriginalLayer({
             <path key={m.sourceId} d={regionPathD(scaled(region.points))} {...shared} />
           );
         })}
+        {/* A conversation of this visit with no stored mark yet: its region
+            stays on the page, and pulses while its answer is on its way. */}
+        {unstored
+          .filter((c) => c.key !== openKey)
+          .map((c) =>
+            c.region.kind === "stroke" ? (
+              <g key={c.key} className={`page-haze${c.busy ? " motion-safe:animate-pulse" : ""}`} data-original-run={c.busy ? "" : undefined}>
+                {c.region.strokes.map((points, i) => (
+                  <path key={i} d={strokePathD(scaled(points))} {...haze} />
+                ))}
+              </g>
+            ) : c.region.kind === "path" ? (
+              <path key={c.key} d={regionPathD(scaled(c.region.points))} {...loop} className={c.busy ? "motion-safe:animate-pulse" : undefined} data-original-run={c.busy ? "" : undefined} />
+            ) : null,
+          )}
         {/* The region the card is about, and the one under the pointer. */}
         <g className="page-haze" data-original-pending={pending || draw ? "" : undefined}>
           {pending?.kind === "stroke" && pending.strokes.map((points, i) => <path key={i} d={strokePathD(scaled(points))} {...haze} />)}
@@ -937,9 +1315,19 @@ export function OriginalLayer({
           className={`kind-card kind-card-flush absolute z-20 flex scroll-my-4 flex-col overflow-hidden rounded-[20px] border bg-card text-left shadow-float print:hidden ${
             beside ? "bubble-in" : "pop-in -translate-x-1/2"
           }`}
-          style={{ ...chatPlace, "--kind": kind } as React.CSSProperties}
+          style={
+            {
+              ...chatPlace,
+              "--kind": kind,
+              // `translate`, not `transform`: the card's entrance animation
+              // holds `transform`. Under the region the card is centered.
+              ...(moved.x || moved.y
+                ? { translate: beside ? `${moved.x}px ${moved.y}px` : `calc(-50% + ${moved.x}px) ${moved.y}px` }
+                : {}),
+            } as React.CSSProperties
+          }
         >
-          <div className="kind-card-head flex items-center justify-between">
+          <div className="kind-card-head flex cursor-move items-center justify-between" style={{ touchAction: "none" }} onPointerDown={moveCard} data-original-chat-head>
             <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.08em] uppercase" style={{ color: kind }}>
               <SparkleIcon size={12} />
               {t("reader.assistant")}
@@ -967,6 +1355,17 @@ export function OriginalLayer({
           </div>
           {canEdit && chat.live === null && !viewIn && foot(chat, "flex items-end gap-1.5 px-3 pb-3", "px-3 pb-1.5")}
         </div>
+      )}
+      {/* The tools a highlighted answer offers: Ask about this, Side chat,
+          Comment, as on the assistant's card. */}
+      {chat !== null && canEdit && chat.live === null && (
+        <AnswerTools
+          canSideChat={chat.noteId != null && !chat.tool}
+          onSideChat={startSideChat}
+          onAsk={(text) => patch(chat.key, (c) => ({ ...c, quote: text }))}
+          onComment={(text) => setCommentQuote(text)}
+          clearRef={clearAnswerRef}
+        />
       )}
       {/* The conversation read whole, over the pane (SPEC.md §21). */}
       {chat !== null &&
