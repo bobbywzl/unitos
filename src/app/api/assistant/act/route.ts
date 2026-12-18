@@ -40,7 +40,7 @@ import {
   passageContext,
   sectionSkeleton,
 } from "@/lib/derive/context";
-import { figureContent, figureVisual, type FigureImage } from "@/lib/derive/figure";
+import { figureContent, figureVisual, nearbyFigures, type FigureImage } from "@/lib/derive/figure";
 import { callForJson, modelErrorMessage } from "@/lib/derive/json-call";
 import { failureLine, wordedReason } from "@/app/api/assistant/failure-line";
 import { currentLang, serverT } from "@/lib/i18n/server";
@@ -315,6 +315,10 @@ async function handle(req: Request, t: TFunc) {
   let attachedImage: FigureImage | null = null;
   // Images after the first: a highlighted page's whole page, after its crop.
   const extraImages: FigureImage[] = [];
+  // The figures near a text selection (nearbyFigures): context the model
+  // sees, never the selection itself. Like every image, they go to a model
+  // that reads images, without the web.
+  const nearbyImages: FigureImage[] = [];
   let svgSource: string | null = null;
   // A tool conversation on a highlighted spot of a handwritten page (SPEC.md
   // §16): the tool's source is a region on a PAGE block, not words, so it
@@ -390,10 +394,23 @@ async function handle(req: Request, t: TFunc) {
     ].join("\n");
     return true;
   };
+  // A text selection carries the figures near it (nearbyFigures): the
+  // reader asks about "the diagram that follows" with words selected, and
+  // the model must see that diagram. A chip asks the chat model nothing.
+  const withNearbyFigures = async (text: string): Promise<string> => {
+    if (chip) return text;
+    const words = [data.command, ...(toolNote ? toolNote.turns : (data.history ?? [])).slice(-6).map((turn) => turn.content)].join("\n");
+    const near = await nearbyFigures(document.blocks, passage.map((s) => s.blockId), document.id, document.sourceUrl, words);
+    if (!near) return text;
+    nearbyImages.push(...near.images);
+    return [text, "", ...near.lines].join("\n");
+  };
   if (anchor && anchored && layer === "core") {
-    selectionBlock = textSelectionBlock(anchor.blockId, anchored.anchoredText, true);
+    selectionBlock = await withNearbyFigures(textSelectionBlock(anchor.blockId, anchored.anchoredText, true));
   } else if (anchor && anchored) {
-    if (!(await selectFigure(anchor.blockId))) selectionBlock = textSelectionBlock(anchor.blockId, anchored.anchoredText);
+    if (!(await selectFigure(anchor.blockId))) {
+      selectionBlock = await withNearbyFigures(textSelectionBlock(anchor.blockId, anchored.anchoredText));
+    }
   } else if (data.figureBlockId) {
     if (!(await selectFigure(data.figureBlockId))) return NextResponse.json({ error: t("api.anchorNotResolvedInDocument") }, { status: 400 });
   } else if (pageSource) {
@@ -483,7 +500,7 @@ async function handle(req: Request, t: TFunc) {
   // Web access (SPEC.md §7): the same tool and rules as the sidebar's. A
   // frame or an SVG chart goes to the model that reads it, without the web.
   const svgChart = svgSource ? await svgChartCall() : null;
-  const web = data.web === true && !attachedImage && !svgChart;
+  const web = data.web === true && !attachedImage && nearbyImages.length === 0 && !svgChart;
   const lang = await currentLang();
   // A video's or an audio's voices, chapters, and anchored words (SPEC.md §11).
   const transcript = await transcriptContext(document.id);
@@ -518,17 +535,17 @@ async function handle(req: Request, t: TFunc) {
   // surface on this document reads from one cache entry; the rules, the
   // same for every message; the project's material, the same until the
   // reader adds a note; then this message, which holds only what is new.
+  const pictures: FigureImage[] = [...(attachedImage ? [attachedImage] : []), ...extraImages, ...nearbyImages];
   const messages: ModelMessage[] = [
     documentLayer(document.title, document.blocks, document.references, pageNames(document)),
     rulesLayer(actRules(promptCtx)),
     materialLayer(actMaterial(promptCtx)),
-    attachedImage
+    pictures.length > 0
       ? {
           role: "user",
           content: [
             { type: "text", text: userPrompt },
-            { type: "file", data: attachedImage.bytes, mediaType: attachedImage.mediaType },
-            ...extraImages.map((image) => ({ type: "file" as const, data: image.bytes, mediaType: image.mediaType })),
+            ...pictures.map((image) => ({ type: "file" as const, data: image.bytes, mediaType: image.mediaType })),
           ],
         }
       : { role: "user", content: userPrompt },
@@ -543,7 +560,7 @@ async function handle(req: Request, t: TFunc) {
   const depthInput = { message: data.command, turns: history.length, attachments: attachedImage ? 1 : 0, scope: "document" as const };
   const effort = thinkingEffort(data.thinking, depthInput);
   const webTurn = web ? await webCall(effort) : null;
-  const chatCall = webTurn ? webTurn.call : await featureCall(attachedImage ? await pictureFeature("act") : "act", effort);
+  const chatCall = webTurn ? webTurn.call : await featureCall(pictures.length > 0 ? await pictureFeature("act") : "act", effort);
   const chat = svgChart ?? chatCall;
   const pages = new WebSources();
   // A chip asks the chat model nothing: its command is fixed.
@@ -579,7 +596,7 @@ async function handle(req: Request, t: TFunc) {
   let webFailed: string | null = null;
   if (!result.ok && !chip && !svgChart && !req.signal.aborted) {
     const firstReason = result.error;
-    for (const retry of await retryCalls(chatCall.modelId, effort, webTurn !== null, attachedImage !== null)) {
+    for (const retry of await retryCalls(chatCall.modelId, effort, webTurn !== null, pictures.length > 0)) {
       console.error(`[assistant:act] ${chatCall.modelId} failed, running again on ${retry.call.modelId}:`, result.ok ? "" : result.error);
       const withoutWeb = webTurn !== null && retry.tools === null;
       result = await callForJson({
