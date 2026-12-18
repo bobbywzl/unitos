@@ -1,6 +1,6 @@
 "use client";
 
-import { QuoteIcon } from "@/components/icons";
+import { LocateIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 
 const TIP_MAX = 180;
@@ -9,7 +9,9 @@ const TIP_MAX = 180;
     .kind-box): it stands for the words the annotation is anchored to. Its
     tooltip shows the words, and a click jumps to them in the reader. With
     nowhere to jump (the anchor no longer resolves, the document is gone) it
-    shows the words alone. */
+    shows the words alone. It draws the jump's own mark (LocateIcon, the
+    note header's jump too), never the quote marks: those are the Extract
+    tab's. */
 export function QuoteJump({
   quote,
   onJump,
@@ -40,7 +42,7 @@ export function QuoteJump({
         onJump?.();
       }}
     >
-      <QuoteIcon size={12} />
+      <LocateIcon size={13} />
     </button>
   );
 }
