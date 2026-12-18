@@ -20,7 +20,7 @@ const BLOCK_SELECTOR = "[data-block-id], [data-edit-block]";
 // Where a sideways drag selects nothing: controls, cards, and fields.
 const SKIP =
   "button, input, textarea, select, a[href], video, audio, [role=dialog], [role=menu], [data-jot-bar], " +
-  "[data-selection-popover], [data-side-card], [data-log-card], [data-annotation-card], [data-floating-note], " +
+  "[data-selection-popover], [data-side-card], [data-annotation-card], [data-floating-note], " +
   "[data-edit-toolbar], [data-layer-toolbar], [data-anchor-skip]";
 
 // The drag is a selection once it has gone this far sideways, and that much

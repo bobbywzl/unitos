@@ -14,9 +14,9 @@ import {
 import type { UsageMeta } from "@/lib/usage";
 
 // The condensed log of a conversation (SPEC.md §21): one line per message,
-// written by AI the first time the reader hovers the conversation's mark and
+// written by AI the first time an annotation reference asks for it and
 // stored on Note.log. A conversation that grew since the log was written is
-// logged again on the next hover; a stored log that matches stands.
+// logged again on the next ask; a stored log that matches stands.
 const LOG_BATCH = 40;
 
 // The end of a statement, and the end of a clause inside one.

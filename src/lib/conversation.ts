@@ -108,10 +108,10 @@ export function loggedTurns(note: {
 
 // The condensed log: one line per message, in message order. turns = the
 // number of messages it was written from; another count means the log is
-// stale and the next hover writes it again.
+// stale and the next ask writes it again.
 // v = the line rules the log was written under (LOG_VERSION in
 // lib/prompts/conversation-log.ts). A log stored under older rules is written
-// again on the next hover, so a change to the rules reaches logs already
+// again on the next ask, so a change to the rules reaches logs already
 // stored. A log from before the field carries no v.
 export type ConversationLog = {
   turns: number;

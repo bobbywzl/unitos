@@ -59,7 +59,7 @@ function chipWidget({ kind, highlight: h }: Chip, t: TFunc) {
     if (kind === "tool" && h.tool) {
       const tip = t((h.plus ? TOOL_PLUS_KEY : TOOL_KEY)[h.tool]);
       look(`${MARK_CHIP} mark-chip-${h.tool}${h.plus ? " mark-chip-plus" : ""}`, tip, "annotation", "tool-chip");
-      // The pointer on the symbol shows the log, as on the words (SPEC.md §21).
+      // A click on the symbol finds its annotation by this id (openAt below).
       button.dataset.hoverSource = h.sourceId ?? "";
       symbol = <ToolSymbol tool={h.tool} plus={h.plus} size={10} />;
     } else if (kind === "comment") {
