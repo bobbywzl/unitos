@@ -27,8 +27,8 @@ model User {
   // The account's tier (TIERS.md): Unitos Premium or Unitos Ultra. No
   // billing yet — the operator sets it on the account.
   tier         Tier      @default(PREMIUM)
-  // When the account's Premium trial ends (TIERS.md): a new account gets
-  // Unitos Premium free for TRIAL_MONTHS (lib/tiers.ts). Null = no end: the
+  // When the account's trial ends (TIERS.md): a new account gets
+  // Unitos Ultra free for TRIAL_MONTHS (lib/tiers.ts), on tier PREMIUM. Null = no end: the
   // operator granted the tier. Past this date, on PREMIUM, the account is
   // expired: Premium features gate until the operator extends or grants.
   trialEndsAt  DateTime?

@@ -6,7 +6,7 @@ export const zh: Record<keyof typeof en, string> = {
   heroB: "就用 Unitos Notebook。",
   heroPitch: "你的理解，你的节奏。",
   trialLead: "拆解一切，看见你的每一步进展。",
-  trialOffer: "现在就试用，两个月免费！",
+  trialOffer: "Unitos Ultra，两个月免费！",
   ctaTitle: "第一次来？创建你的第一个项目",
   signinTitle: "欢迎回来",
   forgotTitle: "重置密码",
@@ -25,7 +25,7 @@ export const zh: Record<keyof typeof en, string> = {
   accountNote: "登录会创建你的账户，你的项目只属于你。",
   noCardKicker: "不需要付款信息",
   noCard: "输入邮箱，现在就开始工作。",
-  noCardSub: "Unitos Premium 免费两个月。开始时我们从不索要银行卡。",
+  noCardSub: "Unitos Ultra 免费两个月，之后由你选择方案。开始时我们从不索要银行卡。",
 
   // The beta notice: opens once per tab when the page loads.
   betaTitle: "Unitos 正处于测试阶段",

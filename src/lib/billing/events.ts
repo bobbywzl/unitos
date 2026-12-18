@@ -4,6 +4,7 @@ import { tierOfPriceId } from "@/lib/billing/config";
 import { stripe } from "@/lib/billing/stripe";
 import { db } from "@/lib/db";
 import { recordFunnelStep } from "@/lib/funnel-record";
+import { tierState } from "@/lib/tiers";
 
 // Stripe events (SPEC.md §24): what a payment does to an account. One code
 // path — the webhook and the confirmation page both come here, and every
@@ -11,8 +12,13 @@ import { recordFunnelStep } from "@/lib/funnel-record";
 //
 // The tier gates keep reading User.tier and User.trialEndsAt (TIERS.md):
 // - A paid subscription writes tier = the tier bought, trialEndsAt = null.
-// - An ended subscription writes tier = PREMIUM, trialEndsAt = the paid
-//   period's end: the account reads as Premium until then, expired after.
+// - A subscription that starts free on the trial (Stripe's status trialing)
+//   leaves both alone while the trial runs: the trial holds Unitos Ultra
+//   until its end, whatever tier was chosen for after it. The tier bought
+//   lands with the first payment.
+// - An ended subscription writes tier = PREMIUM, trialEndsAt = when it ended
+//   (never ahead: a date ahead on PREMIUM is the trial): the account is
+//   expired. One that ends while the trial runs leaves the trial alone.
 // - Every paid invoice is one Purchase row: the receipt.
 
 function idOf(x: string | { id: string } | null | undefined): string {
@@ -83,7 +89,12 @@ export async function applySubscription(sub: Stripe.Subscription): Promise<void>
 
   if (PAID.includes(sub.status)) {
     if (await staleFor(userId, sub.id, periodEnd)) return;
-    const before = await db.user.findUnique({ where: { id: userId }, select: { subscriptionId: true } });
+    const before = await db.user.findUnique({
+      where: { id: userId },
+      select: { subscriptionId: true, tier: true, trialEndsAt: true },
+    });
+    // Started free on the trial: the trial keeps Unitos Ultra until its end.
+    const onTrial = sub.status === "trialing" && before !== null && tierState(before) === "trial";
     await db.user.update({
       where: { id: userId },
       data: {
@@ -91,8 +102,7 @@ export async function applySubscription(sub: Stripe.Subscription): Promise<void>
         subscriptionId: sub.id,
         subscriptionTier: tier,
         subscriptionEndsAt: periodEnd,
-        tier,
-        trialEndsAt: null,
+        ...(onTrial ? {} : { tier, trialEndsAt: null }),
       },
     });
     // The onboarding funnel (lib/funnel.ts): the subscribed step, once per
@@ -104,16 +114,22 @@ export async function applySubscription(sub: Stripe.Subscription): Promise<void>
   if (ENDED.includes(sub.status)) {
     // Only the subscription the account holds ends its tier. An older one
     // Stripe reports late does nothing.
-    const user = await db.user.findUnique({ where: { id: userId }, select: { subscriptionId: true } });
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      select: { subscriptionId: true, tier: true, trialEndsAt: true },
+    });
     if (!user || user.subscriptionId !== sub.id) return;
+    const now = new Date();
     await db.user.update({
       where: { id: userId },
       data: {
         subscriptionId: "",
         subscriptionTier: null,
         subscriptionEndsAt: null,
-        tier: "PREMIUM",
-        trialEndsAt: periodEnd,
+        // Canceled while the trial runs: the trial goes on to its end.
+        ...(tierState(user, now) === "trial"
+          ? {}
+          : { tier: "PREMIUM" as const, trialEndsAt: periodEnd < now ? periodEnd : now }),
       },
     });
     return;

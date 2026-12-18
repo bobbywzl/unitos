@@ -4,7 +4,7 @@ import { billingLinks } from "@/lib/billing/switch";
 import { peopleByIds } from "@/lib/collab";
 import { db } from "@/lib/db";
 import { loadProjectAnnotations, type ProjectAnnotations } from "@/lib/annotations/load";
-import { accountTier } from "@/lib/tiers";
+import { accountTier, holdsUltra } from "@/lib/tiers";
 import { AccountGuard } from "@/components/account-guard";
 import { ActiveTimeClock } from "@/components/active-time-clock";
 import type { CollabState } from "@/components/collab/collab-context";
@@ -67,7 +67,7 @@ export default async function AnnotationsPage(props: {
       tier,
       trialEndsAt: user.trialEndsAt?.toISOString() ?? null,
       premium: tier !== "expired",
-      ultra: tier === "ultra",
+      ultra: holdsUltra(tier),
       billing,
     };
     return {

@@ -14,7 +14,7 @@ import { SyncRefresh } from "@/components/collab/sync-refresh";
 import { NotesPageFrame } from "@/components/outline/annotation-side";
 import { Outline } from "@/components/outline/outline";
 import { billingLinks } from "@/lib/billing/switch";
-import { accountTier } from "@/lib/tiers";
+import { accountTier, holdsUltra } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
 
@@ -131,7 +131,7 @@ export default async function NotesPage(props: {
     tier,
     trialEndsAt: user.trialEndsAt?.toISOString() ?? null,
     premium: tier !== "expired",
-    ultra: tier === "ultra",
+    ultra: holdsUltra(tier),
     billing,
   };
 

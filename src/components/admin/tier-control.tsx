@@ -75,7 +75,7 @@ export function TierControl({
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex items-center gap-1.5 text-xs font-semibold text-sand-800">
-          <TierMark state={plan === "ultra" ? "ultra" : "premium"} size={13} />
+          <TierMark state={plan} size={13} />
           {t("admin.tier")}
         </span>
         <select value={plan} onChange={(e) => setPlan(e.target.value as Plan)} className={select}>

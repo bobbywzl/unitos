@@ -106,8 +106,8 @@ export default async function PlansPage({
               interval={interval}
               monthly={priceOf(tier, "month")}
               yearly={priceOf(tier, "year")}
-              freeMonths={tier === "PREMIUM" ? choice.freeMonths : null}
-              startLine={tier === "PREMIUM" ? choice.startLine : null}
+              freeMonths={tier === "ULTRA" || choice.trialEnd ? choice.freeMonths : null}
+              startLine={choice.startLine}
               watermark
             >
               {choice.action(tier, interval)}

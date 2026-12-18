@@ -1,8 +1,8 @@
 import type { Interval } from "@/lib/billing/config";
 import { tierState, type TierFields } from "@/lib/tiers";
 
-// The trial at checkout (SPEC.md §24): an account on its Unitos Premium
-// trial starts a subscription free. Nothing is charged today; Stripe takes
+// The trial at checkout (SPEC.md §24): an account on its trial (Unitos
+// Ultra, free) starts a subscription to either tier free. Nothing is charged today; Stripe takes
 // the card now and the first charge lands when the trial ends. Stripe needs
 // a trial end at least two days out, so a trial that ends sooner charges
 // today. No server imports: the plan page, the order page, the checkout, and

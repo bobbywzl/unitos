@@ -1,6 +1,6 @@
 "use client";
 
-import type { TierState } from "@/lib/tiers";
+import { holdsUltra, type TierState } from "@/lib/tiers";
 import { useLang, useT } from "@/components/lang-provider";
 
 // The tier mark (TIERS.md): the symbol that says an account's tier wherever
@@ -12,7 +12,7 @@ import { useLang, useT } from "@/components/lang-provider";
 
 // Which of the two drawings a state shows, and how.
 export function tierLook(state: TierState): "ultra" | "premium" | "expired" {
-  return state === "ultra" ? "ultra" : state === "expired" ? "expired" : "premium";
+  return holdsUltra(state) ? "ultra" : state === "expired" ? "expired" : "premium";
 }
 
 export function TierMark({
@@ -129,7 +129,7 @@ export function TierChip({
   const label = useTierLabel();
   const look = tierLook(state);
   const full = label(state, trialEndsAt);
-  const text = short ? t(state === "ultra" ? "common.tierUltra" : "common.tierPremium") : full;
+  const text = short ? t(holdsUltra(state) ? "common.tierUltra" : "common.tierPremium") : full;
   return (
     <span
       className={`tier-chip tier-chip-${look} ${size === "md" ? "tier-chip-md" : ""} ${className ?? ""}`}

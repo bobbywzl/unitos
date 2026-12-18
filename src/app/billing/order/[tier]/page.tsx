@@ -116,7 +116,7 @@ export default async function OrderPage({
             monthly={monthly}
             yearly={yearly}
             short
-            freeMonths={!ultra && trialEnd ? TRIAL_MONTHS : null}
+            freeMonths={trialEnd ? TRIAL_MONTHS : null}
           />
           <section className={`flex flex-col rounded-2xl p-[26px] ${ultra ? "billing-sheet-night" : "billing-sheet-light"}`}>
             <div className={`${row} border-t-0 pt-0`}>
