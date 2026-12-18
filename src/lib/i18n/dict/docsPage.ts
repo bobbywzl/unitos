@@ -44,7 +44,10 @@ export const en = {
   originalLasso: "Lasso",
   originalBox: "Box",
   originalHighlighter: "Highlighter",
-  originalHighlighterHint: "Click, move, click again",
+  // The highlighter's next step, beside the pointer.
+  originalHighlighterStart: "Click to start",
+  originalHighlighterMove: "Move",
+  originalHighlighterStop: "Click to stop",
   originalPage: "Page {page}",
   textWidthNarrow: "Text width: Narrow",
   textWidthMedium: "Text width: Medium",

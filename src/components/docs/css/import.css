@@ -445,16 +445,24 @@
     opacity: 0.15;
   }
 }
-/* How the highlighter works, beside the tools while it is the tool in use. */
-.docs-original-hint {
-  margin: 0 8px 0 6px;
-  color: var(--clay-800);
-  font: 600 12.5px/18px var(--docs-ui-font);
+/* The highlighter's next step, beside a mouse's pointer. */
+.docs-original-step {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--clay);
+  color: var(--clay-fg);
+  font: 600 12px/18px var(--docs-ui-font);
   white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
 }
 @media print {
   .docs-original-tools,
-  .docs-original-hint {
+  .docs-original-step {
     display: none;
   }
 }
