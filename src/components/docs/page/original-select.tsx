@@ -1,16 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import type { OriginalMark } from "@/app/api/documents/[documentId]/original-marks/route";
+import { AnswerMarkdown } from "@/components/assistant/answer-markdown";
+import { deleteConversationWithUndo } from "@/components/assistant/conversation-delete";
+import { SEND_CLASS } from "@/components/assistant/decision-classes";
 import { failureLine, modelFetch } from "@/components/assistant/failure";
+import { SaveAsNote } from "@/components/assistant/save-as-note";
 import { useThinking } from "@/components/assistant/thinking-chips";
 import { useWeb } from "@/components/assistant/web-chip";
+import { ExpandIcon, SparkleIcon, StopIcon, TrashIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { Markdown } from "@/components/markdown";
+import { RatingButtons } from "@/components/rating-buttons";
+import { CardMore } from "@/components/reader/card-more";
+import { ConversationView } from "@/components/reader/conversation-view";
 import { HIGHLIGHT_HUES, HUE_DOT, HUE_KEY, type HighlightHue } from "@/components/reader/hues";
 import { STROKE_WIDTH } from "@/components/reader/page-block";
 import { ThinkingIndicator } from "@/components/thinking";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
+import { annotationKindColor } from "@/lib/annotations/kind";
 import { api } from "@/lib/api";
 import { useRemovedNotes } from "@/lib/notes/undo-pill";
 import type { ChatTurn } from "@/lib/conversation";
@@ -30,10 +40,10 @@ import { regionBounds, regionPathD, strokePathD, type Region } from "@/lib/video
 // The region opens the card of a handwritten page (Highlight & ask): Ask,
 // Explain, Comment, a color to keep it as a highlight, and Add to notes. A
 // region anchors by the PDF's page (`Source.page`), so it never orphans.
-// Ask starts a conversation with the assistant in the card: the question,
-// the answer, and a box for the next message. Explain's output continues
-// into a conversation the same way. A press on the region of a conversation
-// opens the card with every turn.
+// Ask and Explain start a conversation with the assistant, in the card the
+// assistant's conversation on selected words draws (reader-interactions.tsx):
+// the head, the turns, the box, Expand for the full conversation view. A
+// press on the region of a conversation opens the card with every turn.
 
 export type OriginalTool = "lasso" | "box" | "highlighter";
 const TOOLS: OriginalTool[] = ["lasso", "box", "highlighter"];
@@ -161,6 +171,15 @@ type Draw =
 // output as it streams.
 type Chat = { noteId: string | null; tool: boolean; turns: ChatTurn[]; live: string | null };
 const CHAT_WIDTH = 420;
+// The conversation's card beside the page: the width of the assistant's
+// card beside the words, and its gap from the page.
+const SIDE_WIDTH = 320;
+const SIDE_MIN = 260;
+const SIDE_GAP = 16;
+const SIDE_EDGE = 8;
+// A round action of a card's head or foot, as on the assistant's card.
+const CARD_ACTION =
+  "flex size-6 shrink-0 items-center justify-center rounded-full text-sand-500 hover:bg-clay-100 hover:text-clay-800 pointer-coarse:size-9";
 const ASK_WIDTH = 344;
 
 const round = ([x, y]: Point): Point => [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
@@ -217,6 +236,9 @@ export function OriginalLayer({
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState<"ask" | "save" | null>(null);
   const [chat, setChat] = useState<Chat | null>(null);
+  // The full conversation view (SPEC.md §21), over the pane: the element it
+  // draws in, null while the card alone shows.
+  const [viewIn, setViewIn] = useState<Element | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const thinking = useThinking();
@@ -256,6 +278,7 @@ export function OriginalLayer({
     setDraw(null);
     setPending(null);
     setChat(null);
+    setViewIn(null);
     setError(null);
     setQuestion("");
   }, []);
@@ -378,6 +401,7 @@ export function OriginalLayer({
     setPending(region);
     setQuestion("");
     setChat(null);
+    setViewIn(null);
   }
   function finish(done: Draw) {
     setDraw(null);
@@ -433,9 +457,8 @@ export function OriginalLayer({
 
   const target = { page, region: pending };
 
-  // Explain streams EXPLAIN on the region. replaceNoteId: the annotation Run
-  // again replaces, once the new one is stored (SPEC.md §4).
-  async function explain(replaceNoteId?: string | null) {
+  // Explain streams EXPLAIN on the region.
+  async function explain() {
     if (!pending || busy !== null) return;
     const before = chat;
     setBusy("ask");
@@ -474,10 +497,8 @@ export function OriginalLayer({
       }
       const next: Chat = { noteId, tool: true, turns: [{ role: "assistant", content }], live: null };
       visitRef.current.set(noteId, { region: pending, chat: next });
-      if (replaceNoteId) visitRef.current.delete(replaceNoteId);
       setChat(next);
       setError(streamError);
-      if (replaceNoteId && noteId) await api(`/api/notes/${replaceNoteId}`, "DELETE").catch(() => {});
       if (!streamError) {
         onSaved();
         router.refresh();
@@ -565,6 +586,49 @@ export function OriginalLayer({
     }
   }
 
+  // The conversation's card stands beside the page, at its right, level with
+  // the region, as the assistant's card stands beside the words. Where the
+  // right margin is too narrow the pages move left to make the room
+  // (--docs-original-shift, import.css); where the pane is too narrow for
+  // that, the card stands under the region.
+  const [dock, setDock] = useState<"side" | "under">("under");
+  const [sideWidth, setSideWidth] = useState(SIDE_WIDTH);
+  const [resized, setResized] = useState(0);
+  const chatShown = chat !== null;
+  useEffect(() => {
+    if (!chatShown) return;
+    const onResize = () => setResized((n) => n + 1);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [chatShown]);
+  useLayoutEffect(() => {
+    const layer = overlayRef.current;
+    const root = layer?.closest<HTMLElement>(".docs-original");
+    if (!chatShown || !layer || !root) return;
+    const owner = String(page);
+    const held = parseFloat(root.style.getPropertyValue("--docs-original-shift")) || 0;
+    const pane = root.getBoundingClientRect();
+    const sheet = layer.getBoundingClientRect();
+    // The page's margins with no shift.
+    const left = sheet.left + held - pane.left;
+    const right = pane.right - (sheet.right + held);
+    // The card is 260 to 320 wide, as wide as the two margins leave.
+    const width = Math.min(SIDE_WIDTH, Math.floor(left + right - SIDE_GAP - 2 * SIDE_EDGE));
+    const fits = width >= SIDE_MIN;
+    const shift = Math.max(0, Math.ceil(width + SIDE_GAP + SIDE_EDGE - right));
+    if (fits) root.style.setProperty("--docs-original-shift", `${shift}px`);
+    else root.style.removeProperty("--docs-original-shift");
+    root.dataset.originalShiftPage = owner;
+    setDock(fits ? "side" : "under");
+    if (fits) setSideWidth(width);
+    return () => {
+      // Another page's card may hold the room by now.
+      if (root.dataset.originalShiftPage !== owner) return;
+      root.style.removeProperty("--docs-original-shift");
+      delete root.dataset.originalShiftPage;
+    };
+  }, [chatShown, page, pageW, resized]);
+
   // The card follows the conversation: the newest question at the top of
   // the turns, and the card's foot in view.
   const turnCount = chat?.turns.length ?? 0;
@@ -622,13 +686,166 @@ export function OriginalLayer({
     }
   }
 
+  // Delete, as on the assistant's card: the conversation leaves the page at
+  // once and the notes' Undo pill brings it back.
+  function deleteChat() {
+    const noteId = chat?.noteId;
+    if (!noteId || busy !== null) return;
+    const kept = visitRef.current.get(noteId);
+    deleteConversationWithUndo({
+      noteId,
+      message: t("outline.conversationDeleted"),
+      gone: () => {
+        visitRef.current.delete(noteId);
+        window.dispatchEvent(new CustomEvent("dissect:note-removed", { detail: { noteId } }));
+        close();
+      },
+      back: () => {
+        if (kept) visitRef.current.set(noteId, kept);
+        window.dispatchEvent(new CustomEvent("dissect:note-restored", { detail: { noteId } }));
+      },
+      failed: () => setError(t("common.notSaved")),
+    });
+  }
+
   const typed = question.trim();
+  const kind = annotationKindColor("assistant", null);
+  const asking = busy === "ask";
+  // The turns, as the assistant's card draws them; inView: in the full
+  // conversation view, a size larger.
+  const turns = (shown: Chat, inView: boolean) => {
+    const bubble = `self-end rounded-2xl bg-clay-100 whitespace-pre-wrap text-clay-800 ${
+      inView ? "ml-10 px-3.5 py-2 text-[13.5px]" : "ml-6 px-3 py-1.5 text-[12.5px]"
+    }`;
+    return (
+      <>
+        {/* Explain's output answers the press on Explain. */}
+        {shown.tool && (
+          <p data-original-turn="user" className={bubble}>
+            {t("panes.pageExplain")}
+          </p>
+        )}
+        {shown.turns.map((turn, i, list) =>
+          turn.role === "user" ? (
+            <p key={i} data-original-turn="user" className={bubble}>
+              {turn.content}
+            </p>
+          ) : (
+            <div key={i} data-original-turn="assistant" className={inView ? "text-[14px]" : "text-[13px]"}>
+              <AnswerMarkdown>{turn.content}</AnswerMarkdown>
+              {!asking && (
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <RatingButtons
+                    tool="act"
+                    input={list[i - 1]?.content ?? ""}
+                    output={turn.content}
+                    notebookId={notebookId}
+                    documentId={documentId}
+                    noteId={shown.noteId}
+                    inRow
+                  />
+                  {canEdit && (
+                    <SaveAsNote
+                      notebookId={notebookId}
+                      documentId={documentId}
+                      origin="act"
+                      question={list[i - 1]?.content ?? ""}
+                      answer={turn.content}
+                      className="ml-auto"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          ),
+        )}
+        {shown.live && (
+          <div className={inView ? "text-[14px]" : "text-[13px]"}>
+            <Markdown>{shown.live}</Markdown>
+          </div>
+        )}
+        {asking && !shown.live && <ThinkingIndicator className="py-0.5 text-[12px]" />}
+      </>
+    );
+  };
+  // The box, as on the assistant's card: the field, then the microphone,
+  // Send (Stop while an answer runs), and Delete.
+  const foot = (shown: Chat, className: string, errorClassName: string) => (
+    <>
+      <form
+        className={`${className} flex-wrap`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send(typed);
+        }}
+      >
+        <textarea
+          autoFocus
+          value={question}
+          rows={1}
+          onChange={(e) => setQuestion(e.target.value)}
+          {...ime.props}
+          onKeyDown={(e) => {
+            if (!ime.isSendEnter(e)) return;
+            e.preventDefault();
+            void send(typed);
+          }}
+          placeholder={t("assistant.messagePlaceholder")}
+          aria-label={t("reader.messageAssistant")}
+          data-original-follow-up
+          className="field-sizing-content max-h-40 min-h-8 basis-full resize-none rounded-xl bg-sand-100 px-3 py-1.5 text-[12.5px] outline-none placeholder:text-sand-500"
+        />
+        <VoiceTypingButton track="original-voice-typing" className="ml-auto size-8" size={14} />
+        <button
+          type="submit"
+          data-track="original-send"
+          onClick={(e) => {
+            if (!asking) return;
+            e.preventDefault();
+            abortRef.current?.abort();
+          }}
+          disabled={busy === "save" || (!asking && !typed)}
+          data-tip={t(asking ? "reader.stopAssistant" : "reader.sendTitle")}
+          aria-label={asking ? t("reader.stopAssistant") : undefined}
+          className={SEND_CLASS}
+        >
+          {asking ? <StopIcon size={11} /> : t("reader.send")}
+        </button>
+        <CardMore
+          items={
+            shown.noteId && !asking
+              ? [
+                  {
+                    label: t("common.delete"),
+                    tip: t("reader.deleteConversationTitle"),
+                    track: "original-chat-delete",
+                    icon: <TrashIcon size={13} />,
+                    danger: true,
+                    onSelect: deleteChat,
+                  },
+                ]
+              : []
+          }
+          className={CARD_ACTION}
+        />
+      </form>
+      {error && (
+        <p role="alert" className={`${errorClassName} text-[12px] font-medium text-red-600`}>
+          {error}
+        </p>
+      )}
+    </>
+  );
   const bounds = pending ? regionBounds(pending, aspect) : null;
   // The card is wider once it holds a conversation, and stays on the page.
   const cardWidth = Math.min(chat ? CHAT_WIDTH : ASK_WIDTH, pageW > 0 ? pageW * 0.96 : ASK_WIDTH);
   const cardHalf = pageW > 0 ? Math.min(50, (cardWidth / pageW) * 50 + 1) : 23;
   const cardLeft = bounds ? Math.max(cardHalf, Math.min(100 - cardHalf, (bounds.x1 + bounds.x2) / 2)) : 50;
   const cardTop = bounds ? Math.min(96, bounds.y2 + 1.5) : 50;
+  const beside = chat !== null && dock === "side";
+  const chatPlace: React.CSSProperties = beside
+    ? { left: `calc(100% + ${SIDE_GAP}px)`, top: `${bounds ? Math.max(0, Math.min(92, bounds.y1)) : 0}%`, width: sideWidth }
+    : { left: `${cardLeft}%`, top: `${cardTop}%`, width: cardWidth };
   const scaled = (points: Point[]): Point[] => points.map(([x, y]): Point => [x, y * sy]);
   const loop = { fill: "rgba(246, 160, 107, 0.1)", stroke: "var(--clay-400)", strokeWidth: 2, strokeLinejoin: "round" as const, vectorEffect: "non-scaling-stroke" as const };
   const haze = { fill: "none", stroke: "var(--clay-400)", strokeOpacity: 0.34, strokeWidth: STROKE_WIDTH, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
@@ -710,20 +927,73 @@ export function OriginalLayer({
         </g>
       </svg>
 
-      {pending && (
+      {pending && chat !== null && (
         <div
           ref={cardRef}
           data-selection-popover
           data-original-card
-          data-original-chat={chat ? "" : undefined}
+          data-original-chat
+          data-original-dock={dock}
+          className={`kind-card kind-card-flush absolute z-20 flex scroll-my-4 flex-col overflow-hidden rounded-[20px] border bg-card text-left shadow-float print:hidden ${
+            beside ? "bubble-in" : "pop-in -translate-x-1/2"
+          }`}
+          style={{ ...chatPlace, "--kind": kind } as React.CSSProperties}
+        >
+          <div className="kind-card-head flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.08em] uppercase" style={{ color: kind }}>
+              <SparkleIcon size={12} />
+              {t("reader.assistant")}
+            </span>
+            <span className="flex shrink-0 items-center gap-0.5">
+              {chat.turns.length > 0 && (
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setViewIn(cardRef.current?.closest("[data-reader-root]")?.parentElement ?? null)}
+                  data-track="original-chat-expand"
+                  className={CARD_ACTION}
+                  aria-label={t("reader.expandConversation")}
+                  data-tip={t("reader.expandConversationTitle")}
+                >
+                  <ExpandIcon size={13} />
+                </button>
+              )}
+              <button onClick={close} data-track="original-close" className={`${CARD_ACTION} text-xs`} aria-label={t("common.close")} data-tip={t("common.close")}>
+                ✕
+              </button>
+            </span>
+          </div>
+          <div ref={turnsRef} className="relative flex max-h-[min(60vh,30rem)] min-h-0 flex-col gap-2 overflow-y-auto px-4 py-2">
+            {turns(chat, false)}
+          </div>
+          {canEdit && chat.live === null && !viewIn && foot(chat, "flex items-end gap-1.5 px-3 pb-3", "px-3 pb-1.5")}
+        </div>
+      )}
+      {/* The conversation read whole, over the pane (SPEC.md §21). */}
+      {chat !== null &&
+        viewIn &&
+        createPortal(
+          <ConversationView
+            title={t("reader.assistant")}
+            icon={<SparkleIcon size={12} />}
+            messages={chat.turns}
+            turns={turns(chat, true)}
+            busy={asking}
+            foot={canEdit && chat.live === null ? foot(chat, "flex items-end gap-1.5", "pt-1.5") : undefined}
+            onClose={() => setViewIn(null)}
+          />,
+          viewIn,
+        )}
+      {pending && chat === null && (
+        <div
+          ref={cardRef}
+          data-selection-popover
+          data-original-card
           className="pop-in absolute z-20 -translate-x-1/2 scroll-mb-4 rounded-2xl bg-card p-3 text-left shadow-float print:hidden"
           style={{ left: `${cardLeft}%`, top: `${cardTop}%`, width: cardWidth }}
         >
           <div className="mb-2 flex items-center gap-1">
-            <span className="mr-auto text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase">
-              {t(chat === null ? "panes.circleAsk" : chat.tool ? "panes.pageExplain" : "reader.assistant")}
-            </span>
-            {chat === null && sectionId && (
+            <span className="mr-auto text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase">{t("panes.circleAsk")}</span>
+            {sectionId && (
               <button onClick={() => void addToNotes()} data-track="original-add-to-notes" disabled={busy !== null} className={quietButtonClass}>
                 {t("panes.addToNotes")}
               </button>
@@ -739,106 +1009,47 @@ export function OriginalLayer({
               ✕
             </button>
           </div>
-          {chat !== null && (
-            <div ref={turnsRef} className="relative mb-2 flex max-h-[min(60vh,30rem)] flex-col gap-2.5 overflow-y-auto text-[13px] leading-relaxed">
-              {chat.turns.map((turn, i) =>
-                turn.role === "user" ? (
-                  <p key={i} data-original-turn="user" className="max-w-[88%] self-end rounded-2xl bg-sand-100 px-3.5 py-2 whitespace-pre-wrap text-sand-800">
-                    {turn.content}
-                  </p>
-                ) : (
-                  <div key={i} data-original-turn="assistant">
-                    <Markdown>{turn.content}</Markdown>
-                  </div>
-                ),
-              )}
-              {chat.live !== null && chat.live && <Markdown>{chat.live}</Markdown>}
-              {busy === "ask" && !chat.live && <ThinkingIndicator onStop={() => abortRef.current?.abort()} />}
-            </div>
-          )}
-          {chat === null && (
-            <textarea
-              autoFocus
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              {...ime.props}
-              onKeyDown={(e) => {
-                if (!ime.isSendEnter(e)) return;
-                e.preventDefault();
-                if (typed) void send(typed);
-                else void explain();
-              }}
-              placeholder={t("panes.pageAskPlaceholder")}
-              rows={2}
-              className="field-sizing-content mb-2 max-h-40 min-h-[calc(2lh+1rem)] w-full resize-none rounded-xl bg-sand-100 px-3 py-2 text-[13px] outline-none placeholder:text-sand-500"
-            />
-          )}
+          <textarea
+            autoFocus
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            {...ime.props}
+            onKeyDown={(e) => {
+              if (!ime.isSendEnter(e)) return;
+              e.preventDefault();
+              if (typed) void send(typed);
+              else void explain();
+            }}
+            placeholder={t("panes.pageAskPlaceholder")}
+            rows={2}
+            className="field-sizing-content mb-2 max-h-40 min-h-[calc(2lh+1rem)] w-full resize-none rounded-xl bg-sand-100 px-3 py-2 text-[13px] outline-none placeholder:text-sand-500"
+          />
           {error && <p className="mb-2 text-[12px] text-red-600">{error}</p>}
-          {chat === null ? (
-            <div className="flex items-center gap-1.5">
-              <button onClick={() => void send(typed)} data-track="original-ask" disabled={busy !== null || !typed} className={buttonClass}>
-                {t("panes.pageAsk")}
-              </button>
-              <button onClick={() => void explain()} data-track="original-explain" disabled={busy !== null} className={quietButtonClass}>
-                {t("panes.pageExplain")}
-              </button>
-              <button onClick={() => void annotate({ comment: typed })} data-track="original-comment" disabled={busy !== null || !typed} className={quietButtonClass}>
-                {t("panes.pageComment")}
-              </button>
-              <VoiceTypingButton track="original-voice-typing" />
-              <span className="ml-auto flex items-center gap-1.5" data-tip={t("panes.pageHighlightTitle")}>
-                {HIGHLIGHT_HUES.map((color) => (
-                  <button
-                    key={color}
-                    onClick={() => void annotate({ color, ...(typed ? { comment: typed } : {}) })}
-                    data-track={`original-highlight:${color}`}
-                    disabled={busy !== null}
-                    aria-label={t(HUE_KEY[color])}
-                    className="size-4 rounded-full transition-transform hover:scale-110 disabled:opacity-40"
-                    style={{ background: HUE_DOT[color] }}
-                  />
-                ))}
-              </span>
-            </div>
-          ) : (
-            canEdit &&
-            chat.live === null && (
-              // The next message: Enter sends, as in every assistant box.
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void send(typed);
-                }}
-                className="flex items-end gap-1.5"
-              >
-                <textarea
-                  autoFocus
-                  value={question}
-                  rows={1}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  {...ime.props}
-                  onKeyDown={(e) => {
-                    if (!ime.isSendEnter(e)) return;
-                    e.preventDefault();
-                    void send(typed);
-                  }}
-                  placeholder={t("assistant.followUpPlaceholder")}
-                  aria-label={t("reader.assistant")}
-                  data-original-follow-up
-                  className="field-sizing-content max-h-32 min-w-0 flex-1 resize-none rounded-2xl bg-sand-100 px-3.5 py-2 text-[13px] outline-none placeholder:text-sand-500"
+          <div className="flex items-center gap-1.5">
+            <button onClick={() => void send(typed)} data-track="original-ask" disabled={busy !== null || !typed} className={buttonClass}>
+              {t("panes.pageAsk")}
+            </button>
+            <button onClick={() => void explain()} data-track="original-explain" disabled={busy !== null} className={quietButtonClass}>
+              {t("panes.pageExplain")}
+            </button>
+            <button onClick={() => void annotate({ comment: typed })} data-track="original-comment" disabled={busy !== null || !typed} className={quietButtonClass}>
+              {t("panes.pageComment")}
+            </button>
+            <VoiceTypingButton track="original-voice-typing" />
+            <span className="ml-auto flex items-center gap-1.5" data-tip={t("panes.pageHighlightTitle")}>
+              {HIGHLIGHT_HUES.map((color) => (
+                <button
+                  key={color}
+                  onClick={() => void annotate({ color, ...(typed ? { comment: typed } : {}) })}
+                  data-track={`original-highlight:${color}`}
+                  disabled={busy !== null}
+                  aria-label={t(HUE_KEY[color])}
+                  className="size-4 rounded-full transition-transform hover:scale-110 disabled:opacity-40"
+                  style={{ background: HUE_DOT[color] }}
                 />
-                {chat.tool && chat.turns.length === 1 && busy === null && !typed && (
-                  <button type="button" onClick={() => void explain(chat.noteId)} data-track="original-answer-regenerate" data-tip={t("panes.pageRegenerateTitle")} className={`mb-[3px] ${quietButtonClass}`}>
-                    {t("common.regenerate")}
-                  </button>
-                )}
-                <VoiceTypingButton track="original-voice-typing" className="mb-[3px] size-7" />
-                <button type="submit" data-track="original-send" disabled={busy !== null || !typed} data-tip={t("reader.sendTitle")} className={`mb-[3px] ${buttonClass}`}>
-                  {t("reader.send")}
-                </button>
-              </form>
-            )
-          )}
+              ))}
+            </span>
+          </div>
         </div>
       )}
     </>

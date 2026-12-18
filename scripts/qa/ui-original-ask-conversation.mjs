@@ -12,7 +12,7 @@ const { NB: nb, DOC: doc } = process.env;
 const Q1 = "Why must the category be locally small?";
 const Q2 = "What does a hom set mean here?";
 const b = await chromium.launch();
-const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
+const ctx = await b.newContext({ viewport: { width: Number(process.env.W) || 1728, height: 1000 } });
 const page = await ctx.newPage();
 page.on("pageerror", (e) => console.log("pageerror", e.message));
 await page.addInitScript(([d]) => {
@@ -59,7 +59,19 @@ await page.screenshot({ path: `${out}/4-follow-up-asked.png` });
 await card.locator("[data-original-turn=assistant]").nth(1).waitFor({ timeout: 60000 });
 await page.waitForTimeout(600);
 console.log("follow-up answered", await turns());
+// The card stands beside the page, and nothing scrolls sideways.
+const pageBox = await page.locator(".docs-original-layer").first().boundingBox();
+const cardBox = await card.boundingBox();
+console.log("dock", await card.getAttribute("data-original-dock"), "card right of the page", cardBox.x >= pageBox.x + pageBox.width, "sideways scroll", await page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && getComputedStyle(e).overflowX !== "hidden" && e.contains(document.querySelector(".docs-original"))).length), "inside the window", cardBox.x + cardBox.width <= page.viewportSize().width, "regenerate", await card.locator("[data-track=original-answer-regenerate]").count());
 await page.screenshot({ path: `${out}/5-follow-up-answer.png` });
+// Expand: the full conversation view, and back.
+await card.locator("[data-track=original-chat-expand]").click();
+await page.locator("[data-conversation-view]").waitFor();
+await page.waitForTimeout(500);
+console.log("full view turns", await page.locator("[data-conversation-view] [data-original-turn]").count());
+await page.screenshot({ path: `${out}/5b-full-view.png` });
+await page.locator("[data-track=conversation-view-close]").click();
+await page.waitForTimeout(300);
 
 // Closed, then a press on the region: the whole conversation is back.
 await card.locator("[data-track=original-close]").click();
