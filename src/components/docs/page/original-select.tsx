@@ -19,7 +19,8 @@ import { regionBounds, regionPathD, strokePathD, type Region } from "@/lib/video
 // - Lasso: a drag draws a loop around a spot.
 // - Box: a drag draws a rectangle.
 // - Highlighter: a click starts it, the pointer paints a haze as it moves
-//   with no button held, and a click stops it. A finger or a pen drags.
+//   with no button held, and a click stops it. A finger or a pen drags. A
+//   mouse's pointer carries the next step beside it.
 // The region opens the card of a handwritten page (Highlight & ask): Ask,
 // Explain, Comment, a color to keep it as a highlight, and Add to notes. A
 // region anchors by the PDF's page (`Source.page`), so it never orphans.
@@ -96,12 +97,6 @@ export function OriginalTools() {
           <ToolIcon tool={name} />
         </button>
       ))}
-      {/* How the highlighter works, beside it while it is the tool in use. */}
-      {current === "highlighter" && (
-        <span className="docs-original-hint" role="status">
-          {t("docsPage.originalHighlighterHint")}
-        </span>
-      )}
     </div>
   );
 }
@@ -166,6 +161,11 @@ function reach(points: Point[]): number {
   const xs = points.map(([x]) => x);
   const ys = points.map(([, y]) => y);
   return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+}
+
+/** A click is not a region: a region's path has moved. */
+function isRegion(points: Point[]): boolean {
+  return points.length >= 3 && reach(points) >= 1;
 }
 
 export function OriginalLayer({
@@ -251,6 +251,39 @@ export function OriginalLayer({
     return () => window.removeEventListener("keydown", onKey);
   }, [painting]);
 
+  // The highlighter's next step, beside a mouse's pointer: Click to start,
+  // then Move, then Click to stop once the stroke is a region.
+  const tipRef = useRef<HTMLSpanElement | null>(null);
+  const [hover, setHover] = useState(false);
+  const step =
+    current !== "highlighter" || !hover || busy !== null
+      ? null
+      : !(draw?.tool === "highlighter" && !draw.held)
+        ? "start"
+        : isRegion(draw.points)
+          ? "stop"
+          : "move";
+  // The tip follows the pointer with no render per move.
+  const tipAt = useRef({ x: 0, y: 0 });
+  const placeTip = useCallback(() => {
+    const el = tipRef.current;
+    if (!el) return;
+    const { x, y } = tipAt.current;
+    const left = x + 16 + el.offsetWidth > window.innerWidth ? x - 12 - el.offsetWidth : x + 16;
+    el.style.transform = `translate(${Math.round(left)}px, ${Math.round(y + 18)}px)`;
+  }, []);
+  useEffect(() => {
+    if (step) placeTip();
+  }, [step, placeTip]);
+  function trackTip(e: React.PointerEvent<HTMLDivElement>) {
+    if (current !== "highlighter") return;
+    const mouse = e.pointerType === "mouse";
+    if (mouse !== hover) setHover(mouse);
+    if (!mouse) return;
+    tipAt.current = { x: e.clientX, y: e.clientY };
+    placeTip();
+  }
+
   function percentAt(e: { clientX: number; clientY: number }): Point | null {
     const rect = overlayRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0 || rect.height === 0) return null;
@@ -307,12 +340,13 @@ export function OriginalLayer({
       return land({ kind: "path", points: ([[l, top], [r, top], [r, bottom], [l, bottom]] as Point[]).map(round) });
     }
     // A click is not a region: it opens the mark under it.
-    if (done.points.length < 3 || reach(done.points) < 1) return openAt(done.points[done.points.length - 1]);
+    if (!isRegion(done.points)) return openAt(done.points[done.points.length - 1]);
     if (done.tool === "lasso") return land({ kind: "path", points: capped(done.points) });
     land({ kind: "stroke", width: STROKE_WIDTH, strokes: [capped(done.points)] });
   }
 
   function onDown(e: React.PointerEvent<HTMLDivElement>) {
+    trackTip(e);
     if (e.button !== 0) return;
     const p = percentAt(e);
     if (!p) return;
@@ -330,6 +364,7 @@ export function OriginalLayer({
     setDraw(current === "box" ? { tool: "box", from: p, to: p } : { tool: "lasso", points: [p] });
   }
   function onMove(e: React.PointerEvent<HTMLDivElement>) {
+    trackTip(e);
     if (!draw) return;
     const held = draw.tool !== "highlighter" || draw.held;
     if (held && !e.currentTarget.hasPointerCapture(e.pointerId)) return;
@@ -469,8 +504,21 @@ export function OriginalLayer({
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={() => setDraw(null)}
+        onPointerEnter={trackTip}
+        onPointerLeave={() => setHover(false)}
         onClick={current === null ? (e) => openAt(percentAt(e) ?? undefined) : undefined}
       />
+      {step && (
+        <span ref={tipRef} className="docs-original-step" role="status" data-step={step}>
+          {t(
+            step === "start"
+              ? "docsPage.originalHighlighterStart"
+              : step === "move"
+                ? "docsPage.originalHighlighterMove"
+                : "docsPage.originalHighlighterStop",
+          )}
+        </span>
+      )}
       <svg aria-hidden viewBox={`0 0 100 ${viewH}`} preserveAspectRatio="none" className="docs-original-marks">
         {marks.map((m) => {
           // A kept highlight paints in its color; the rest keep the clay glow.
