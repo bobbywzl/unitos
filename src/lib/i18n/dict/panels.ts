@@ -30,6 +30,8 @@ export const en = {
   byType: "Type",
   bySection: "Section",
   byDocument: "Document",
+  listByType: "By type",
+  listInOrder: "In order",
   sortByTitle: "Group by",
   dropHere: "Drop here",
   projectGroup: "Project",

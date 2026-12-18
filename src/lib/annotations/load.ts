@@ -1,4 +1,5 @@
 import { annotationKind } from "@/lib/annotations/kind";
+import { byPlace, NO_PLACE, type Place } from "@/lib/annotations/order";
 import { passageQuote } from "@/lib/annotations/passage";
 import { authEnabled } from "@/lib/auth";
 import { roleOf } from "@/lib/collab";
@@ -127,7 +128,7 @@ export async function loadProjectAnnotations(notebookId: string, user: User): Pr
   const attachedIds = notebook.documents.map((nd) => nd.document.id);
   const blockOrder = new Map(blockRows.map((b) => [b.id, b.order]));
 
-  type Placed = { item: AnnotationItem; block: number; at: number; created: number };
+  type Placed = Place & { item: AnnotationItem };
   const placed = new Map<string, Placed[]>();
   const titles = new Map(notebook.documents.map((nd) => [nd.document.id, nd.document.title]));
   const project: Placed[] = [];
@@ -175,7 +176,7 @@ export async function loadProjectAnnotations(notebookId: string, user: User): Pr
       const list = placed.get(source.documentId) ?? [];
       list.push({
         created,
-        block: blockOrder.get(source.blockId) ?? Number.MAX_SAFE_INTEGER,
+        block: blockOrder.get(source.blockId) ?? NO_PLACE,
         at: source.startTime ?? source.startOffset,
         item: {
           id: n.id,
@@ -206,7 +207,7 @@ export async function loadProjectAnnotations(notebookId: string, user: User): Pr
     }
   }
   const inOrder = (list: Placed[]) =>
-    [...list].sort((a, b) => a.block - b.block || a.at - b.at || a.created - b.created).map((p) => p.item);
+    [...list].sort(byPlace).map((p) => p.item);
   // Attached documents first, in attach order; a detached document's
   // annotations after them; the project's last.
   const detached = [...placed.keys()].filter((id) => !attachedIds.includes(id));

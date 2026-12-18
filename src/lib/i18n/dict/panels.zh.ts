@@ -27,6 +27,8 @@ export const zh: Record<keyof typeof en, string> = {
   byType: "类型",
   bySection: "章节",
   byDocument: "文档",
+  listByType: "按类型",
+  listInOrder: "按顺序",
   sortByTitle: "分组",
   dropHere: "拖到这里",
   projectGroup: "项目",

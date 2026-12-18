@@ -1,6 +1,7 @@
 import { Logo } from "@/components/logo";
 import { notFound, redirect } from "next/navigation";
 import { annotationKind } from "@/lib/annotations/kind";
+import { byPlace, NO_PLACE, type Place } from "@/lib/annotations/order";
 import { passageQuote } from "@/lib/annotations/passage";
 import { authEnabled, currentUser } from "@/lib/auth";
 import { browserConfigured } from "@/lib/browser";
@@ -660,12 +661,14 @@ export default async function NotebookPage(props: {
     // annotations full page lists the project's. A conversation from before
     // the document was recorded (null) lists on every document, as it did.
     // A side chat stays out, as everywhere but its chat box.
-    const annotations: AnnotationItem[] = notebook!.sections
+    const annotationPlace = new Map<string, Place>();
+    const unordered: AnnotationItem[] = notebook!.sections
       .filter((s) => s.hidden)
       .flatMap((s) => s.notes)
       .map((n): AnnotationItem | null => {
         const source = n.sources.find((src) => src.documentId === document.id);
         if (!source) {
+          annotationPlace.set(n.id, { block: NO_PLACE, at: 0, created: -n.createdAt.getTime() });
           const sidebar =
             n.sources.length === 0 &&
             n.derivationType === "SYNTHESIS" &&
@@ -691,6 +694,11 @@ export default async function NotebookPage(props: {
             video: null,
           };
         }
+        annotationPlace.set(n.id, {
+          block: blockOrderOf(source.blockId) ?? NO_PLACE,
+          at: source.startTime ?? source.startOffset,
+          created: n.createdAt.getTime(),
+        });
         return {
           id: n.id,
           kind: annotationKind(n),
@@ -714,6 +722,11 @@ export default async function NotebookPage(props: {
         };
       })
       .filter((a): a is AnnotationItem => a !== null);
+    // The tab lists them in the order their anchors stand in the document
+    // (lib/annotations/order.ts); the conversations, anchored nowhere, after
+    // them, the newest first.
+    const placeOf = (a: AnnotationItem) => annotationPlace.get(a.id) ?? { block: NO_PLACE, at: 0, created: 0 };
+    const annotations = [...unordered].sort((a, b) => byPlace(placeOf(a), placeOf(b)));
 
     // A passage across blocks is one note with one source per block. The
     // tab lists the note once, by its first source here; every other source

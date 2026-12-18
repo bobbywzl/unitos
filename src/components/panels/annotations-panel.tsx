@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "@/lib/held-router";
 import type { AnnotationItem, LinkIn, LinkOut, SectionView } from "@/lib/types";
@@ -37,7 +37,7 @@ import { inLayer, LayerSwitch, useAnnotationLayer } from "@/components/panels/la
 import { stripSimplifyMarkers } from "@/lib/sentences";
 import { useAnnotationPins, withPins } from "@/lib/annotations/pins";
 import { pinnedFirst } from "@/lib/notes/pinned";
-import { ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeOffIcon, FilmIcon } from "@/components/icons";
+import { ByTypeIcon, ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeOffIcon, FilmIcon, InOrderIcon } from "@/components/icons";
 import { setStitchLinksShown, useStitchLinksShown } from "@/lib/links/stitch-links-shown";
 
 // A link's card carries the link kind color (lib/annotations/kind.ts).
@@ -144,6 +144,9 @@ function LinkAbout({
   );
 }
 
+// What the tab lists by, kept per browser: "place" (the default) or "type".
+const LIST_BY_STORE = "unitos-annotations-list-by";
+
 // Annotations tab of the reader side panel. Highlights, comments, explanations,
 // analyses, visualizations, simplified rewrites, then accepted links, each group under its tool's symbol
 // — each annotation card jumps to its anchor and deletes in place. Recommended
@@ -184,13 +187,34 @@ export function AnnotationsPanel({
   // The id, not the annotation: a refresh replaces the list.
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [layer, setLayer] = useAnnotationLayer(documentId);
+  // One list in the document's order, top to bottom (the default), or a
+  // group per kind. The reader's own choice is kept in this browser.
+  const [listBy, setListBy] = useState<"place" | "type">("place");
+  useLayoutEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (localStorage.getItem(LIST_BY_STORE) === "type") setListBy("type");
+    } catch {
+      // storage unavailable: the default stands
+    }
+  }, []);
+  function chooseListBy(next: "place" | "type") {
+    setListBy(next);
+    try {
+      localStorage.setItem(LIST_BY_STORE, next);
+    } catch {
+      // storage unavailable: the choice lasts until the page reloads
+    }
+  }
   const counts = {
     whole: every.filter((a) => inLayer(a, "whole")).length,
     core: every.filter((a) => inLayer(a, "core")).length,
   };
   const inThisLayer = every.filter((a) => inLayer(a, layer));
-  // Every annotation lists under its kind. Annotation sections are gone
-  // from the app (their rows stay in the database, unread).
+  // The list arrives in the document's order (lib/annotations/order.ts), and
+  // every filter below keeps it: one list, or a group per kind, reads top to
+  // bottom as the article does. Annotation sections are gone from the app
+  // (their rows stay in the database, unread).
   // Video annotations (SPEC.md §11) list under their own label, in the
   // video's order: a comment or an explanation on a moment of the video.
   const videoAnnotations = inThisLayer.filter((a) => a.video !== null && !a.resolved);
@@ -391,19 +415,30 @@ export function AnnotationsPanel({
     </div>
   );
 
-  // The groups, one per kind, in the tab's order, each under its kind's
-  // symbol; the resolved comments under Resolved (SPEC.md §29).
-  const kindGroups: { kind: AnnotationItem["kind"]; labelKey: TKey; items: AnnotationItem[]; icon?: React.ReactNode }[] = [
-    { kind: "comment", labelKey: "panels.videoAnnotations", items: videoAnnotations, icon: <FilmIcon size={12} /> },
-    { kind: "highlight", labelKey: "panels.highlights", items: highlights },
-    { kind: "comment", labelKey: "panels.comments", items: comments },
-    { kind: "comment", labelKey: "panels.resolved", items: resolved },
-    { kind: "explain", labelKey: "panels.explanations", items: explanations },
-    { kind: "analyze", labelKey: "panels.analyses", items: analyses },
-    { kind: "visualize", labelKey: "panels.visualizations", items: visualizations },
-    { kind: "assistant", labelKey: "panels.assistant", items: conversations },
-    { kind: "simplify", labelKey: "panels.simplified", items: simplifications },
-  ];
+  // In order: one list with no label, every card naming its kind, then the
+  // resolved comments under Resolved (SPEC.md §29). By type: a group per
+  // kind, each under its kind's symbol. Either way the cards stand in the
+  // document's order.
+  type Group = { kind: AnnotationItem["kind"]; labelKey: TKey | null; items: AnnotationItem[]; icon?: React.ReactNode };
+  const kindGroups: Group[] =
+    listBy === "place"
+      ? [
+          { kind: "comment", labelKey: null, items: inThisLayer.filter((a) => !a.resolved) },
+          { kind: "comment", labelKey: "panels.resolved", items: resolved },
+        ]
+      : [
+          { kind: "comment", labelKey: "panels.videoAnnotations", items: videoAnnotations, icon: <FilmIcon size={12} /> },
+          { kind: "highlight", labelKey: "panels.highlights", items: highlights },
+          { kind: "comment", labelKey: "panels.comments", items: comments },
+          { kind: "comment", labelKey: "panels.resolved", items: resolved },
+          { kind: "explain", labelKey: "panels.explanations", items: explanations },
+          { kind: "analyze", labelKey: "panels.analyses", items: analyses },
+          { kind: "visualize", labelKey: "panels.visualizations", items: visualizations },
+          { kind: "assistant", labelKey: "panels.assistant", items: conversations },
+          { kind: "simplify", labelKey: "panels.simplified", items: simplifications },
+        ];
+  const nextListBy = listBy === "place" ? "type" : "place";
+  const listByLabel = t(nextListBy === "type" ? "panels.listByType" : "panels.listInOrder");
 
   // The annotations full page, one press away (SPEC.md §6): every annotation
   // of the project, grouped by document.
@@ -434,6 +469,19 @@ export function AnnotationsPanel({
             <LayerSwitch layer={layer} onChange={setLayer} counts={counts} />
           </div>
         )}
+        {inThisLayer.length > 1 && (
+          <button
+            type="button"
+            onClick={() => chooseListBy(nextListBy)}
+            data-track={`annotations-list-by:${nextListBy}`}
+            data-list-by={listBy}
+            aria-label={listByLabel}
+            data-tip={listByLabel}
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-card text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800"
+          >
+            {nextListBy === "type" ? <ByTypeIcon size={15} /> : <InOrderIcon size={15} />}
+          </button>
+        )}
         {inThisLayer.length > 0 && (
           <CollapsedViewToggle view={view.view} onChange={view.setView} track="annotations-view" />
         )}
@@ -444,8 +492,10 @@ export function AnnotationsPanel({
       {kindGroups.map(
         (group) =>
           group.items.length > 0 && (
-            <div key={group.labelKey} className="flex flex-col gap-2">
-              <GroupLabel icon={group.icon ?? <AnnotationKindIcon kind={group.kind} size={12} />}>{t(group.labelKey)}</GroupLabel>
+            <div key={group.labelKey ?? "place"} className="flex flex-col gap-2">
+              {group.labelKey && (
+                <GroupLabel icon={group.icon ?? <AnnotationKindIcon kind={group.kind} size={12} />}>{t(group.labelKey)}</GroupLabel>
+              )}
               {group.items.map((a) => (
                 <AnnotationCard
                   key={a.id}
@@ -454,6 +504,7 @@ export function AnnotationsPanel({
                   view={view}
                   menu={menuFor(a)}
                   summary={annotationSummary(a)}
+                  showKind={listBy === "place"}
                   jumpNotebookId={notebookId}
                 >
                   <AnnotationBody annotation={a} />
