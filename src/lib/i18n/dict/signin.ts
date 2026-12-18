@@ -76,9 +76,8 @@ export const en = {
 
   // The reader deck (signin/reader-deck.tsx): five screens, | separated —
   // the tab of each and the caption under it.
-  deckTabs: "Reader|Notes full page|Notes in the reader|Graph and Stitch|Collaboration",
-  deckCaptions:
-    "Select a passage and the popover opens under it: the assistant’s command box, then Simplify, Visualize, Comment, Add to notes, Link across texts — the highlight colors right above. Simplify rewrites it beside the article, Visualize (Ultra) draws it, and the assistant answers a command on it in a chat card — every one saved under Annotations.|The notes full page: compare notes side by side or stacked. Hold a note and carry it over another; the ring draws itself, the held note falls in, and the other blooms as it takes it — seams kept, Undo a step away.|Notes stay beside the reader. Drag a highlight’s card onto a note and a reference lands in it; hold a note and let it go over the article, and it floats there — read it, then press the pencil and write against the text.|The graph draws every document as a node and every link as a curve. Stitch reads the documents you pick — papers, transcripts, web pages — and proposes links you accept.|Share a project: collaborators highlight, reply under notes, resolve threads, and propose edits you accept — every change signed.",
+  deckTabs: "Reader|Notes full page|Notes in the reader|Stitch in Graph view|Collaboration",
+  deckCaptions: "Select a passage. Simplify, visualize, comment, or ask.|Compare notes. Hold one over another to merge.|Notes beside the article. Drag a highlight into a note.|Every document and every link, drawn. Stitch answers across them.|Share a project. Every change signed.",
   deckPrev: "Previous screen",
   deckNext: "Next screen",
 
