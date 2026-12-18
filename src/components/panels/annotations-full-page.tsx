@@ -40,8 +40,9 @@ import { inLayer, LayerSwitch, type AnnotationLayer } from "@/components/panels/
 
 // The annotations full page (SPEC.md §6). Every annotation is a tile; the
 // tiles stand in boxes. The switch at the top right says what a box is: a
-// kind of annotation (the default), an annotation section (the default once
-// the account has made one), or a document. By section, a tile drags from
+// document (the default: its tiles in the document's order, top to bottom),
+// a kind of annotation (the same order inside each kind), or, as built, an
+// annotation section. By section, a tile drags from
 // box to box: a drop on a section places the annotation in it, a drop on No
 // section takes it out. The scope is the open article, the project, or
 // every project of the account — a section spans them all. A press on a
@@ -117,9 +118,10 @@ export function AnnotationsFullPage({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   // The whole text and the collapsed view keep their own annotations (SPEC.md §28).
   const [layer, setLayer] = useState<AnnotationLayer>("whole");
-  // What a box is: a type or a document. The reader's own choice is kept in
-  // this browser; by type until there is one. A browser that kept By section
-  // (annotation sections are gone from the app) reads as by type.
+  // What a box is: a document or a type. The reader's own choice is kept in
+  // this browser; by document until there is one, so the tiles read in the
+  // document's order. A browser that kept By section (annotation sections
+  // are gone from the app) reads as the default.
   const [chosen, setChosen] = useState<SortBy | null>(null);
   useEffect(() => {
     try {
@@ -130,7 +132,7 @@ export function AnnotationsFullPage({
       // storage unavailable: the default stands
     }
   }, []);
-  const sortBy: SortBy = chosen ?? "type";
+  const sortBy: SortBy = chosen ?? "document";
   function choose(next: SortBy) {
     setChosen(next);
     try {
@@ -249,8 +251,8 @@ export function AnnotationsFullPage({
     { scope: "all", labelKey: "panels.scopeAll" },
   ];
   const sorts: { sort: SortBy; labelKey: TKey }[] = [
-    { sort: "type", labelKey: "panels.byType" },
     { sort: "document", labelKey: "panels.byDocument" },
+    { sort: "type", labelKey: "panels.byType" },
   ];
   const home = projects[0];
 

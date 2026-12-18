@@ -716,3 +716,28 @@ export function EyeOffIcon(props: IconProps) {
     </Icon>
   );
 }
+
+// The Annotations tab's order switch: one list in the document's order.
+export function InOrderIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 6h9" />
+      <path d="M4 12h7" />
+      <path d="M4 18h5" />
+      <path d="M18 5v14" />
+      <path d="m14.5 15.5 3.5 3.5 3.5-3.5" />
+    </Icon>
+  );
+}
+
+// The Annotations tab's order switch: a group per kind.
+export function ByTypeIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+    </Icon>
+  );
+}
