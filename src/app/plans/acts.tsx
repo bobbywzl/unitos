@@ -170,7 +170,7 @@ export function PlansActs({ t, prices, freeMonths }: { t: TFunc; prices: PlansPr
                 {t("plans.sixToolsEachReads")}
               </p>
             </div>
-            <div className="pn-56">
+            <div className="pn-56 pn-tools">
               <div className="pn-57">
                 <h4 className="pn-58">
                   {t("plans.simplify")}
@@ -309,57 +309,7 @@ export function PlansActs({ t, prices, freeMonths }: { t: TFunc; prices: PlansPr
               </div>
               <div className="pn-57">
                 <h4 className="pn-58">
-                  {t("plans.multiUpload")}
-                </h4>
-                <div className="pn-59">
-                  <div className="pn-95">
-                    {t("plans.dropDocumentsHere")}
-                  </div>
-                  <div className="pn-60">
-                    <span className="pn-96">
-                      {t("plans.n3MembersOnePage")}
-                    </span>
-                    <div className="pn-97">
-                      <span className="pn-98">
-                        {t("plans.pdf")}
-                      </span>
-                      <span className="pn-99">
-                        {t("plans.principiaBookIii")}
-                      </span>
-                    </div>
-                    <div className="pn-100">
-                      <span className="pn-101">
-                        {t("plans.video")}
-                      </span>
-                      <span className="pn-99">
-                        {t("plans.lecture4InverseSquare")}
-                      </span>
-                    </div>
-                    <div className="pn-102">
-                      <span className="pn-103">
-                        {t("plans.web")}
-                      </span>
-                      <span className="pn-99">
-                        {t("plans.gaussOnFluxWeb")}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="pn-104">
-                    <span className="pn-105">
-                      {t("plans.stitch")}
-                    </span>
-                    <span className="pn-106">
-                      {t("plans.findWhereTheseDocuments")}
-                    </span>
-                  </div>
-                </div>
-                <p className="pn-72">
-                  {t("plans.dropTwoOrMore")}
-                </p>
-              </div>
-              <div className="pn-57">
-                <h4 className="pn-58">
-                  {t("plans.graphView")}
+                  {t("plans.stitchInGraphView")}
                 </h4>
                 <div className="pn-59">
                   <div className="pn-107">
@@ -398,6 +348,14 @@ export function PlansActs({ t, prices, freeMonths }: { t: TFunc; prices: PlansPr
                   </svg>
                   <div className="pn-116">
                     {t("plans.n3LinksBetweenThese")}
+                  </div>
+                  <div className="pn-104">
+                    <span className="pn-105">
+                      {t("plans.stitch")}
+                    </span>
+                    <span className="pn-106">
+                      {t("plans.findWhereTheseDocuments")}
+                    </span>
                   </div>
                 </div>
                 <p className="pn-72">
@@ -1808,67 +1766,78 @@ export function PlansActs({ t, prices, freeMonths }: { t: TFunc; prices: PlansPr
           </Link>
         </div>
       </section>
+      <section className="pn-385">
+        <div className="pn-386" data-reveal="1">
+          <div>
+            <div className="pn-387">
+              <span className="pn-388">
+                3
+              </span>
+              <span className="pn-389">
+                {t("plans.worksOffline")}
+              </span>
+              <span className="pn-390" />
+            </div>
+            <h3 className="pn-391">
+              {t("plans.writeOnAPlane")}
+            </h3>
+            <p className="pn-392">
+              {t("plans.everyEditSavesOn")}
+            </p>
+            <p className="pn-393">
+              <span className="pn-394" />
+              {t("plans.ultraOnly")}
+            </p>
+          </div>
+          <div className="pn-395">
+            <div className="pn-424">
+              <svg className="pn-425" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d6b26a" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12a9 9 0 1 1-3-6.7" />
+                <path d="M21 4v5h-5" />
+              </svg>
+              <span className="pn-426">
+                {t("plans.fourChangesQueued")}
+              </span>
+              <span className="pn-427">
+                {t("plans.synced")}
+              </span>
+            </div>
+            <div className="pn-428">
+              <span className="pn-300">
+                <span className="pn-384">
+                  ✓
+                </span>
+                {t("plans.aNoteEditedOn")}
+              </span>
+              <span className="pn-429">
+                <span className="pn-384">
+                  ✓
+                </span>
+                {t("plans.aPassageHighlightedOffline")}
+              </span>
+              <span className="pn-430">
+                <span className="pn-384">
+                  ✓
+                </span>
+                {t("plans.aSectionRenamedWaiting")}
+              </span>
+              <span className="pn-431">
+                <span className="pn-384">
+                  ✓
+                </span>
+                {t("plans.anImageDroppedInto")}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="pn-402">
+          <Link className="pn-403" href="/billing/order/ultra">
+            {t("plans.buyUltra")}
+          </Link>
+        </div>
+      </section>
       <section className="pn-417">
         <div className="pn-418">
-          <article className="pn-419">
-            <div>
-              <div className="pn-387">
-                <span className="pn-420">
-                  3
-                </span>
-                <span className="pn-389">
-                  {t("plans.worksOffline")}
-                </span>
-                <span className="pn-390" />
-              </div>
-              <h3 className="pn-421">
-                {t("plans.writeOnAPlane")}
-              </h3>
-              <p className="pn-422">
-                {t("plans.everyEditSavesOn")}
-              </p>
-            </div>
-            <div className="pn-423">
-              <div className="pn-424">
-                <svg className="pn-425" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d6b26a" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 12a9 9 0 1 1-3-6.7" />
-                  <path d="M21 4v5h-5" />
-                </svg>
-                <span className="pn-426">
-                  {t("plans.fourChangesQueued")}
-                </span>
-                <span className="pn-427">
-                  {t("plans.synced")}
-                </span>
-              </div>
-              <div className="pn-428">
-                <span className="pn-300">
-                  <span className="pn-384">
-                    ✓
-                  </span>
-                  {t("plans.aNoteEditedOn")}
-                </span>
-                <span className="pn-429">
-                  <span className="pn-384">
-                    ✓
-                  </span>
-                  {t("plans.aPassageHighlightedOffline")}
-                </span>
-                <span className="pn-430">
-                  <span className="pn-384">
-                    ✓
-                  </span>
-                  {t("plans.aSectionRenamedWaiting")}
-                </span>
-                <span className="pn-431">
-                  <span className="pn-384">
-                    ✓
-                  </span>
-                  {t("plans.anImageDroppedInto")}
-                </span>
-              </div>
-            </div>
-          </article>
           <article className="pn-419">
             <div>
               <div className="pn-387">
