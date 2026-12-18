@@ -156,7 +156,7 @@ const checkAnswerSchema = z.object({
     what the document does not. The ops it names, with its why. A check that
     fails keeps every op: the reader still accepts or rejects each one. */
 export async function checkOps(
-  run: Pick<SuggestRun, "userId" | "lang" | "command" | "instruction" | "material" | "signal"> & { document: { rows: Pick<Block, "id" | "text">[] } },
+  run: Pick<SuggestRun, "userId" | "lang" | "command" | "instruction" | "material" | "history" | "signal"> & { document: { rows: Pick<Block, "id" | "text">[] } },
   prefix: ModelMessage,
   ops: ResolvedOp[],
 ): Promise<Map<number, string>> {
@@ -167,7 +167,7 @@ export async function checkOps(
     const call = await featureCall("suggest", SUGGEST_EFFORT.fast);
     const result = await callForJson({
       model: call.model,
-      messages: [prefix, { role: "user", content: suggestCheckPrompt({ lang: run.lang, command: run.command, instruction: run.instruction, material: run.material, ops: listed }) }],
+      messages: [prefix, { role: "user", content: suggestCheckPrompt({ lang: run.lang, command: run.command, instruction: run.instruction, material: run.material, history: run.history, ops: listed }) }],
       maxOutputTokens: SUGGEST_CHECK_MAX_OUTPUT_TOKENS,
       providerOptions: call.providerOptions,
       schema: checkAnswerSchema,
@@ -183,9 +183,31 @@ export async function checkOps(
   }
 }
 
-/** One model call: the ops for the scope, resolved, with a reason for each
-    op skipped. Throws with the reason when the call fails. */
+/** The ops for the scope, resolved, with a reason for each op skipped.
+    Throws with the reason when the call fails. A command always gets a
+    suggestion: a call that lands no op runs once more with what went wrong
+    (SPEC.md §29); when the check alone left nothing, the ops it named land,
+    and the reader accepts or rejects each one. A window of several that
+    changes nothing is no failure: another window holds the change. */
 export async function runSuggest(run: SuggestRun): Promise<SuggestResult> {
+  const first = await suggestOnce(run, null);
+  if (first.result.ops.length > 0) return first.result;
+  if (first.failed.length === 0 && run.window && run.window.of > 1) return first.result;
+  let second: Awaited<ReturnType<typeof suggestOnce>> | null = null;
+  try {
+    second = await suggestOnce(run, first.failed);
+  } catch (err) {
+    if (!first.held) throw err;
+  }
+  if (second && second.result.ops.length > 0) return second.result;
+  return second?.held ?? first.held ?? second?.result ?? first.result;
+}
+
+/** One model call. `again`: what went wrong with the call before it (empty:
+    it returned no change). `failed`: why each op of this call did not land.
+    `held`: the result with the ops the check named kept, when the check
+    alone left nothing. */
+async function suggestOnce(run: SuggestRun, again: string[] | null): Promise<{ result: SuggestResult; failed: string[]; held: SuggestResult | null }> {
   const { document, scope } = run;
   const rowById = new Map(document.rows.map((r) => [r.id, r]));
   const blockIds = scope.kind === "words" ? scope.segments.map((s) => s.blockId) : scope.blockIds;
@@ -209,6 +231,7 @@ export async function runSuggest(run: SuggestRun): Promise<SuggestResult> {
     history: run.history,
     target: run.target ?? "page",
     reorder: run.reorder,
+    again,
   });
   // The document is the cached system prefix: every window and every command
   // on the same document reads it from the cache.
@@ -245,16 +268,15 @@ export async function runSuggest(run: SuggestRun): Promise<SuggestResult> {
   const { skipped } = resolved;
   const checked = await checkOps(run, messages[0], resolved.ops);
   const ops = resolved.ops.filter((op) => !checked.has(op.i));
+  const cut = result.truncated ? [run.t("api.answerCut")] : [];
+  const unlanded = [...read.unreadable.map((why) => run.t(SKIPPED.unreadable, { why })), ...skipped.map((s) => run.t(SKIPPED[s.reason], { why: s.why }))];
+  const dropped = [...checked.values()].map((why) => run.t("api.suggestSkipChecked", { why }));
+  const over = read.over > 0 ? [run.t("api.suggestTooLong")] : [];
+  const summary = result.data.summary;
   return {
-    ops,
-    warnings: [
-      ...(result.truncated ? [run.t("api.answerCut")] : []),
-      ...read.unreadable.map((why) => run.t(SKIPPED.unreadable, { why })),
-      ...skipped.map((s) => run.t(SKIPPED[s.reason], { why: s.why })),
-      ...[...checked.values()].map((why) => run.t("api.suggestSkipChecked", { why })),
-      ...(read.over > 0 ? [run.t("api.suggestTooLong")] : []),
-    ],
-    summary: result.data.summary,
+    result: { ops, warnings: [...cut, ...unlanded, ...dropped, ...over], summary },
+    failed: [...unlanded, ...dropped],
+    held: ops.length === 0 && resolved.ops.length > 0 ? { ops: resolved.ops, warnings: [...cut, ...unlanded, ...over], summary } : null,
   };
 }
 

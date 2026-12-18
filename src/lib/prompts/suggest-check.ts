@@ -1,4 +1,5 @@
 import { languageName } from "@/lib/prompts/types";
+import type { ChatTurn } from "@/lib/conversation";
 import type { Lang } from "@/lib/i18n/config";
 
 // The check of the assistant's edits (SPEC.md §29, lib/derive/suggest.ts):
@@ -29,6 +30,8 @@ export function suggestCheckPrompt(ctx: {
   instruction: string | null;
   // The panel's answer the command may ask to use: its words count as stated.
   material?: string | null;
+  // The conversation before the command: what the command refers to.
+  history?: ChatTurn[];
   ops: CheckedOp[];
 }): string {
   return [
@@ -37,6 +40,12 @@ export function suggestCheckPrompt(ctx: {
     `The reader's command: ${ctx.command}`,
     ...(ctx.instruction ? [`The assistant's instruction: ${ctx.instruction}`] : []),
     ...(ctx.material ? [`The assistant's answer (what it states counts as stated): ${JSON.stringify(clip(ctx.material, 8000))}`] : []),
+    ...(ctx.history && ctx.history.length > 0
+      ? [
+          "The conversation so far. The command continues it: what the command refers to (\"it\", \"that\", \"as you said\") and what the reader asked before are in it, and a change the conversation asks for is a change the command asks for:",
+          ...ctx.history.map((m) => `${m.role === "user" ? "Reader" : "Assistant"}: ${clip(m.content, 2000)}`),
+        ]
+      : []),
     "",
     "Edits:",
     ...ctx.ops.flatMap((op) => [

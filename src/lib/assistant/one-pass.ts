@@ -222,8 +222,28 @@ export function orderOf(
   return planOrder(units, scope, { order, removeHeadings }, gone);
 }
 
-/** The one pass: one model call, its answer read, grounded, and checked. */
+/** The one pass, its answer read, grounded, and checked. A command always
+    gets a suggestion: a call that changes nothing runs once more with what
+    went wrong (SPEC.md §29); when the check alone left nothing, the changes
+    it named land, and the reader accepts or rejects each one. */
 export async function runOnePass(run: OnePassRun): Promise<OnePassResult> {
+  const first = await onePassOnce(run, null);
+  if (first.landed) return first.result;
+  let second: Awaited<ReturnType<typeof onePassOnce>> | null = null;
+  try {
+    second = await onePassOnce(run, first.failed);
+  } catch (err) {
+    if (!first.held) throw err;
+  }
+  if (second?.landed) return second.result;
+  return second?.held ?? first.held ?? second?.result ?? first.result;
+}
+
+/** One model call. `again`: what went wrong with the call before it (empty:
+    it changed nothing). `landed`: the answer changes the document. `failed`:
+    why each change of this call did not land. `held`: the result with the
+    changes the check named kept, when the check alone left nothing. */
+async function onePassOnce(run: OnePassRun, again: string[] | null): Promise<{ result: OnePassResult; landed: boolean; failed: string[]; held: OnePassResult | null }> {
   const { t, units, document } = run;
   const whole = run.scopeRowIds.length === 0;
   const scope = whole ? units.map((_, u) => u) : scopeUnits(units, run.scopeRowIds);
@@ -240,6 +260,7 @@ export async function runOnePass(run: OnePassRun): Promise<OnePassResult> {
     caretBlockId: run.caretBlockId,
     plan: run.plan,
     history: run.history,
+    again,
   });
   const prefix: ModelMessage = documentLayer(document.title, document.rows, document.references, document.pageName);
   const call = await featureCall("suggest", SUGGEST_EFFORT[run.thinking]);
@@ -279,19 +300,23 @@ export async function runOnePass(run: OnePassRun): Promise<OnePassResult> {
     ...read.ops,
     ...read.fresh.map((f, n): ResolvedOp => ({ i: f.i, op: "insert_blocks", afterBlockId: after.get(n) ?? null, markdown: f.markdown, why: read.why })),
   ]);
-  const dropped = new Set(checked.keys());
-  const ops = read.ops.filter((op) => !dropped.has(op.i));
-  const order = orderOf(units, scope, { ...read, ops }, dropped);
+  // The answer's blocks in another order than the document's: a move.
+  const at = new Map(document.rows.map((r, n) => [r.id, n]));
+  const places = read.entries.flatMap((e) => ("blockId" in e && at.has(e.blockId) ? [at.get(e.blockId)!] : []));
+  const moved = places.some((n, k) => k > 0 && n < places[k - 1]);
+  const cut = result.truncated ? [t("api.answerCut")] : [];
+  const dropped = [...checked.values()].map((why) => t("api.suggestSkipChecked", { why }));
+  const resultWith = (drop: ReadonlySet<number>, warnings: string[]): OnePassResult => {
+    const ops = read.ops.filter((op) => !drop.has(op.i));
+    return { ops, order: orderOf(units, scope, { ...read, ops }, drop), scope, summary: result.data.summary, why: read.why, warnings };
+  };
+  const changes = (drop: ReadonlySet<number>) => read.ops.some((op) => !drop.has(op.i)) || read.fresh.some((f) => !drop.has(f.i));
+  const drop = new Set(checked.keys());
+  const landed = changes(drop) || moved;
   return {
-    ops,
-    order,
-    scope,
-    summary: result.data.summary,
-    why: read.why,
-    warnings: [
-      ...(result.truncated ? [t("api.answerCut")] : []),
-      ...read.warnings,
-      ...[...checked.values()].map((why) => t("api.suggestSkipChecked", { why })),
-    ],
+    result: resultWith(drop, [...cut, ...read.warnings, ...dropped]),
+    landed,
+    failed: [...read.warnings, ...dropped],
+    held: !landed && changes(new Set()) ? resultWith(new Set(), [...cut, ...read.warnings]) : null,
   };
 }

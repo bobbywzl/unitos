@@ -1,6 +1,6 @@
 import type { ChatTurn } from "@/lib/conversation";
 import type { Lang } from "@/lib/i18n/config";
-import { OP_LINES, PLAN_OP_LINES } from "@/lib/prompts/suggest";
+import { againLines, OP_LINES, PLAN_OP_LINES } from "@/lib/prompts/suggest";
 import { languageName, profileLines, type ReaderProfileCtx } from "@/lib/prompts/types";
 
 // The format ops a command may need beside its words and its order: the
@@ -35,6 +35,9 @@ export type OnePassCtx = {
   // A document without rich text: its new blocks are plain words in a few kinds.
   plan: boolean;
   history: ChatTurn[];
+  // A second call (lib/assistant/one-pass.ts): why the first call's changes
+  // did not land; empty when the first call changed nothing.
+  again?: string[] | null;
 };
 
 const span = (r: { from: string; to: string }) => (r.from === r.to ? `[block ${r.from}]` : `[block ${r.from}] to [block ${r.to}]`);
@@ -56,6 +59,7 @@ export function onePassPrompt(ctx: OnePassCtx): string {
     ...(ctx.history.length > 0
       ? ["The conversation so far:", ...ctx.history.map((m) => `${m.role === "user" ? "Reader" : "Assistant"}: ${m.content}`)]
       : []),
+    ...againLines(ctx.again, "change"),
     "",
     "The answer:",
     '- document: every block id of the scope, once each, in order: the new order when the command asks for one (group, organize, put in order), else the order as it stands. A block that stays as it is: its id alone, "<id>". A block whose words change: {"id": "<id>", "text": "<the block\'s whole new words>"}. New blocks: {"new": "<markdown>"} where they go.',
@@ -77,7 +81,7 @@ export function onePassPrompt(ctx: OnePassCtx): string {
     '7. A group the command asks for gets a heading: {"new": "## <what the group has in common>"} before its blocks, a level below the heading of the scope. A heading of the document that the new order makes wrong goes in remove.',
     "8. Keep together what belongs together: a quote and the words that comment on it, a sentence and the list it introduces, steps in their order.",
     `9. Keep the document's language in text and new. Write summary and why in ${languageName(ctx.lang)}. summary: one sentence whose subject is the suggestion, or the suggestions when there are more than one, on the kind of change and where, in the command's own words ("The suggestions write the two formulas as plain text."). Old and new words the command itself gives may be named; words the pass wrote (a correction, a rewrite, a translation) are never named, the selected words are never quoted back (they are "the selected sentence", line, or words), and what stays as it is is left out. why: one sentence on why.`,
-    "10. A command written as a question (\"can you expand on…?\", \"could you shorten…?\") asks the change it names. When neither the command nor the assistant's instruction asks a change, return document as the blocks stand, remove empty, and say so in summary.",
+    `10. A command written as a question ("can you expand on…?", "could you shorten…?") asks the change it names.${ctx.again ? "" : " When neither the command nor the assistant's instruction asks a change, return document as the blocks stand, remove empty, and say so in summary."}`,
     "",
     "JSON strings escape a backslash: write \\\\ for every \\ (TeX \\frac is \"\\\\frac\", \\text is \"\\\\text\").",
     'Return ONLY JSON: {"summary": "…", "why": "…", "document": ["<id>", {"id": "<id>", "text": "…"}, {"new": "…"}, …], "remove": ["<id>"], "formats": [ … ]}',
