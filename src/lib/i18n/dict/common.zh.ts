@@ -38,8 +38,8 @@ export const zh: Record<keyof typeof en, string> = {
   requestFailedStatus: "请求失败（{status}）",
   tierUltra: "Unitos Ultra",
   tierPremium: "Unitos Premium",
-  tierTrial: "Unitos Premium · 试用至 {date}",
-  tierExpired: "Unitos Premium · 试用已于 {date} 结束",
+  tierTrial: "Unitos Ultra · 免费至 {date}",
+  tierExpired: "试用已于 {date} 结束",
   // Offline work (SPEC.md §17, Unitos Premium)
   pageError: "此页面因出错而停止。",
   pageErrorTrail: "最后按下：{trail}",

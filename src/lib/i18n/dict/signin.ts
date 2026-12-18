@@ -15,7 +15,7 @@ export const en = {
   // The trial band under the card and the deck, above the plans
   // (signin/trial-band.tsx): the lead line, then the offer, bigger, sparkling.
   trialLead: "Break everything down, see all your progress.",
-  trialOffer: "Try it now for 2 months free!",
+  trialOffer: "Unitos Ultra, 2 months free!",
   ctaTitle: "New here? Start your first project",
   signinTitle: "Welcome back",
   forgotTitle: "Reset your password",
@@ -37,7 +37,7 @@ export const en = {
   // The sentence beside the card, the arrow pointing at it.
   noCardKicker: "No billing information",
   noCard: "Enter your email. Start your work now.",
-  noCardSub: "Two months of Unitos Premium, free. We never ask for a card to begin.",
+  noCardSub: "Two months of Unitos Ultra, free. Then you choose a tier. We never ask for a card to begin.",
 
   // The beta notice: opens once per tab when the page loads, a bowing figure above it.
   betaTitle: "Unitos is in beta",

@@ -1,10 +1,11 @@
 import type { Tier } from "@prisma/client";
 
 // The tiers (TIERS.md): every account is Unitos Premium or Unitos Ultra.
-// There is no free tier. A new account gets Unitos Premium free for
-// TRIAL_MONTHS (User.trialEndsAt); the operator grants a tier for good by
-// clearing trialEndsAt or setting ULTRA; billing (SPEC.md §24) writes the
-// same two columns. During the beta (betaOn) every account has Ultra in the
+// There is no free tier. A new account gets Unitos Ultra free for
+// TRIAL_MONTHS (the trial: tier PREMIUM with User.trialEndsAt ahead), then
+// chooses a tier; the operator grants a tier for good by clearing
+// trialEndsAt or setting ULTRA; billing (SPEC.md §24) writes the same two
+// columns. During the beta (betaOn) every account has Ultra in the
 // app, whatever its record says. This file has no server imports: client
 // components read the same rules.
 
@@ -21,8 +22,9 @@ export function trialEnd(from: Date): Date {
 }
 
 /** The account's state, for Settings and the admin page.
-    trial: Premium, on the free trial. premium: Premium, granted.
-    ultra: Ultra. expired: the trial ended and nothing was granted. */
+    trial: on the free trial, which holds Unitos Ultra. premium: Premium,
+    granted or bought. ultra: Ultra, granted or bought. expired: the trial
+    ended and no tier was chosen or granted. */
 export type TierState = "trial" | "premium" | "ultra" | "expired";
 
 export function tierState(user: TierFields, now = new Date()): TierState {
@@ -47,10 +49,15 @@ export function premiumActive(user: TierFields, now = new Date()): boolean {
   return accountTier(user, true, now) !== "expired";
 }
 
-/** Unitos Ultra features are on: the operator set Ultra, or the beta. Ultra
-    does not expire. */
+/** Unitos Ultra features are on: Ultra, a running trial, or the beta. */
 export function ultraActive(user: TierFields, now = new Date()): boolean {
-  return accountTier(user, true, now) === "ultra";
+  return holdsUltra(accountTier(user, true, now));
+}
+
+/** A state that holds Unitos Ultra: Ultra itself, and the trial. Every
+    surface that asks "is this account Ultra" asks this. */
+export function holdsUltra(state: TierState): boolean {
+  return state === "ultra" || state === "trial";
 }
 
 /** The account's state as the app reads it — every gate, every tier mark,
@@ -63,9 +70,10 @@ export function accountTier(user: TierFields, authOn: boolean, now = new Date())
   return authOn && !betaOn() ? tierState(user, now) : "ultra";
 }
 
-/** The tier a state belongs to: trial and expired are Unitos Premium states. */
+/** The tier a state holds: the trial holds Unitos Ultra; expired is a
+    Unitos Premium state. */
 export function tierOf(state: TierState): Tier {
-  return state === "ultra" ? "ULTRA" : "PREMIUM";
+  return holdsUltra(state) ? "ULTRA" : "PREMIUM";
 }
 
 /** Storage per tier (TIERS.md): the bytes an account's documents, images,

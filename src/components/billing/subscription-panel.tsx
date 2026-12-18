@@ -6,7 +6,7 @@ import { PortalButton } from "@/components/billing/portal-button";
 import { TierChip } from "@/components/tier-mark";
 import { formatDate } from "@/lib/billing/format";
 import type { SubscriptionSummary } from "@/lib/billing/subscription";
-import type { TierState } from "@/lib/tiers";
+import { holdsUltra, type TierState } from "@/lib/tiers";
 
 // The subscription panel (SPEC.md §24) under Subscription in Settings: the
 // plan as the tier chip, its status — the trial and whether a card is on
@@ -70,7 +70,7 @@ export function SubscriptionPanel({
   if (plan.record && status) status = `${t("billing.betaLine")} ${status}`;
 
   const holds =
-    plan.state === "ultra"
+    holdsUltra(plan.state)
       ? t("settings.planUltra")
       : plan.state === "expired"
         ? t("settings.planExpired")

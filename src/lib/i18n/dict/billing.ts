@@ -55,7 +55,7 @@ export const en = {
   switchToYearly: "Switch to yearly billing",
   switchToMonthly: "Switch to monthly billing",
   // The trial on the plan page (TIERS.md): a new account gets Unitos
-  // Premium free for two months, so a checkout on the trial starts free.
+  // Ultra free for two months, so a checkout on the trial starts free.
   freeNow: "{n} Months Free Now",
   startFreeLine:
     "Start free: nothing is charged today. Your first payment is on {date} — cancel before then and pay nothing.",
@@ -64,8 +64,8 @@ export const en = {
   yourPlan: "Your plan",
   signInToChoose: "Sign in to choose a tier",
   // The account's state over the cards.
-  currentTrial: "Your Unitos Premium trial ends on {date}. Pick a tier to keep Premium after that.",
-  currentExpired: "Your trial ended on {date}. Pick a tier to bring Premium features back.",
+  currentTrial: "You have Unitos Ultra free until {date}. Choose a tier for after that.",
+  currentExpired: "Your trial ended on {date}. Choose a tier.",
   currentSubscribed: "You have {tier}. The paid period ends on {date}.",
   currentGranted: "You have {tier}, granted by the operator. Nothing to pay.",
   // The beta (TIERS.md): before the state line while BETA is on.
@@ -79,13 +79,16 @@ export const en = {
   // The upgrade panel: the tier chip pressed by a Unitos Premium account.
   // The list under the intro is ultraFeature2–6.
   upgradeIntro: "What Unitos Ultra adds to Unitos Premium:",
-  // The billing ask: after 30 minutes of active time, a card to keep Unitos
-  // Premium after the trial (lib/active-time.ts).
-  askTitle: "Keep Unitos Premium free for {n} months",
+  // The billing ask: after 30 minutes of active time, a tier for after the
+  // trial (lib/active-time.ts).
+  askTitle: "Unitos Ultra, free for {n} months",
   askBody:
-    "Your account has Unitos Premium free until {date}. Add a card now to keep it after that: nothing is charged until {date}, and canceling before then costs nothing.",
-  askAddCard: "Add a card",
+    "You have Unitos Ultra free until {date}. Choose a tier for after that: nothing is charged until {date}, and canceling before then costs nothing.",
+  chooseTier: "Choose a tier",
   askNotNow: "Not now",
+  // The trial's end on the dashboard: the trial ended and no tier is chosen.
+  trialEndedTitle: "Your trial ended",
+  trialEndedBody: "Unitos Ultra was free until {date}. Choose a tier to keep going.",
   // The subscription panel in Settings: the plan, its status, the billing
   // interval, the card on file, and the actions on the subscription.
   panelPlan: "Plan",
@@ -96,8 +99,8 @@ export const en = {
   panelCardNone: "None",
   panelStatusTrial: "Free trial until {date}. No card on file.",
   panelStatusTrialAsk:
-    "Add a card to keep Unitos Premium after the trial. Nothing is charged until then, and canceling before then costs nothing.",
-  panelStatusExpired: "The trial ended on {date}. Pick a tier to bring Unitos Premium back.",
+    "Choose a tier for after the trial. Nothing is charged until then, and canceling before then costs nothing.",
+  panelStatusExpired: "The trial ended on {date}. Choose a tier.",
   panelStatusGranted: "Granted by the operator. Nothing to pay.",
   panelSubTrial: "Free until {date}. The first payment lands then.",
   panelSubRenews: "Renews on {date}.",

@@ -363,15 +363,15 @@ export const zh: Record<keyof typeof en, string> = {
   // Accounts page
   accounts: "账户",
   accountsDesc:
-    "全部账户、其方案及持有的内容。“方案”设置该账户的方案：Unitos Ultra、永久 Unitos Premium，或试用至某日期的 Unitos Premium。“封禁”把该账户的邮箱加入封禁名单：在所有设备上退出登录，且在“解封”之前无法登录。“重置账户”删除该账户的项目、文档、笔记和个人资料，在所有设备上退出登录，并使其回到新手引导，如同新账户。账户保留邮箱、名字和密码。",
+    "全部账户、其方案及持有的内容。“方案”设置该账户的方案：Unitos Ultra、永久 Unitos Premium，或试用（免费 Unitos Ultra）至某日期。“封禁”把该账户的邮箱加入封禁名单：在所有设备上退出登录，且在“解封”之前无法登录。“重置账户”删除该账户的项目、文档、笔记和个人资料，在所有设备上退出登录，并使其回到新手引导，如同新账户。账户保留邮箱、名字和密码。",
   noAccounts: "还没有账户。",
   accountCreated: "创建于 {date}",
   accountLastSeen: "最近活动 {date}",
   accountDrive: "已关联 Google Drive",
   tier: "方案",
   tierDesc:
-    "Unitos Ultra 永不过期。Unitos Premium 可永久授予，或试用至某日期；过了该日期，账户即为已过期，直到你授予或延长。账户在下次加载页面时看到变更。",
-  tierOptionTrial: "Unitos Premium · 试用至某日期",
+    "Unitos Ultra 和 Unitos Premium 为永久授予。试用期内账户持有 Unitos Ultra 至某日期；过了该日期，账户即为已过期，直到它选择方案，或你授予或延长。账户在下次加载页面时看到变更。",
+  tierOptionTrial: "试用 · Unitos Ultra 至某日期",
   tierTrialEnds: "试用截止",
   tierSaved: "方案已保存",
   tierSaveFailed: "方案保存失败",

@@ -6,10 +6,11 @@ import { billingLinks } from "@/lib/billing/switch";
 import { db } from "@/lib/db";
 import { serverT } from "@/lib/i18n/server";
 import { personOf } from "@/lib/person";
-import { accountTier } from "@/lib/tiers";
+import { accountTier, holdsUltra } from "@/lib/tiers";
 import { Logo } from "@/components/logo";
 import { AccountGuard } from "@/components/account-guard";
 import { TierButton } from "@/components/billing/tier-button";
+import { TrialEnded } from "@/components/billing/trial-ended";
 import { FunnelStepMark } from "@/components/funnel-step";
 import { PersonBadge } from "@/components/collab/person-badge";
 import { TierBand } from "@/components/tier-mark";
@@ -154,6 +155,10 @@ async function Dashboard() {
       <AccountGuard userId={user.id} enabled={authEnabled()} />
       {/* The active time clock (lib/active-time.ts), and the billing ask. */}
       <ActiveTimeClock enabled={authEnabled()} />
+      {/* The trial's end (TIERS.md): the trial ended and no tier is chosen. */}
+      {billing && tier === "expired" && user.subscriptionId === "" && (
+        <TrialEnded endedAt={user.trialEndsAt?.toISOString() ?? null} />
+      )}
       {/* The onboarding funnel (lib/funnel.ts): the dashboard step. */}
       <FunnelStepMark step="dashboard" />
       <TierBand state={tier} />
@@ -237,7 +242,7 @@ async function Dashboard() {
             }),
           )}
           myEmail={user.email}
-          ultra={tier === "ultra"}
+          ultra={holdsUltra(tier)}
           billing={billing}
           initialView={projectsViewOf((await cookies()).get(PROJECTS_VIEW_COOKIE)?.value)}
         />

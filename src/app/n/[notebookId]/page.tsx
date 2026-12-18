@@ -68,7 +68,7 @@ import {
   type VideoInfo,
 } from "@/lib/video/types";
 import { billingLinks } from "@/lib/billing/switch";
-import { accountTier } from "@/lib/tiers";
+import { accountTier, holdsUltra } from "@/lib/tiers";
 import { linkScanRunsLeft } from "@/lib/connect";
 import { isTextStyle, type TextStyle } from "@/lib/text-style";
 import { coreBlocks } from "@/lib/anchors/layer";
@@ -1483,7 +1483,7 @@ export default async function NotebookPage(props: {
     tier,
     trialEndsAt: user.trialEndsAt?.toISOString() ?? null,
     premium: tier !== "expired",
-    ultra: tier === "ultra",
+    ultra: holdsUltra(tier),
     billing,
   };
 

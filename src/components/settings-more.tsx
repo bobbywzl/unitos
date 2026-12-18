@@ -9,7 +9,7 @@ import type { TKey } from "@/lib/i18n/dictionaries";
 import { api } from "@/lib/api";
 import { listSaved, subscribeSaved } from "@/lib/offline/saved";
 import type { AccountStorage } from "@/lib/storage";
-import { storageLimit, type TierState } from "@/lib/tiers";
+import { holdsUltra, storageLimit, type TierState } from "@/lib/tiers";
 import type { SubscriptionSummary } from "@/lib/billing/subscription";
 import { StorageBar } from "@/components/storage-bar";
 import { SubscriptionPanel } from "@/components/billing/subscription-panel";
@@ -198,7 +198,7 @@ export function SettingsMore({
       <StorageBar
         storage={storage}
         limit={storageLimit(plan.state)}
-        tierName={t(plan.state === "ultra" ? "common.tierUltra" : "common.tierPremium")}
+        tierName={t(holdsUltra(plan.state) ? "common.tierUltra" : "common.tierPremium")}
       />
     </section>
 

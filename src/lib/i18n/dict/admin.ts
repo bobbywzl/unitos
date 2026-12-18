@@ -398,7 +398,7 @@ export const en = {
   // Accounts page
   accounts: "Accounts",
   accountsDesc:
-    "Every account, its tier, and what it holds. Tier sets the account's tier: Unitos Ultra, Unitos Premium for good, or Unitos Premium on a trial until a date. Block puts the account's email on the block list: it is signed out everywhere and cannot sign in until Unblock. Reset account deletes the account's projects, documents, notes, and profile, signs it out everywhere, and puts it back at onboarding, like a new account. The account keeps its email, name, and password.",
+    "Every account, its tier, and what it holds. Tier sets the account's tier: Unitos Ultra, Unitos Premium for good, or the trial (Unitos Ultra, free) until a date. Block puts the account's email on the block list: it is signed out everywhere and cannot sign in until Unblock. Reset account deletes the account's projects, documents, notes, and profile, signs it out everywhere, and puts it back at onboarding, like a new account. The account keeps its email, name, and password.",
   noAccounts: "No accounts yet.",
   accountCreated: "created {date}",
   accountLastSeen: "last seen {date}",
@@ -406,8 +406,8 @@ export const en = {
   // Tier control (TIERS.md): the operator sets the account's tier here.
   tier: "Tier",
   tierDesc:
-    "Unitos Ultra never expires. Unitos Premium is granted for good, or runs on a trial until a date; past that date the account is expired until you grant or extend. The account sees the change on its next page load.",
-  tierOptionTrial: "Unitos Premium · trial until a date",
+    "Unitos Ultra and Unitos Premium are granted for good. The trial holds Unitos Ultra until a date; past that date the account is expired until it chooses a tier, or you grant or extend. The account sees the change on its next page load.",
+  tierOptionTrial: "Trial · Unitos Ultra until a date",
   tierTrialEnds: "Trial ends",
   tierSaved: "Tier saved",
   tierSaveFailed: "Tier save failed",

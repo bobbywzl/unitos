@@ -7,7 +7,7 @@ import type { TierFields } from "@/lib/tiers";
 // to POST /api/active-time in ticks; the route adds each tick to
 // User.activeSeconds.
 // The billing ask reads it: once the account has used the app for
-// ASK_AFTER_SECONDS, the app asks for a card to keep Unitos Premium after
+// ASK_AFTER_SECONDS, the app asks the account to choose a tier for after
 // the trial. No server imports: the clock and the route read one rule.
 
 /** Active time before the billing ask opens: 30 minutes. */

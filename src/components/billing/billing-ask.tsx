@@ -9,10 +9,10 @@ import { formatDate } from "@/lib/billing/format";
 import { TRIAL_MONTHS } from "@/lib/tiers";
 
 // The billing ask (SPEC.md §24): after ASK_AFTER_SECONDS of active time
-// (lib/active-time.ts), the app asks for a card to keep Unitos Premium after the
-// trial. The card goes to Stripe on the order page: nothing is charged
+// (lib/active-time.ts), the app asks the account to choose a tier for after
+// the trial. The card goes to Stripe on the order page: nothing is charged
 // until the trial ends, and the subscription can be canceled any time
-// before then. Add a card opens the Unitos Premium order page; Not now
+// before then. Choose a tier opens the plans page; Not now
 // closes the ask, and it opens again after ASK_AGAIN_MS of the clock. The
 // active time clock (components/active-time-clock.tsx) opens it when the
 // route says so.
@@ -52,7 +52,7 @@ export function BillingAsk({
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-[440px] max-w-full rounded-[24px] p-6 shadow-float tier-card-premium"
+          className="w-[440px] max-w-full rounded-[24px] p-6 shadow-float tier-card-ultra"
         >
           <div className="flex items-center gap-3">
             <TierMark state="trial" size={34} />
@@ -63,10 +63,10 @@ export function BillingAsk({
           <p className="tier-card-muted mt-4 text-sm leading-relaxed">{t("billing.askBody", { date })}</p>
           <p className="tier-card-title mt-3 text-sm font-semibold">{t("billing.cancelAnyTime")}</p>
           <Link
-            href="/billing/order/premium?interval=month"
+            href="/plans"
             className="mt-5 flex h-11 w-full items-center justify-center rounded-full bg-clay text-sm font-semibold text-clay-fg hover:brightness-110 active:scale-[0.99]"
           >
-            {t("billing.askAddCard")}
+            {t("billing.chooseTier")}
           </Link>
           <button
             type="button"

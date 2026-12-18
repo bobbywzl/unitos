@@ -126,8 +126,8 @@ export const en = {
   // tooltip say it. On a trial or after it, the trial's end.
   tierUltra: "Unitos Ultra",
   tierPremium: "Unitos Premium",
-  tierTrial: "Unitos Premium · trial until {date}",
-  tierExpired: "Unitos Premium · trial ended {date}",
+  tierTrial: "Unitos Ultra · free until {date}",
+  tierExpired: "Trial ended {date}",
   // Offline work (SPEC.md §17, Unitos Premium)
   // The one failure line of a write (SPEC.md §17, lib/api.ts): "Not saved"
   // and what the reader can do. A write that retries by itself shows no line.

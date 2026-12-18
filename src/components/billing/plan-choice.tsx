@@ -22,8 +22,9 @@ export type PlanChoice = {
   subscribed: boolean;
   // A checkout today starts free until the trial ends (lib/billing/trial.ts).
   trialEnd: Date | null;
-  // The gold line on the Unitos Premium card: the trial's length. Before
-  // sign-in too — a new account gets the trial.
+  // The gold line: the trial's length. On the Unitos Ultra card before
+  // sign-in — a new account gets Unitos Ultra free; on both cards while the
+  // account's trial runs — a checkout of either tier starts free.
   freeMonths: number | null;
   // Under the gold line: when the first payment lands.
   startLine: React.ReactNode | null;
@@ -82,7 +83,7 @@ export function planChoice(user: User | null, t: TFunc, lang: Lang): PlanChoice 
       if (held && rank(tier) < rank(held)) return null;
       return (
         <Link href={`/billing/order/${tierSlug(tier)}?interval=${interval}`} className={planButton(tier)}>
-          {tier === "PREMIUM" && trialEnd ? t("billing.startFree") : t("billing.getTier", { tier: label(tier) })}
+          {trialEnd ? t("billing.startFree") : t("billing.getTier", { tier: label(tier) })}
         </Link>
       );
     },

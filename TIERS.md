@@ -1,8 +1,8 @@
 # Unitos tiers
 
 Two tiers: **Unitos Premium** and **Unitos Ultra**. There is no free tier: a
-new account gets Unitos Premium free for two months, and the operator grants
-a tier for good after that.
+new account gets Unitos Ultra free for two months (the trial), then chooses a
+tier; the operator can grant a tier for good.
 
 This file is the record of every tier decision, kept as it is made, so the
 payment structure can be lifted from it whole when billing is built. Nothing
@@ -13,19 +13,21 @@ guessed at.
 
 Billing is built and off (SPEC.md §24, below). The columns are `User.tier`
 (`PREMIUM` | `ULTRA`, default `PREMIUM`) and `User.trialEndsAt`
-(`lib/tiers.ts`): a new account gets `trialEndsAt` two months out; the
-operator grants Premium for good by clearing it, or Ultra by setting the
-tier. Past `trialEndsAt` on `PREMIUM` the account is **expired**: Premium
-features gate until the operator extends or grants (`premiumActive`). Ultra
-never expires (`ultraActive`). The single local reader (sign-in off) is
+(`lib/tiers.ts`): a new account gets `trialEndsAt` two months out, on
+`PREMIUM`: that is the trial, and it holds Unitos Ultra (`holdsUltra`,
+`ultraActive`). The operator grants Premium for good by clearing the date, or
+Ultra by setting the tier. Past `trialEndsAt` on `PREMIUM` the account is
+**expired**: Ultra and Premium features gate until the account chooses a
+tier, or the operator extends or grants (`premiumActive`). A granted or
+bought Ultra never expires. The single local reader (sign-in off) is
 Ultra: there is no account to gate.
 
 ## Where the tier is set
 
 The admin accounts page (`/admin/accounts`, `ADMIN_PASSWORD`) has a Tier
 control on every account (`components/admin/tier-control.tsx`, `POST
-/api/admin/accounts/tier`): Unitos Ultra, Unitos Premium for good, or Unitos
-Premium on a trial until a date. A past date ends the trial now. Nothing else
+/api/admin/accounts/tier`): Unitos Ultra, Unitos Premium for good, or the
+trial (Unitos Ultra, free) until a date. A past date ends the trial now. Nothing else
 writes the tier: sign-in never changes it, and Reset account puts the account
 back on a new trial like a new account.
 
@@ -47,10 +49,13 @@ badge is computed from them, not stated as a number anywhere in code or here.
 
 A payment writes the same two columns the gates read. A paid subscription
 sets `tier` to the tier bought and clears `trialEndsAt`; the subscription's
-id, tier, and paid period's end sit beside them for the billing pages. An
-ended subscription sets `tier` to PREMIUM and `trialEndsAt` to the paid
-period's end: Premium until then, expired after, whatever the operator had
-granted before. The admin's Tier control still works on every account and
+id, tier, and paid period's end sit beside them for the billing pages. A
+subscription that starts free on the trial leaves both columns alone while
+the trial runs: the trial keeps Unitos Ultra to its end, and the tier bought
+lands with the first payment. An ended subscription sets `tier` to PREMIUM
+and `trialEndsAt` to when it ended (never a date ahead: that is the trial):
+expired, whatever the operator had granted before. One that ends while the
+trial runs leaves the trial alone. The admin's Tier control still works on every account and
 still wins until the next Stripe event. Every paid invoice is one receipt
 (`Purchase`).
 
@@ -86,8 +91,8 @@ grants one.
 
 The tier mark is one symbol per tier, drawn once (`components/tier-mark.tsx`)
 and shown at every size: **the white crystal is Unitos Premium** (a quartz
-point in white and pale sand; hollow when the trial ended and nothing was
-granted) and **the black diamond is Unitos Ultra** (a brilliant cut in
+point in white and pale sand; hollow when the trial ended and no tier was
+chosen or granted) and **the black diamond is Unitos Ultra** (a brilliant cut in
 obsidian with a gold hairline). It sits at the corner of the person's badge
 (`PersonBadge`, on a badge 24 px or larger: the dashboard header, Settings,
 presence, the share dialog, the admin accounts page), so the tier reads
@@ -115,11 +120,11 @@ Ultra when the account is not Ultra.
 | | |
 |---|---|
 | Who | Every new account (`lib/auth.ts` sets `trialEndsAt` on create; a reset account starts a new trial) |
-| What | Unitos Premium, whole |
+| What | Unitos Ultra, whole |
 | How long | Two months (`TRIAL_MONTHS`, `lib/tiers.ts`) |
-| After | Expired: offline changes do not save, images over 5 MB do not drop, until the operator grants a tier. A saved project's copy stays until sign out; new copies need Ultra |
-| At checkout | A subscription bought while the trial runs starts free and charges when the trial ends (SPEC.md §24, `lib/billing/trial.ts`): the order page says so, Stripe takes the card now. A trial that ends within two days charges at once (Stripe's floor) |
-| The ask | Sign-up takes no card. After 30 minutes of active time (`User.activeSeconds`, `lib/active-time.ts`) the billing ask (SPEC.md §24) asks for a card: nothing charged until the trial ends, cancel any time before then. Not now closes it for a day. Only while billing is on and outside the beta |
+| After | The account chooses a tier: the dashboard opens Your trial ended once per tab, with Choose a tier (the plans page), while billing is on. Until it does it is expired: Ultra features close, offline changes do not save, images over 5 MB do not drop. A saved project's copy stays until sign out; new copies need Ultra |
+| At checkout | A subscription to either tier bought while the trial runs starts free and charges when the trial ends (SPEC.md §24, `lib/billing/trial.ts`): the order page says so, Stripe takes the card now. The account keeps Unitos Ultra until the trial ends. A trial that ends within two days charges at once (Stripe's floor) |
+| The ask | Sign-up takes no card. After 30 minutes of active time (`User.activeSeconds`, `lib/active-time.ts`) the billing ask (SPEC.md §24) asks the account to choose a tier for after the trial: nothing charged until the trial ends, cancel any time before then. Not now closes it for a day. Only while billing is on and outside the beta |
 
 ## Unitos Premium
 
@@ -192,6 +197,13 @@ until the owner makes one.
 - **Video inside a note or a paragraph.** Nothing plays inside a note today, so there is nothing to gate: a dropped video is added as a video document. Say whether video documents themselves should become Premium, or whether this was only about video inside a note.
 
 ## Decisions, as they were made
+
+- **2026-12-18** — The trial is Unitos Ultra: every new account gets Unitos
+  Ultra free for two months, then chooses a tier. Superseded: the Premium
+  trial of 2026-09-07. No column changed: the trial is still `PREMIUM` with
+  `trialEndsAt` ahead, and it now reads as Ultra, so an account already on
+  its trial has Ultra to the trial's end too. The sign-in page, the plan
+  cards, the tier chip, the billing ask, and Settings say so.
 
 - **2026-09-19** — The beta: while `BETA` is on, every account has Unitos
   Ultra in the app, and billing runs beside it, disconnected. The plan pages
