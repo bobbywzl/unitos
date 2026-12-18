@@ -7,8 +7,7 @@ import { answerLanguage, profileLines, type PromptCtx } from "@/lib/prompts/type
 // What makes it worth reading: the reader knows what the word means in this
 // sentence without leaving the text. A definition is one sentence, two at
 // most, like a glossary definition (lib/glossary.ts), so it carries no
-// STYLE_RULE: that rule's closing line names what trips the reader up, and
-// the second sentence here already does that job.
+// STYLE_RULE: its own rules already keep it that short.
 export function definePrompt(ctx: PromptCtx): string {
   return [
     profileLines(ctx.profile),

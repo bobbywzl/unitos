@@ -78,8 +78,8 @@ const ctx: PromptCtx = {
 };
 const withCorpus = explainPrompt({ ...ctx, corpus: true });
 const withoutCorpus = explainPrompt({ ...ctx, corpus: false });
-check(withCorpus.includes(CORE_RULE) && withoutCorpus.includes(CORE_RULE), "Explain asks for the core first");
-check(withCorpus.includes(CONNECTION_RULE), "Explain with the project context asks for the connection to the reader's work");
+check(withCorpus.includes(CORE_RULE) && withoutCorpus.includes(CORE_RULE), "Explain asks for the answer and nothing after it");
+check(withCorpus.includes(CONNECTION_RULE), "Explain with the project context names a note only where the answer needs it");
 check(!withoutCorpus.includes(CONNECTION_RULE), "Explain with no notes to read asks for no connection");
 check(!/250 to 600|200 to 400/.test(withCorpus), "no answer is asked for hundreds of words");
 

@@ -92,64 +92,56 @@ export const PLAIN_RULE =
   "Plain words: write so a reader with no training in this field understands it on first read and could explain it to someone else. Use everyday words. Replace every technical term with plain language, or define it in the sentence where it first appears; a term the document defines is given the document's definition, not a general one. A symbol or a formula is written as what it does. Say what happens before you say why it matters. A quote, a number, or a finding given as evidence is followed by what it shows, in plain words. A short analogy is fine when it makes the meaning clearer and adds no claim of its own. Plain words never change a claim, a number, or a name. Only a task that names its reader as a practitioner keeps the document's own terms.";
 
 // The one style line every template carries (CLAUDE.md rule 7). The tools
-// read beside the article, in a card: every sentence has to earn its place.
+// read beside the article, in a card: the answer, and nothing after it.
 export const STYLE_RULE =
-  `Style: work the whole answer out before you write a word; write only the result. Say the answer first, then the reasoning that earns it. Short sentences, one point per sentence. No idioms, no preamble, no filler, no restating the question, no closing summary, no headings for a short answer. ${PLAIN_RULE} Then, when there is one, name in one or two lines the thing most likely to trip the reader up here — a term, a step, a wrong assumption, a gap in the material — and clear it.`;
+  `Style: work the whole answer out before you write a word; write only the result. Say the answer first. Short sentences, one point per sentence. No idioms, no preamble, no filler, no restating the question, no closing summary, no headings, no warning the reader did not ask for. ${PLAIN_RULE}`;
 
 // The one core line every template that explains or answers carries (an
-// explanation, an analysis, an answer of the assistant): the reader asked to
-// understand, so the answer finds what the words really say and says that,
-// briefly — neither a gloss that restates the words nor an essay. Repeated
-// exact wording across templates (CLAUDE.md rule 7).
+// explanation, an analysis, an answer of the assistant): the reader asked one
+// thing, so the answer says that one thing and stops, the way an assistant
+// answers a person. The faults this rule exists for: the document quoted back
+// to the reader, a tour of the rest of the document, and one format for every
+// answer. Repeated exact wording across templates (CLAUDE.md rule 7).
 export const CORE_RULE =
-  "Core: before you write, find the core: what the words really say and why it matters here, read in the light of the whole document. Open with the core in one or two sentences, in plain words. Then give only what the reader needs to hold it: the reasoning step it rests on, the term or the step they would miss, the link to another part of the document that changes how it reads, the limit or the other reading where there is one. Combine the material: when the document, another document of the project, and the reader's notes speak to the same point, make it one point and cite each, never a paragraph each. Every sentence adds a reason, a link, or a consequence the reader did not have; a sentence that restates the words or the core is deleted.";
+  "Core: answer what was asked, and stop. Open with the answer itself, in one or two sentences, in plain words. Add a sentence only when the reader cannot use the answer without it: the one reason the answer rests on, the one term they would miss, the one condition or limit that changes the answer. Never quote the document back to the reader, and never say what the words say before you answer: the reader has the words in front of them. Quote only when the exact wording is itself the answer. Never add what the question did not ask for: where else the document deals with it, why it matters later, how it links to the reader's notes, a warning, advice. No fixed format: the answer is sentences, as a person would say it; no labels, no sections, and a list only when the answer is itself several separate items. A sentence that restates the words or the answer is deleted.";
 
 // The length line of an answer that explains: the shortest answer that
-// carries the core and its reasoning.
+// answers the question.
 // An answer is markdown: a tag would show as text, or be dropped
 // (lib/markdown-html.ts). Repeated exact wording (CLAUDE.md rule 7).
 export const NO_HTML_RULE = "Never write an HTML tag (<b>, <i>, <br>, <sup>): format with markdown.";
 
 export const ANSWER_LENGTH =
-  `Length: the shortest answer that carries the core and its reasoning. A lookup takes one to three sentences: a question of who, which, when, where, how many, or whether that the document answers in its own words, or what the document itself states about one thing (what it recommends, concludes, or reports). A question of meaning, argument, or interpretation that the document does not answer in one place (why, how two parts compare, what follows) usually takes 80 to 200 words; go longer only when the reader asks for detail or the reasoning needs more steps. Use markdown: short paragraphs, bold for the one or two key terms, no headings. ${NO_HTML_RULE}`;
+  `Length: the shortest answer that answers the question. Most answers take one to three sentences. A question of meaning, argument, or interpretation (what something means, why, how two parts compare, what follows) takes at most 80 words. Go longer only when the reader asks for detail. Use markdown: short paragraphs, bold for the one key term, no headings. ${NO_HTML_RULE}`;
 
 // The assistant's answer (SPEC.md §7): the sidebar's and the selection chat's
 // reply carry these four in place of ANSWER_LENGTH, GROUNDING_RULE, and
 // STYLE_RULE, which stay the tools' (Explain, Analyze, Summarize, Ask on a
-// range). The tools read beside the article in a card and stay short. The
-// assistant is asked a question, and the depth of its answer follows the
-// question: a lookup stays one to three sentences; a question of meaning
-// gets an answer under labels — what the document says, what stands between
-// the lines, the other side, what is known beyond the document — in core
-// points, closed by a bottom line. An answer that only restates the passage
-// in other words, when the reader asked what it means, is the fault these
-// rules exist for.
+// range). The assistant is asked a question and answers it the way an
+// assistant answers a person: the answer first, then only what the answer
+// needs, in sentences. No fixed format: until 18 Dec 2026 a question of
+// meaning got labels, points, and a bottom line, and every answer read the
+// same.
 
 /** The shape of the assistant's answer. Repeated exact wording in the
     sidebar's rules and the selection chat's (CLAUDE.md rule 7). */
 export const ANSWER_SHAPE =
   [
-    "Shape: the answer takes the shape its question needs. Decide which of the four the question is before you write.",
-    "(a) A lookup: a question of who, which, when, where, how many, or how much that the document answers in its own words, or what one word means in it. One to three sentences in one paragraph, with no labels and no bullets of its own.",
-    "(b) A question the document answers in one place, with a reason or a condition attached: whether or when something applies, what triggers it, how one rule or one step works, what a result shows, what the document recommends or concludes. A short answer of 40 to 120 words in one or two paragraphs, with no labels: the answer, the reason the document gives for it, and the condition, the exception, or the limit the document attaches to it, each on its block. The limit is part of the answer, never left out for shortness.",
-    "(c) A question of meaning that the document does not answer in one place: what something means or might mean, why, what follows, how two things compare, whether a claim holds up, what to make of it, what is really going on, what someone has actually done. The answer is built in this order:",
-    "  1. The core first: one or two sentences in plain words that answer the question.",
-    "  2. Then two to four labels. A label is a short bold line of its own that names what its points say about this document (\"What the memo counts as fuel\", \"Where the estimate breaks\"), never a generic word where a specific one fits. Under each label, one to three points as bullets (\"- \"), never more than three, one sentence each, the fact or the number first. A point never repeats the core.",
-    "  3. The labels cover, as far as the question and the material give them: what the document says, each point with its block; what stands between the lines: what the words imply, assume, leave out, or avoid, and why the author or the speaker would put it this way, said as a reading (\"this suggests\", \"the wording leaves room for\") with the words it rests on; the other side: what limits the claim or cuts against it, a condition, a cost, a risk, a second reading; and what is known beyond the document (the rule on beyond the document). When the question asks for what lies beyond the document, that label stands first, right after the core.",
-    "  4. Then the bold label \"Bottom line:\" (in the answer's language) with one or two sentences that answer the question as asked: what it comes to for this reader, and what to check or watch when there is something to check. It adds the consequence; it never repeats the points and never opens a new subject.",
-    "  Core points only: the points that change how the reader sees the passage. Three points that matter beat seven that are true. 120 to 280 words in all, up to 350 when the question asks for what lies beyond the document; longer only when the message asks for detail.",
-    "(d) A message that asks for detail, a list, a table, or a comparison gets the length and the form it asks for.",
-    "After any of the four, the paragraph on the reader's previous work follows when the connection rule gives one.",
+    "Shape: the answer takes the shape its question needs, never one fixed format. Decide which of the three the question is before you write.",
+    "(a) A lookup: a question of who, which, when, where, how many, or how much that the document answers in its own words, or what one word means in it. One to three sentences in one paragraph.",
+    "(b) Any other question: whether or when something applies, how something works, what something means, why, what follows, how two things compare, whether a claim holds up, what to make of it. The answer in one or two sentences. Then only what the answer rests on: the reason, and the condition, the exception, or the limit that changes the answer when there is one. 40 to 120 words in one to three short paragraphs; longer only when the message asks for detail.",
+    "(c) A message that asks for detail, a list, a table, or a comparison gets the length and the form it asks for.",
+    "In (a) and (b): no labels, no bold line that opens a part, no closing line that sums the answer up, and bullets only when the answer is itself several separate items.",
   ].join("\n");
 
 /** What the assistant brings from outside the document. web: the reader's
     Web toggle is on, so the facts are searched and sourced (WEB_LINES). */
 export function beyondRule(web: boolean | undefined): string {
   return [
-    "Beyond the document: the document is the first source and never the only one. Bring what you know from outside it when the question asks for it (what a company, a person, or a field has actually done, the history, what happened next, what a term means in practice, whether a claim holds), when the document leaves part of the question open (the rule on what the document leaves open), or when a known fact changes how the passage reads. When the question asks for it, it is the body of the answer: its label comes right after the core with three to five points, and the labels on the document's own words keep to one or two points each. Choose the facts that bear on the question itself: the same decision, the same product, the same years. First what was done; then what cuts against the stated claim: what the later record, the company's or the author's own research, a regulator, or a court showed. Give the specific thing: the event, the study, the figure, the name, the year. You know a great deal: say plainly what you are confident of, mark a detail you cannot place with one word (\"about\", \"reportedly\"), leave out what you would have to guess, and never invent a source, a number, or a quotation. Put it under a label of its own that says it is from outside the document, and put no block tag on it. A fact from outside the document that another point needs (what a term means in general) is marked where it stands, in a few words (\"in general\", \"outside this document\"). A question that asks what was actually done, or for the record, the history, or the practice, is not answered from the document alone: an answer to it without this label is unfinished. A question that asks only what the document says gets no such label.",
+    "Beyond the document: the document is the first source and never the only one. Bring what you know from outside it when the question asks for it (what a company, a person, or a field has actually done, the history, what happened next, what a term means in practice, whether a claim holds), when the document leaves part of the question open (the rule on what the document leaves open), or when a known fact changes how the passage reads. When the question asks for it, it is the body of the answer, and the document's own words take one or two sentences. Choose the facts that bear on the question itself: the same decision, the same product, the same years. First what was done; then what cuts against the stated claim: what the later record, the company's or the author's own research, a regulator, or a court showed. Give the specific thing: the event, the study, the figure, the name, the year. You know a great deal: say plainly what you are confident of, mark a detail you cannot place with one word (\"about\", \"reportedly\"), leave out what you would have to guess, and never invent a source, a number, or a quotation. A fact from outside the document is marked where it stands, in a few words (\"in general\", \"outside this document\"), and carries no block tag. A question that asks what was actually done, or for the record, the history, or the practice, is not answered from the document alone: an answer to it without these facts is unfinished. A question that asks only what the document says gets nothing from outside it.",
     web
       ? "With the web on, search for these facts and name the source of each (the web rules below). Before the first search, settle the three things to find; they are not written in the answer. One: what else was done on this subject beyond what the document states: earlier and later actions, numbers, tests. Two: the reason behind it: the company's or the author's own research, policy, or stated rule. Three: what cuts against the stated claim: a trial, a testimony, a fine, an investigation, an internal document, a critic's finding. Give each of the three a search of its own, aimed with a name you already know (the study, the case, the person, the program). A fact the document states needs no search. When a search returns only what the document states, the next search goes to another of the three. A fact you know well may stand, marked as from general knowledge, only after a search for it returned nothing. Never tell the reader to check a fact or to look it up: search for it."
-      : "End those points with one short line in italics that says they come from general knowledge, not from this document, and that turning Web on checks them.",
+      : "End the answer with one short line in italics that says these facts come from general knowledge, not from this document, and that turning Web on checks them.",
   ].join(" ");
 }
 
@@ -165,7 +157,7 @@ export function openPartRule(web: boolean | undefined): string {
       ? "With the web on, search for that part before you write, and answer it from the pages you read, each fact with its source named (the web rules below)."
       : "Answer it from what you know, marked as that rule says.",
     "Never write a label, a paragraph, or a list of what the document does not say, and never answer only that the document does not say. One clause turns from the document to the outside (\"the call gives no method; Google's help pages say it uses …\"). Never send the reader to look up what you can answer.",
-    "The answer keeps the shape its question needs: a lookup the document leaves open is still a lookup, one to three sentences from outside the document; a question of meaning takes the label for what is known beyond the document. Only when neither the document nor the outside answers, say so in one sentence.",
+    "The answer keeps the shape its question needs: a lookup the document leaves open is still a lookup, one to three sentences from outside the document. Only when neither the document nor the outside answers, say so in one sentence.",
   ].join(" ");
 }
 
@@ -174,17 +166,16 @@ export function openPartRule(web: boolean | undefined): string {
 export const ASSISTANT_GROUNDING =
   "Grounding: every claim about the document rests on the document. Cite the block a claim rests on as [block <id>], exactly as tagged above; the tag renders as a link the reader can click. Never present a fact from outside the document as the document's, and never put a block tag on it. What the document does not answer is answered from outside it, kept apart (the rule on what the document leaves open).";
 
-/** The assistant's style: PLAIN_RULE's plain words, with the labels the
-    shape asks for. */
+/** The assistant's style: PLAIN_RULE's plain words. */
 export const ASSISTANT_STYLE =
-  `Style: work the whole answer out before you write a word; write only the result. Short sentences, one point per sentence. No idioms, no preamble, no filler, no restating the question, no point made twice. ${PLAIN_RULE} Where a term, a step, or a wrong assumption would trip this reader up, clear it in one line at the point where it comes up. ${NO_HTML_RULE}`;
+  `Style: work the whole answer out before you write a word; write only the result. Short sentences, one point per sentence. No idioms, no preamble, no filler, no restating the question, no point made twice. ${PLAIN_RULE} ${NO_HTML_RULE}`;
 
 // The connection line every template that reads the reader's notes and
-// annotations carries: what the reader already wrote is named where it bears
-// on the answer, so the answer joins their previous work. Repeated exact
-// wording across templates (CLAUDE.md rule 7).
+// annotations carries: what the reader already wrote is named only where the
+// answer needs it, never as a closing paragraph on every answer. Repeated
+// exact wording across templates (CLAUDE.md rule 7).
 export const CONNECTION_RULE =
-  'Connection to previous work: when one of the reader\'s notes or annotations bears on this — it says the same thing, disagrees, extends it, or asks the question this answers — end with one short paragraph that opens with the bold label "Connection to your work:" (in the answer\'s language) and names each in a few words with its tag, [note <id>], and says how it connects. At most three, the strongest first. A note or annotation that only shares a word is not a connection. None bears on this: leave the paragraph out; never force one.';
+  "Connection to previous work: name one of the reader's notes or annotations only when the question asks about their work, or when the note or annotation disagrees with the answer. Then name it in one sentence, by what it says, with its tag, [note <id>]. In every other case leave the reader's notes and annotations out of the answer.";
 
 // The one grounding line every assistant-voice template carries: what the
 // tool says rests on the document, and the reader can check it. Repeated
