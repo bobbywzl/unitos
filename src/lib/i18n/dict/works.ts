@@ -120,10 +120,6 @@ export const en = {
   guidePanelEditsBody: "Every edit and deletion in the project.",
   guidePanelGraphBody: "The project's documents and links. Stitch works across them.",
   guidePanelReaderViewBody: "Two documents at once.",
-  // Collapse (SPEC.md §28) and Contents (SPEC.md §26): the article's own controls.
-  guideCollapseHeader: "Collapse",
-  guideCollapseBody: "Every block shows its core: what it really says, in plain words.",
-  guideCollapseWholeBody: "Click a collapsed block to read it whole.",
   // The reading position and the left-off mark (SPEC.md §6).
   guideLeftOffHeader: "Where you left off",
   // Keys (guide-dialog.tsx): every key the reader answers to.
@@ -148,9 +144,9 @@ export const en = {
   guideKeyList: "Document list: move, jump by letter, open a folder, reorder.",
   guideLeftOffBody: "A document opens where you left off, on any device.",
   // The release notifications (SPEC.md §18, lib/releases.ts): one per release, on the dashboard.
-  release20260924Title: "New: Collapse, the annotations full page, By document, Conversations",
+  release20260924Title: "New: the annotations full page, By document, Conversations",
   release20260924Body:
-    "- **Collapse** — the button at the top right of the article, beside Extract. Every block shows its core: what it really says, in plain words. Click a collapsed block to read it whole.\n- **Annotations full page** — the four arrows in the Annotations tab: every annotation of the project, grouped by document. Every kind of annotation now carries one color everywhere: comment blue, explain violet, simplify green, analyze teal, visualize magenta, assistant Unitos orange.\n- **By document** — on the notes full page: the project's notes as a grid, one column per document, one row per section. The notes tray now shows the open document's notes only.\n- **Conversations** — at the top of the Assistant tab: your conversations of the project, one click to open each. New conversation keeps the old one. The scope and thinking rows sit right above the box.\n- **Drag an annotation onto a note** — the note gets the quote, a row that opens the annotation, and the annotation's text.\n- **Contents** stays at the top left as you scroll.\n\nThe controls that are new glow until you press them. Open the guide with the ? at the top right of the reader, or More › Guide on a phone.",
+    "- **Annotations full page** — the four arrows in the Annotations tab: every annotation of the project, grouped by document. Every kind of annotation now carries one color everywhere: comment blue, explain violet, simplify green, analyze teal, visualize magenta, assistant Unitos orange.\n- **By document** — on the notes full page: the project's notes as a grid, one column per document, one row per section. The notes tray now shows the open document's notes only.\n- **Conversations** — at the top of the Assistant tab: your conversations of the project, one click to open each. New conversation keeps the old one. The scope and thinking rows sit right above the box.\n- **Drag an annotation onto a note** — the note gets the quote, a row that opens the annotation, and the annotation's text.\n- **Contents** stays at the top left as you scroll.\n\nThe controls that are new glow until you press them. Open the guide with the ? at the top right of the reader, or More › Guide on a phone.",
   release20260925Title: "New: Define",
   release20260925Body:
     "- **Define** — select one word in any document: an article, a PDF, a transcript, slides, a sheet, a blank document. Not on Chinese text. Define is the first row of the AI toolbar, under the highlight colors. It gives the meaning the word has in that sentence, in plain words, tuned to your background. A key term shows the glossary's definition at once. Nothing is saved.\n\nThe controls that are new glow until you press them. Open the guide with the ? at the top right of the reader, or More › Guide on a phone.",
@@ -159,7 +155,7 @@ export const en = {
     "- **Where you left off** — a document opens where you left off, in any tab and on any device you sign in on.\n- **The left-off mark** — a small ribbon above the block marks the place, so you can find it again after you scroll away.\n\nOpen the guide with the ? at the top right of the reader, or More › Guide on a phone.",
   release20261103Title: "New: Read aloud for the whole document",
   release20261103Body:
-    "- **Read aloud** — the button at the top right of the article, beside Collapse. It reads the document aloud from where you are to the end, in the same natural voice as Read aloud on a selection. The paragraph being read is marked, and the page follows it. Press it again to pause; ✕ stops.\n\nThe controls that are new glow until you press them.",
+    "- **Read aloud** — the button at the top right of the article. It reads the document aloud from where you are to the end, in the same natural voice as Read aloud on a selection. The paragraph being read is marked, and the page follows it. Press it again to pause; ✕ stops.\n\nThe controls that are new glow until you press them.",
   release20261116Title: "New: write on a document with a pen",
   release20261116Body:
     "- **Jot** — on an iPad, or any screen with a pen, press Jot at the foot of the reader and write over the document. The jottings stay with the paragraph they are written on. A finger still scrolls and selects. The bar holds the pen, the eraser, five colors, two widths, and Undo.\n- **Finger selection** — on a touch screen, draw a finger along a line to select its words. The tools open when the finger lifts.",

@@ -292,7 +292,6 @@ export const zh: Record<keyof typeof en, string> = {
   contentsNeedsKey: "未设置 MOONSHOT_API_KEY。目录需要它。",
   chaptersNeedKey: "未设置 TYPESAFE_API_KEY。章节需要它。",
   contentsFailed: "目录无法生成",
-  collapseNeedsKey: "未配置折叠所用的模型。",
   grammarNeedsKey: "未配置语法检查所用的模型。",
   grammarNeedsPremium: "语法建议需要 Unitos Premium。",
   grammarFailed: "语法检查失败",

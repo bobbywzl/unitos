@@ -28,7 +28,6 @@ import { WordCountDialog } from "@/components/docs/word-count";
 import { insertImageFrom } from "@/components/docs/insert/image";
 import { InsertLayer } from "@/components/docs/areas/insert";
 import { UnitosLayer } from "@/components/docs/areas/layer";
-import { CollapsedView, type PageCollapse } from "@/components/docs/layer/collapse";
 import { showLeftOff } from "@/components/docs/layer/left-off";
 import { registerDocumentFlush } from "@/components/docs/layer/flush";
 import { useKeepPlace } from "@/components/docs/page/keep-place";
@@ -495,7 +494,6 @@ export function DocsEditor({
   footer,
   banner,
   translations = null,
-  collapse = null,
   leftOffBlockId = null,
   split = false,
 }: {
@@ -511,8 +509,8 @@ export function DocsEditor({
   highlightsByBlock: Record<string, Highlight[]>;
   /** The reader saves the editor's typing before it stores an anchor. */
   flushRef: React.MutableRefObject<(() => Promise<void>) | null>;
-  /** The Unitos tools (Read aloud, Collapse): a row under the
-      toolbar's right end. */
+  /** The Unitos tools (Read aloud): a row under the toolbar's right
+      end. */
   aiControls?: ReactNode;
   /** An import; null for a blank document. */
   imported?: Imported | null;
@@ -525,9 +523,6 @@ export function DocsEditor({
   banner?: ReactNode;
   /** Translation text per block id, each read under its paragraph. */
   translations?: Record<string, string> | null;
-  /** Collapse (SPEC.md §28): the cores, in Viewing (layer/collapse.tsx);
-      null while the document has none. */
-  collapse?: PageCollapse | null;
   /** The block of the reading position the document opened with: the
       left-off mark stands above it (layer/left-off.ts). */
   leftOffBlockId?: string | null;
@@ -690,39 +685,18 @@ export function DocsEditor({
   // assistant's suggestions landing in Viewing) is not kept, and the keys
   // stay where they are.
   const passingRef = useRef(false);
-  // The mode Collapse pressed in Editing or Suggesting left for Viewing:
-  // Collapse off goes back to it, unless the reader chose a mode since.
-  const collapseLeftRef = useRef<DocsMode | null>(null);
-  const chosenModeRef = useRef(chosenMode);
-  useEffect(() => {
-    chosenModeRef.current = chosenMode;
-  }, [chosenMode]);
   const setMode = useCallback(
-    (next: DocsMode, passing = false, collapse = false) => {
+    (next: DocsMode, passing = false) => {
       if (locked && next !== "viewing") {
         if (editor && !editor.isDestroyed) toast(t("api.importShared"), editor);
         return;
       }
-      if (collapse) {
-        if (chosenModeRef.current !== "viewing") collapseLeftRef.current = chosenModeRef.current;
-      } else if (!passing) collapseLeftRef.current = null;
       passingRef.current = passing;
       setModeState(next);
       if (!passing) storeMode(documentId, isImport, next);
     },
     [locked, editor, t, documentId, isImport],
   );
-  // Collapse off: back to the mode Collapse left, the caret where it was.
-  const collapseOn = collapse?.on ?? false;
-  const collapseOnRef = useRef(collapseOn);
-  useEffect(() => {
-    const was = collapseOnRef.current;
-    collapseOnRef.current = collapseOn;
-    const back = collapseLeftRef.current;
-    if (!was || collapseOn || !back) return;
-    collapseLeftRef.current = null;
-    if (chosenModeRef.current === "viewing") setMode(back);
-  }, [collapseOn, setMode]);
 
   // A document in pages may be read pageless (page/reflow.tsx): a view of
   // this browser; the document's page setup stays as it is (the page store
@@ -1053,8 +1027,8 @@ export function DocsEditor({
           {(hasAi || switchInRow) && (
             <div
               className="docs-unitos-row"
-              // Read aloud and Collapse work on the text: from the Original
-              // view a press on one shows the text first.
+              // Read aloud works on the text: from the Original view a
+              // press on it shows the text first.
               onClickCapture={(e) => {
                 if (original && !(e.target as Element).closest(".docs-original-switch")) chooseOriginal(false);
               }}
@@ -1173,7 +1147,6 @@ export function DocsEditor({
       {pdfImport && original && imported && (
         <OriginalPages documentId={documentId} notebookId={notebookId} canEdit={canEdit} refreshKey={highlightsByBlock} pages={imported.pages} pdfPages={imported.pdfPages ?? null} setup={pageSetup} />
       )}
-      <CollapsedView editor={editor} collapse={collapse} highlightsByBlock={highlightsByBlock} editing={editing} />
       {footer}
     </div>
   );

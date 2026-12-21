@@ -43,7 +43,8 @@ export const jottingSchema = z.object({
   // Where the block stood among the pane's blocks when the stroke was drawn:
   // the place the stroke takes when its block is gone (a re-parse).
   blockOrder: z.number().int().min(0).max(1_000_000),
-  // "core": drawn on the block's core in the collapsed view (SPEC.md §28).
+  // "core": a stroke drawn on a block's core in the Collapse view Unitos had
+  // until 2026-12. It draws on its block now; a new stroke carries null.
   layer: z.literal("core").nullable(),
   color: z.enum(JOT_COLORS),
   // The pen's width, in units.

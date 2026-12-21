@@ -1,5 +1,5 @@
 // UI verification for Stop on the long runs (SPEC.md §6 "Stop on every long
-// run"): Collapse, Generate contents, Translate, the Summary card, Merge with
+// run"): Generate contents, Translate, the Summary card, Merge with
 // AI, and Recommend links. Each run's model call goes to a model that never
 // answers (scripts/qa/mock-hang.mjs), so only Stop ends it; each check
 // presses Stop, then reads that the call was closed, that the button is back,
@@ -74,8 +74,7 @@ await db.$disconnect();
 process.exit(results.some((r) => r.startsWith("FAIL") || r.startsWith("CRASH")) ? 1 : 0);
 
 async function run() {
-  // ── Collapse ──
-  await db.document.update({ where: { id: DOC }, data: { collapse: Prisma.DbNull, contents: Prisma.DbNull } });
+  await db.document.update({ where: { id: DOC }, data: { contents: Prisma.DbNull } });
   await page.goto(`${base}/n/${NB}?doc=${DOC}`, { waitUntil: "networkidle" });
   // The service worker (public/sw.js) sees every call: Stop has to reach the
   // server through it.
@@ -83,22 +82,6 @@ async function run() {
     .waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 15000 })
     .then(() => true, () => false);
   check("the service worker controls the page", controlled);
-  const collapse = page.locator('[data-track="collapse"]');
-  await collapse.waitFor({ timeout: 20000 });
-  await stopRun(
-    "collapse",
-    async () => {
-      await collapse.click();
-      const label = await page.locator('[data-track="collapse-stop"]').innerText();
-      check("collapse: the running button reads Collapsing… with Stop", /Collapsing/.test(label) && /Stop/.test(label), label.replace(/\s+/g, " "));
-      await page.screenshot({ path: `${SHOT}/stop-collapse.png` });
-    },
-    () => page.locator('[data-track="collapse-stop"]').click(),
-    () => collapse.waitFor({ timeout: 5000 }),
-  );
-  const collapsed = await db.document.findUnique({ where: { id: DOC }, select: { collapse: true } });
-  check("collapse: nothing is saved", collapsed?.collapse === null);
-  check("collapse: the article stays whole, no toast", (await page.locator("[data-collapsed]").count()) === 0 && (await page.getByText("could not be collapsed").count()) === 0);
 
   // ── Generate contents ──
   await page.locator('[data-track="contents"]').click();

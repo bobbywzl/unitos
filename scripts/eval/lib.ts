@@ -207,8 +207,7 @@ function external(file: string, prompt: string, answer: string): string | null {
 
 /** One call on the tool's model with the same effort and budget the route
     uses: Kimi K3 at the route's effort, or the call a feature's model gives
-    (featureCall in lib/feature-models.ts: Collapse runs on Claude Opus
-    5.5). The text comes back whole: the eval reads finished outputs. */
+    (featureCall in lib/feature-models.ts). The text comes back whole: the eval reads finished outputs. */
 export async function callTool(params: {
   messages: ModelMessage[];
   maxOutputTokens: number;
@@ -258,7 +257,7 @@ export async function callJudge(judge: JudgeModel, prompt: string): Promise<unkn
       ? await generateText({
           model: await claude(CLAUDE_FABLE_5_1),
           // The judge reasons before it scores, and the reasoning counts
-          // against the budget: a whole collapsed document has many cores.
+          // against the budget.
           maxOutputTokens: 16384,
           providerOptions: claudeOptions("high"),
           messages: [{ role: "user", content: prompt }],

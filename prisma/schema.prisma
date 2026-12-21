@@ -417,9 +417,10 @@ model Source {
   prefix      String // 32 chars before selection
   suffix      String // 32 chars after selection
   orphaned    Boolean  @default(false)
-  // The layer the anchor points into (SPEC.md §28): null for the block's
-  // text, "core" for the block's core in the collapsed view. A core anchor's
-  // offsets and quote are the core's words; it heals against the core.
+  // null for every anchor made now. "core": an anchor made on a block's core
+  // in the Collapse view Unitos had until 2026-12; its offsets and quote are
+  // the core's words. Kept and never rewritten: it stands on its whole block
+  // (lib/anchors/passage.ts wholeBlockSource).
   layer       String?
   // Video anchor (SPEC.md §11): a time range instead of a text span. When
   // startTime is set the anchor skips the text ladder and never orphans —
@@ -535,11 +536,8 @@ model Document {
   // build started; a start older than 10 minutes is a dead run.
   skeleton          Json?
   skeletonStartedAt DateTime?
-  // Collapse (SPEC.md §28): every block's core — what the block really
-  // says, in plain words, at a tenth to a third of its length, written in
-  // the light of the whole document — {v, cores: [{blockId, hash, text}]},
-  // each core with the hash of the block text it was written from. Built
-  // when the reader presses Collapse, for the blocks with no current core.
+  // The cores of the Collapse view Unitos had until 2026-12 — {v, cores:
+  // [{blockId, hash, text}]}. Kept, never read or written now.
   collapse          Json?
   // Speaker voices (SPEC.md §6, Voice): who speaks each block of a document
   // that is a conversation — {v, hash, speakers: [{name, gender}], blocks:
@@ -1238,7 +1236,7 @@ model Jotting {
   documentId String
   blockId    String
   blockOrder Int
-  layer      String? // null | "core" (drawn on the block's core, SPEC.md §28)
+  layer      String? // null | "core" (drawn on a block's core in the Collapse view Unitos had until 2026-12; it draws on its block)
   color      String // "ink" | "clay" | "sage" | "gold" | "plum"
   width      Float
   aspect     Float // the block's height when drawn, in the same units

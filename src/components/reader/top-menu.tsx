@@ -9,7 +9,7 @@ import { usePhone } from "@/lib/use-phone";
 
 // The top menu (below md): one button at the header's right end that holds
 // what a phone's top has no room for at rest. The reader puts its rows first
-// (Contents, Collapse: TopMenuRows fills the slot), then the header's own
+// (Contents: TopMenuRows fills the slot), then the header's own
 // rows (Add, Share). Read aloud is not here: it keeps its button over the
 // article. At md and up the menu is not drawn and every control stands in
 // its own place.

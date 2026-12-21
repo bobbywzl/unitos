@@ -188,7 +188,6 @@ export function ContentsMenu({
   // Escape closes the list as one layer (lib/escape-layers.ts).
   useEscapeLayer(open, () => onOpenChange(false));
 
-  // A part lands on the core of a collapsed block (SPEC.md §28).
   function jump(blockId: string) {
     onOpenChange(false);
     window.dispatchEvent(new CustomEvent("dissect:flash-block", { detail: { blockId, part: true } }));
