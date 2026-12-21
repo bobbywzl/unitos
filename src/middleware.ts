@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { appShellOf, PHONE_PATH } from "@/lib/app-shell";
 import { ACCOUNT_COOKIE, ACCOUNT_HEADER, SESSION_COOKIE, VISITOR_COOKIE } from "@/lib/constants";
 import { isLang, LANG_COOKIE, type Lang } from "@/lib/i18n/config";
-import { BUILD_HOST, BUILD_HOST_HEADER, FLIGHT_HEADER, FLIGHT_QUERY, flightHeaders, OWN_BUILD_HEADER, ownBuildOrigin, PASSED_ON_HEADER } from "@/lib/own-build";
+import { BUILD_HOST, BUILD_HOST_HEADER, FLIGHT_HEADER, FLIGHT_QUERY, flightHeaders, OWN_BUILD_HEADER, OWN_BUILD_MISS_HEADER, ownBuildOrigin, PASSED_ON_HEADER } from "@/lib/own-build";
 
 // The three error bodies this gate can send, in both languages: the same
 // words as common.unauthorized, common.signInToContinue, and
@@ -66,7 +66,10 @@ export async function middleware(request: NextRequest) {
   // is answered by that build.
   if (response.headers.get("x-middleware-next") === "1") {
     const own = await fromOwnBuild(request);
-    if (own) return own;
+    if (own instanceof Response) return own;
+    // The build route says why the older build gave no answer: its status,
+    // or "error" when the fetch failed.
+    if (own && request.nextUrl.pathname === "/api/build") response.headers.set(OWN_BUILD_MISS_HEADER, own);
   }
   return withVisitor(request, response);
 }
@@ -80,10 +83,11 @@ const NOT_PASSED_BACK = /^(content-encoding|content-length|transfer-encoding|con
 // A refresh from a tab an older build drew (lib/own-build.ts): the page data
 // comes from the tab's build, at the deployment's own address, so the page
 // changes in place. Null when this build answers: the request is not such a
-// refresh, or the tab's build gave no page data. /api/build is answered the
+// refresh. A string when the tab's build gave no page data: its status, or
+// "error". /api/build is answered the
 // same way, so one request with the header says whether this works on the
 // live site.
-async function fromOwnBuild(request: NextRequest): Promise<Response | null> {
+async function fromOwnBuild(request: NextRequest): Promise<Response | string | null> {
   if (request.method !== "GET") return null;
   const asked = request.headers.get(BUILD_HOST_HEADER);
   if (!asked || request.headers.has(PASSED_ON_HEADER)) return null;
@@ -122,7 +126,7 @@ async function fromOwnBuild(request: NextRequest): Promise<Response | null> {
     const type = res.headers.get("content-type") ?? "";
     if (!res.ok || !res.body || !type.startsWith(probe ? "application/json" : "text/x-component")) {
       void res.body?.cancel().catch(() => undefined);
-      return null;
+      return String(res.status);
     }
     const answer = new Headers();
     res.headers.forEach((value, name) => {
@@ -131,7 +135,7 @@ async function fromOwnBuild(request: NextRequest): Promise<Response | null> {
     answer.set(OWN_BUILD_HEADER, "1");
     return new Response(res.body, { status: res.status, headers: answer });
   } catch {
-    return null;
+    return "error";
   } finally {
     clearTimeout(timer);
   }
