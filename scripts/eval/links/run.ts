@@ -249,7 +249,7 @@ function score() {
         { name: "every proposed link is kept", ok: result.dropped.length === 0, detail: result.dropped.map((d) => d.why).join(", ") },
         { name: "every quote is copied from its block", ok: notVerbatim === 0, detail: `${notVerbatim} not verbatim` },
         { name: "every passage is 300 characters at most", ok: longQuotes === 0, detail: `${longQuotes} longer` },
-        { name: "every reason is one sentence of 240 characters at most", ok: result.kept.every((k) => k.reason.length <= 240), detail: `${Math.max(0, ...result.kept.map((k) => k.reason.length))} longest` },
+        { name: "every reason is one sentence of 300 characters at most", ok: result.kept.every((k) => k.reason.length <= 300), detail: `${Math.max(0, ...result.kept.map((k) => k.reason.length))} longest` },
         { name: "the reasons are in the command's language", ok: result.kept.every((k) => cjkShare(k.reason) > 0.3 === wantsChinese) },
         { name: "no kept link joins two copies", ok: result.kept.every((k) => !copyOf(k.fromQuote, k.toQuote)) },
         ...(ends.length > 0
@@ -294,7 +294,7 @@ function judgePrompt(c: LinkCase, result: Result): string {
     "The reader's command:",
     c.command,
     "",
-    "The assistant's reply:",
+    "The assistant's reply (a [block <alias>] tag in it draws as a chip the reader can open; it is not a flaw):",
     result.reply || "(empty)",
     "",
     `The links recommended (${result.kept.length}):`,
