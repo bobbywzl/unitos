@@ -118,7 +118,7 @@ export const en = {
   guidePanelAnnotationsBody: "Every highlight, comment, explanation, and link.",
   guidePanelEdits: "History",
   guidePanelEditsBody: "Every edit and deletion in the project.",
-  guidePanelGraphBody: "The project's documents and links. Stitch works across them.",
+  guidePanelGraphBody: "The project's documents and links. The assistant works across them.",
   guidePanelReaderViewBody: "Two documents at once.",
   // The reading position and the left-off mark (SPEC.md §6).
   guideLeftOffHeader: "Where you left off",

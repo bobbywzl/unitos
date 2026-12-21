@@ -15,7 +15,9 @@ import { runHeartbeat } from "@/lib/derive/heartbeat-client";
 import { STITCH_TURN_MAX } from "@/lib/graph/stitch-limits";
 import { useRouter } from "@/lib/held-router";
 import { useImeGuard } from "@/lib/ime";
-import type { GraphNode, StitchDocument, StitchResult } from "@/lib/types";
+import type { GraphEdge, GraphEdgeLink, GraphNode, StitchDocument, StitchRemoval, StitchResult } from "@/lib/types";
+import { api } from "@/lib/api";
+import { AssistantSearchPanel, useAssistantSearch, type SearchRow } from "@/components/graph/assistant-search";
 import { transcriptErrorKey } from "@/lib/video/types";
 import { graphNavigate } from "@/components/graph/graph-history";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
@@ -88,9 +90,11 @@ const SUGGESTIONS = [
   "stitch.stitchSuggestContradict",
   "stitch.stitchSuggestConnect",
   "stitch.stitchSuggestSynthesis",
+  "stitch.stitchSuggestRemove",
 ] as const;
 
 const RESUMED_STEPS = initialIngestSteps("stitch");
+const NO_EDGES: GraphEdge[] = [];
 
 // The running command's progress card (SPEC.md §6): the stages the route
 // sends, and when it started. Kept per project outside the box,
@@ -121,9 +125,18 @@ export function StitchBox({
   onClearPick,
   onOpenDocument,
   page,
+  edges,
+  onShowDocument,
+  onShowLink,
 }: {
   notebookId: string;
   nodes: GraphNode[];
+  // The graph's links, for the search panel and for a link the assistant
+  // proposes to remove; unset on a page.
+  edges?: GraphEdge[];
+  // A search row opens a document's links panel, or a link in its pair's.
+  onShowDocument?: (documentId: string) => void;
+  onShowLink?: (link: GraphEdgeLink) => void;
   // The documents picked in the graph; empty = every document.
   selectedIds: Set<string>;
   picking: boolean;
@@ -205,9 +218,56 @@ export function StitchBox({
 
   // Pressed open, the chat box takes the keys: the command is typed at once.
   // On a page the reader came to read, the keys stay with the page.
-  useEffect(() => {
-    if (open && !pageId) inputRef.current?.focus();
-  }, [open, pageId]);
+  // The search panel (assistant-search.tsx): in the graph, what is typed is
+  // matched against the project before it is sent.
+  const [focused, setFocused] = useState(false);
+  const [active, setActive] = useState(0);
+  const search = useAssistantSearch(notebookId, page ? "" : command, nodes, edges ?? NO_EDGES);
+  const searching = !page && focused && !running && search.words.length > 0;
+  const rowCount = search.rows.length + (canEdit ? 1 : 0);
+
+  function openRow(row: SearchRow) {
+    inputRef.current?.blur();
+    if (row.kind === "document") onShowDocument?.(row.node.id);
+    else if (row.kind === "link") onShowLink?.(row.link);
+    else {
+      graphNavigate(router, `/n/${notebookId}?doc=${row.hit.documentId}&block=${row.hit.blockId}`);
+      onOpenDocument();
+    }
+  }
+
+  // Remove on a link the assistant proposed to remove: the link's own
+  // delete (a LINK_REMOVE in the history). Keep leaves it. The answer is
+  // kept with the conversation.
+  const [removalBusy, setRemovalBusy] = useState<string | null>(null);
+  async function answerRemoval(turnIndex: number, id: string, state: "removed" | "kept") {
+    if (removalBusy) return;
+    setError(null);
+    if (state === "removed") {
+      setRemovalBusy(id);
+      try {
+        await api(`/api/links/${id}`, "DELETE");
+        router.refresh();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t("common.requestFailed"));
+        setRemovalBusy(null);
+        return;
+      }
+      setRemovalBusy(null);
+    }
+    setTurns((prev) =>
+      prev.map((turn, i) => {
+        const result = turn.data?.result;
+        if (i !== turnIndex || !result?.removals) return turn;
+        return {
+          ...turn,
+          data: { ...turn.data, result: { ...result, removals: result.removals.map((r) => (r.id === id ? { ...r, state } : r)) } },
+        };
+      }),
+    );
+  }
+  // A link removed elsewhere (the links panel) reads as removed here too.
+  const linkIds = edges ? new Set(edges.flatMap((e) => e.links.map((l) => l.id))) : null;
 
   const stop = kept.stop;
 
@@ -216,6 +276,7 @@ export function StitchBox({
     if (!text || running) return;
     setError(null);
     setThreadShown(true);
+    setOpen(true);
     setCommand("");
     onPickingChange(false);
     // A turn with no text (an answer that was only links or a page) has
@@ -298,6 +359,238 @@ export function StitchBox({
 
   const picked = nodes.filter((n) => selectedIds.has(n.id));
 
+  const thread = (threadShown ? turns : []).map((turn, i) =>
+    turn.role === "user" ? (
+      <p key={i} className="ml-auto max-w-[85%] rounded-2xl bg-sand-100 px-4 py-2 text-[14px] whitespace-pre-wrap text-sand-800">
+        {turn.content}
+      </p>
+    ) : (
+      <div key={i} className="flex max-w-[92%] flex-col gap-1.5 text-[14px] text-sand-800">
+        {turn.content && <Markdown>{turn.content}</Markdown>}
+        {turn.data?.result && (
+          <ResultLine
+            result={turn.data.result}
+            onOpen={openDocument}
+            linkIds={linkIds}
+            canEdit={canEdit}
+            busyId={removalBusy}
+            onRemoval={(id, state) => void answerRemoval(i, id, state)}
+          />
+        )}
+      </div>
+    ),
+  );
+
+  // In the graph: the assistant's box floats at the foot of the canvas, a
+  // search box and a chat box in one. Over it stands one panel at a time:
+  // the search panel while words are typed, else the conversation when it is
+  // open, else, for a box with the keys and no conversation yet, the
+  // commands to start from.
+  if (!page) {
+    const conversation = open && !searching && (turns.length > 0 || running);
+    const starting = focused && !searching && !conversation && canEdit && turns.length === 0 && !command.trim();
+    const pickButton = (
+      <button
+        type="button"
+        onClick={() => onPickingChange(!picking)}
+        data-track="stitch-pick"
+        aria-pressed={picking}
+        className={`rounded-full px-2.5 py-0.5 text-[12px] hover:bg-clay-100 hover:text-clay-800 ${
+          picking ? "bg-clay text-clay-fg hover:bg-clay-600 hover:text-clay-fg" : "bg-sand-100 text-sand-600"
+        }`}
+      >
+        {t(picking ? "stitch.stitchPickDone" : "stitch.stitchPick")}
+      </button>
+    );
+    return (
+      <div
+        data-track-surface="sidebar"
+        role="region"
+        aria-label={t("stitch.stitch")}
+        className="pointer-events-none absolute inset-x-4 bottom-4 z-20 mx-auto flex max-w-[720px] flex-col gap-2 md:inset-x-16 print:hidden [&>*]:pointer-events-auto"
+      >
+        {searching && (
+          <AssistantSearchPanel
+            query={command}
+            words={search.words}
+            rows={search.rows}
+            active={Math.min(active, Math.max(0, rowCount - 1))}
+            onActive={setActive}
+            canAsk={canEdit}
+            onAsk={() => void send()}
+            onOpen={openRow}
+          />
+        )}
+        {conversation && (
+          <div className="menu-in flex max-h-[min(56vh,480px)] flex-col rounded-[24px] bg-card shadow-float">
+            <div className="flex items-center gap-2 px-5 pt-3">
+              <SparkleIcon size={15} className="shrink-0 text-clay" />
+              <span className="font-display text-[16px]">{t("stitch.stitch")}</span>
+              <span className="mr-auto" />
+              {canEdit && pickButton}
+              {turns.length > 0 && !running && <ClearConversation onClear={kept.clear} track="stitch-clear" />}
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onPickingChange(false);
+                }}
+                data-track="stitch-collapse"
+                aria-label={t("stitch.stitchCollapse")}
+                data-tip={t("stitch.stitchCollapse")}
+                className="flex size-7 shrink-0 items-center justify-center rounded-full text-sand-500 hover:bg-clay-100 hover:text-clay-700"
+              >
+                ✕
+              </button>
+            </div>
+            <div ref={bodyRef} className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 pt-3 pb-4">
+              {thread}
+              {running && (
+                <div className="shrink-0 px-3 pt-1 pb-2">
+                  <IngestProgress inline fileLabel="" steps={progress?.steps ?? RESUMED_STEPS} startedAt={progress?.startedAt} />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {starting && (
+          <div
+            onMouseDown={(e) => e.preventDefault()}
+            className="menu-in flex flex-wrap items-center gap-1.5 rounded-[24px] bg-card px-4 py-3 shadow-float"
+          >
+            {SUGGESTIONS.map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => suggest(key)}
+                data-track={`stitch-suggest:${key.replace("stitch.stitchSuggest", "").toLowerCase()}`}
+                className="rounded-full bg-sand-100 px-3 py-1 text-[12px] text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+              >
+                {t(key)}
+              </button>
+            ))}
+            {pickButton}
+          </div>
+        )}
+        {error && <p className="rounded-full bg-card px-4 py-1.5 text-xs text-red-500 shadow-float">{error}</p>}
+        {/* The pick: the documents the assistant reads. No pick reads every document. */}
+        {canEdit && (picked.length > 0 || picking) && (
+          <div className="flex flex-wrap items-center gap-1.5 self-start rounded-[18px] bg-card px-3 py-1.5 text-[12px] text-sand-600 shadow-float">
+            <span className="font-semibold text-sand-700">
+              {picked.length === 0
+                ? t("stitch.stitchScopeAll", { n: nodes.length })
+                : picked.length === 1
+                  ? t("stitch.stitchScopePickedOne")
+                  : t("stitch.stitchScopePicked", { n: picked.length })}
+            </span>
+            {picked.map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => onUnpick(n.id)}
+                data-track="stitch-unpick"
+                data-tip={t("stitch.stitchUnpick", { title: n.title })}
+                className="flex max-w-[200px] items-center gap-1 rounded-full bg-clay-100 px-2.5 py-0.5 text-clay-800 hover:bg-clay-200"
+              >
+                <span className="truncate">{n.title}</span>
+                <span aria-hidden>✕</span>
+              </button>
+            ))}
+            {picking && pickButton}
+            {picked.length > 0 && (
+              <button
+                type="button"
+                onClick={onClearPick}
+                data-track="stitch-pick-clear"
+                className="rounded-full px-2 py-0.5 text-sand-500 hover:bg-clay-100 hover:text-clay-800"
+              >
+                {t("stitch.stitchPickClear")}
+              </button>
+            )}
+          </div>
+        )}
+        <form
+          data-assistant-box
+          className="flex items-end gap-2 rounded-[30px] bg-card p-2 shadow-float"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => (turns.length > 0 || running ? setOpen((v) => !v) : inputRef.current?.focus())}
+            data-track="stitch-expand"
+            aria-expanded={conversation}
+            aria-label={t("stitch.stitchThread")}
+            data-tip={turns.length > 0 ? t("stitch.stitchThread") : undefined}
+            className="relative flex size-[46px] shrink-0 items-center justify-center rounded-full text-clay hover:bg-clay-100"
+          >
+            <SparkleIcon size={19} />
+            {turns.length > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 rounded-full bg-clay px-1.5 text-[10px] font-semibold tabular-nums text-clay-fg">
+                {turns.length}
+              </span>
+            )}
+          </button>
+          <textarea
+            ref={inputRef}
+            value={command}
+            onChange={(e) => {
+              setCommand(e.target.value);
+              setActive(0);
+            }}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            {...ime.props}
+            onKeyDown={(e) => {
+              if (searching && (e.key === "ArrowDown" || e.key === "ArrowUp") && rowCount > 0) {
+                e.preventDefault();
+                setActive((at) => (Math.min(at, rowCount - 1) + (e.key === "ArrowDown" ? 1 : rowCount - 1)) % rowCount);
+                return;
+              }
+              if (!ime.isSendEnter(e)) return;
+              e.preventDefault();
+              // Enter on a match the arrow keys chose opens it; else it asks.
+              const row = searching ? search.rows[Math.min(active, rowCount - 1) - (canEdit ? 1 : 0)] : undefined;
+              if (row) openRow(row);
+              else if (canEdit) void send();
+            }}
+            placeholder={t(canEdit ? "stitch.stitchPlaceholder" : "stitch.search")}
+            rows={1}
+            aria-label={t("stitch.stitch")}
+            // The box itself is the frame: no ring inside it.
+            style={{ outline: "none" }}
+            className="field-sizing-content max-h-40 min-h-[46px] flex-1 resize-none bg-transparent px-1 py-3 text-[15px] placeholder:text-sand-500"
+          />
+          <VoiceTypingButton field={inputRef} track="stitch-voice-typing" className="size-[46px]" size={17} />
+          {canEdit &&
+            (running ? (
+              <button
+                type="button"
+                onClick={stop}
+                data-track="stitch-stop"
+                className="flex h-[46px] items-center gap-1.5 rounded-full bg-sand-100 px-5 text-[13px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+              >
+                <StopIcon size={12} />
+                {t("stitch.stitchStop")}
+              </button>
+            ) : (
+              <button
+                type="submit"
+                data-track="stitch-send"
+                disabled={!command.trim()}
+                data-tip={t("reader.sendTitle")}
+                className="h-[46px] rounded-full bg-clay px-6 text-[13px] font-semibold text-clay-fg hover:bg-clay-600 disabled:opacity-40"
+              >
+                {t("stitch.stitchSend")}
+              </button>
+            ))}
+        </form>
+      </div>
+    );
+  }
+
   if (!open) {
     return (
       <button
@@ -372,7 +665,16 @@ export function StitchBox({
             ) : (
               <div key={i} className="flex max-w-[92%] flex-col gap-1.5 text-[14px] text-sand-800">
                 {turn.content && <Markdown>{turn.content}</Markdown>}
-                {turn.data?.result && <ResultLine result={turn.data.result} onOpen={openDocument} />}
+                {turn.data?.result && (
+                  <ResultLine
+                    result={turn.data.result}
+                    onOpen={openDocument}
+                    linkIds={linkIds}
+                    canEdit={canEdit}
+                    busyId={removalBusy}
+                    onRemoval={(id, state) => void answerRemoval(i, id, state)}
+                  />
+                )}
               </div>
             ),
           )}
@@ -511,7 +813,22 @@ export function StitchBox({
 
 // What one command stored — the links proposed, the page written, or
 // nothing — and what was read of each document.
-function ResultLine({ result, onOpen }: { result: StitchResult; onOpen: (id: string) => void }) {
+function ResultLine({
+  result,
+  onOpen,
+  linkIds,
+  canEdit,
+  busyId,
+  onRemoval,
+}: {
+  result: StitchResult;
+  onOpen: (id: string) => void;
+  /** The links the graph holds; null where the box does not know them. */
+  linkIds: Set<string> | null;
+  canEdit: boolean;
+  busyId: string | null;
+  onRemoval: (id: string, state: "removed" | "kept") => void;
+}) {
   const t = useT();
   const readCount = result.documents.filter((d) => d.status === "read").length;
   const ran = readCount >= 2;
@@ -539,19 +856,103 @@ function ResultLine({ result, onOpen }: { result: StitchResult; onOpen: (id: str
           </button>
         </p>
       )}
+      {result.removals && result.removals.length > 0 && (
+        <ul className="flex flex-col gap-1.5" data-assistant-removals>
+          {result.removals.map((r) => (
+            <RemovalRow
+              key={r.id}
+              removal={r}
+              gone={r.state === "removed" || (linkIds !== null && !linkIds.has(r.id))}
+              canEdit={canEdit}
+              busy={busyId !== null}
+              onRemoval={onRemoval}
+            />
+          ))}
+        </ul>
+      )}
       <DocumentsRead documents={result.documents} readCount={readCount} />
     </div>
+  );
+}
+
+// A link the assistant proposes to remove: the link, its two documents, the
+// assistant's reason, and Remove and Keep. Nothing goes before Remove.
+function RemovalRow({
+  removal,
+  gone,
+  canEdit,
+  busy,
+  onRemoval,
+}: {
+  removal: StitchRemoval;
+  gone: boolean;
+  canEdit: boolean;
+  busy: boolean;
+  onRemoval: (id: string, state: "removed" | "kept") => void;
+}) {
+  const t = useT();
+  const answered = gone || removal.state === "kept";
+  return (
+    <li className={`flex items-start gap-3 rounded-[16px] bg-sand-100 px-3.5 py-2.5 ${answered ? "opacity-60" : ""}`}>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className={`text-[13px] font-semibold text-sand-800 ${gone ? "line-through" : ""}`}>{removal.label}</span>
+        <span className="truncate text-sand-500">
+          {removal.fromTitle} ⇄ {removal.toTitle}
+        </span>
+        {removal.reason && <span className="text-sand-600">{removal.reason}</span>}
+      </span>
+      {gone ? (
+        <span className="shrink-0 py-1 text-sand-500">{t("stitch.removalRemoved")}</span>
+      ) : removal.state === "kept" ? (
+        <span className="shrink-0 py-1 text-sand-500">{t("stitch.removalKept")}</span>
+      ) : (
+        canEdit && (
+          <span className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onRemoval(removal.id, "removed")}
+              disabled={busy}
+              data-track="assistant-removal-remove"
+              className="rounded-full bg-red-600 px-3 py-1 text-[12px] font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+            >
+              {t("stitch.removalRemove")}
+            </button>
+            <button
+              type="button"
+              onClick={() => onRemoval(removal.id, "kept")}
+              disabled={busy}
+              data-track="assistant-removal-keep"
+              className="rounded-full bg-card px-3 py-1 text-[12px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40"
+            >
+              {t("stitch.removalKeep")}
+            </button>
+          </span>
+        )
+      )}
+    </li>
   );
 }
 
 // One row per document: what of it went to the model, or why nothing did.
 function DocumentsRead({ documents, readCount }: { documents: StitchDocument[]; readCount: number }) {
   const t = useT();
+  // Folded, the line says how many were read and the rows are the documents
+  // that were not, each with its reason; a press on the line lists them all.
+  const [all, setAll] = useState(false);
+  const rows = all ? documents : documents.filter((d) => d.status === "empty");
   return (
     <div className="mt-0.5 flex flex-col gap-0.5">
-      <p className="text-sand-500">{t("stitch.stitchDocumentsRead", { read: readCount, total: documents.length })}</p>
+      <button
+        type="button"
+        onClick={() => setAll((v) => !v)}
+        aria-expanded={all}
+        data-track="stitch-documents-read"
+        className="self-start rounded text-sand-500 hover:text-clay-800"
+      >
+        {t("stitch.stitchDocumentsRead", { read: readCount, total: documents.length })}
+      </button>
       <ul className="flex flex-col gap-0.5">
-        {documents.map((d) => {
+        {rows.map((d) => {
           const unread = d.status === "empty";
           return (
             <li key={d.id} className="flex min-w-0 gap-1.5">

@@ -28,9 +28,16 @@ import { ensureSkeleton, type Skeleton } from "@/lib/graph/skeleton";
 import { jevRouteParts, jevSelectLines } from "@/lib/graph/stitch-jev";
 import { jevEnabled, mapLimit } from "@/lib/jev";
 import { rank } from "@/lib/graph/rank";
-import { STITCH_LINKS_MAX, STITCH_LINKS_PER_PART, STITCH_LINKS_PER_PASSAGE, STITCH_SOURCES_PER_PART } from "@/lib/graph/stitch-limits";
+import {
+  STITCH_LINK_LIST_MAX,
+  STITCH_LINK_QUOTE_MAX,
+  STITCH_LINKS_MAX,
+  STITCH_LINKS_PER_PART,
+  STITCH_LINKS_PER_PASSAGE,
+  STITCH_SOURCES_PER_PART,
+} from "@/lib/graph/stitch-limits";
 import { stitchPrompt, stitchRoutePrompt, stitchSelectPrompt, type StitchDocumentCtx } from "@/lib/prompts/stitch";
-import type { StitchDocument, StitchResult } from "@/lib/types";
+import type { StitchDocument, StitchRemoval, StitchResult } from "@/lib/types";
 import { transcriptIsStale } from "@/lib/video/types";
 
 // Stitch (SPEC.md §22): one command over the project's documents, from the
@@ -111,7 +118,9 @@ const outputSchema = z.object({
   // What the command asks Stitch to make, decided before anything is
   // written. Absent reads as nothing asked: no link and no page is stored
   // on an answer that does not say the reader asked for one.
-  asked: z.object({ links: z.boolean().default(false), page: z.boolean().default(false) }).default({ links: false, page: false }),
+  asked: z
+    .object({ links: z.boolean().default(false), page: z.boolean().default(false), remove: z.boolean().default(false) })
+    .default({ links: false, page: false, remove: false }),
   reply: z.string().max(STITCH_REPLY_MAX).default(""),
   links: z
     .array(
@@ -124,6 +133,11 @@ const outputSchema = z.object({
       }),
     )
     .max(48)
+    .default([]),
+  // The links the command asks to remove, by their [link L…] alias.
+  removeLinks: z
+    .array(z.object({ linkId: z.string().min(1).max(40), reason: z.string().max(600).default("") }))
+    .max(STITCH_LINK_LIST_MAX)
     .default([]),
   document: z
     .object({ title: z.string().min(1).max(200), parts: z.array(partSchema).max(400) })
@@ -991,6 +1005,14 @@ export async function stitch(input: {
     selected = true;
   }
 
+  // ── The links the project holds, for a command that names links ─────────
+  // A command to remove links, or to add links without repeating one, needs
+  // the links there are. They are listed only then, one short line a link
+  // (linkLines), so a question pays nothing for them.
+  const wordsAskLinks = commandNamesLinks(input.command, input.history);
+  const held = wordsAskLinks ? await heldLinks(docs.map((d) => d.id)) : [];
+  const linkByAlias = new Map(held.map((l, i) => [`L${i + 1}`, l]));
+
   // ── The answer pass ──────────────────────────────────────────────────────
   input.onStage?.("answer");
   const result = await callForJson({
@@ -1007,6 +1029,7 @@ export async function stitch(input: {
           command: input.command,
           selected,
           page: input.page,
+          links: linkLines(held, blockByRef, new Map(rendered.map((r) => [r.doc.id, r.letter]))),
         }),
       },
     ],
@@ -1027,7 +1050,6 @@ export async function stitch(input: {
   // the model returned is left out: an answer never puts into the project
   // what the reader did not ask for.
   const { asked } = result.data;
-  const wordsAskLinks = commandNamesLinks(input.command, input.history);
   const proposed = asked.links && wordsAskLinks ? result.data.links : [];
   // The model read the command as asking for links, and the reader's words
   // name none: no link is made, and the reply says how to ask.
@@ -1117,6 +1139,25 @@ export async function stitch(input: {
     });
   }
 
+  // ── Links to remove: proposed, never removed here ───────────────────────
+  // The reader removes a link with Remove on its row in the reply (SPEC.md
+  // §1: a delete runs only when the reader asked for that exact thing).
+  // Held to the same two conditions as a link made: the model says the
+  // command asks for it, and the reader's own words name a link.
+  const titleOf = new Map(docs.map((d) => [d.id, d.title]));
+  const removals: StitchRemoval[] = [];
+  for (const removal of asked.remove && wordsAskLinks ? result.data.removeLinks : []) {
+    const link = linkByAlias.get(removal.linkId.trim().replace(/^\[?link\s+/i, "").replace(/\]$/, "").toUpperCase());
+    if (!link || removals.some((r) => r.id === link.id)) continue;
+    removals.push({
+      id: link.id,
+      label: clip(link.reason?.trim() || link.title?.trim() || link.quotedText, 120),
+      fromTitle: titleOf.get(link.fromDocumentId) ?? "",
+      toTitle: titleOf.get(link.toDocumentId) ?? "",
+      reason: removal.reason.trim(),
+    });
+  }
+
   if (linkCount > 0 || document) await bumpNotebook(input.notebookId);
   const { reply, cited } = replyWithIds(result.data.reply, blockByRef);
   return {
@@ -1127,7 +1168,61 @@ export async function stitch(input: {
     document,
     documents: coverage,
     cited,
+    ...(removals.length > 0 ? { removals } : {}),
   };
+}
+
+const clip = (text: string, max: number) => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+};
+
+/** The links between the documents read, newest first, as the answer pass
+    lists them: the reader's links and the recommended links. A link from a
+    part of a generated document to the passage it came from is left out: a
+    generated document's quote opens where it came from through that row
+    (lib/links/stitch-link.ts), so the assistant never proposes to remove
+    it. */
+async function heldLinks(documentIds: string[]) {
+  return db.docLink.findMany({
+    where: {
+      fromDocumentId: { in: documentIds },
+      toDocumentId: { in: documentIds },
+      fromDocument: { generatedCommand: null },
+    },
+    orderBy: { createdAt: "desc" },
+    take: STITCH_LINK_LIST_MAX,
+    select: {
+      id: true,
+      recommended: true,
+      reason: true,
+      title: true,
+      quotedText: true,
+      toQuotedText: true,
+      fromWhole: true,
+      fromDocumentId: true,
+      fromBlockId: true,
+      toDocumentId: true,
+      toBlockId: true,
+    },
+  });
+}
+
+type HeldLink = Awaited<ReturnType<typeof heldLinks>>[number];
+
+/** One line a link, under its alias (L1, L2): its two ends as block aliases,
+    or the document's letter for a whole document, whether it is a
+    recommended link, its description, and the first words of each passage. */
+export function linkLines(links: HeldLink[], blockByRef: Map<string, DocBlock>, letterOf: Map<string, string>): string[] {
+  return links.map((l, i) => {
+    const from = l.fromWhole ? letterOf.get(l.fromDocumentId) : (blockByRef.get(l.fromBlockId)?.alias ?? letterOf.get(l.fromDocumentId));
+    const to = (l.toBlockId && blockByRef.get(l.toBlockId)?.alias) || letterOf.get(l.toDocumentId);
+    const said = l.reason?.trim() || l.title?.trim();
+    const quotes = [l.fromWhole ? null : l.quotedText, l.toQuotedText]
+      .filter((q): q is string => Boolean(q))
+      .map((q) => `"${clip(q, STITCH_LINK_QUOTE_MAX)}"`);
+    return `[link L${i + 1}] ${from} to ${to}${l.recommended ? " (recommended)" : ""}${said ? `: ${clip(said, 160)}` : ""}${quotes.length > 0 ? ` | ${quotes.join(" | ")}` : ""}`;
+  });
 }
 
 type Part = z.infer<typeof partSchema>;

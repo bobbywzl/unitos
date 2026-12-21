@@ -42,8 +42,8 @@ const countLinks = (t: TFunc, n: number) => (n === 1 ? t("panes.graphLinksOne") 
 // the title, the solid pills at the right, the documents as nodes. One box
 // stands at the right of the canvas at a time: the links panel (a click on a
 // node or a curve, link-panel.tsx), the recommended links, or the generated
-// content. Stitch (SPEC.md §22) is the button at the bottom left, and,
-// pressed, the chat box along the bottom edge.
+// content. The assistant's box (SPEC.md §22; code: stitch) floats at the foot
+// of the canvas: the graph's search and the conversation with the assistant.
 const HEAD_PILL =
   "flex items-center gap-1.5 rounded-full px-3.5 py-[7px] text-[13px] shadow-soft disabled:opacity-40";
 const PILL_OFF = `${HEAD_PILL} bg-sand-100 text-sand-700 hover:bg-clay-100 hover:text-clay-800`;
@@ -156,8 +156,12 @@ export function GraphOverlay({
       setLinkError(err instanceof Error ? err.message : t("common.requestFailed"));
     }
   }
+  // The link the links panel opens on: the one the graph opened with, then
+  // the one a search row named.
+  const [openLinkId, setOpenLinkId] = useState<string | undefined>(initial?.linkId);
   const select = useCallback((next: LinkSelection | null) => {
     setAdding(false);
+    setOpenLinkId(undefined);
     setSide(next);
   }, []);
   // The documents picked for Stitch (SPEC.md §22): a ⇧-click on a node, or
@@ -289,6 +293,9 @@ export function GraphOverlay({
               {t("panes.graphEmpty")}
             </p>
           ) : (
+            // The canvas ends over the assistant's box, so the box covers no
+            // node when the graph fits itself.
+            <div className="absolute inset-x-0 top-0 bottom-[84px]">
             <GraphView
               notebookId={notebookId}
               activeDocumentId={activeDocumentId}
@@ -302,6 +309,7 @@ export function GraphOverlay({
               picking={picking}
               onToggleSelect={canEdit ? toggleSelect : undefined}
             />
+            </div>
           )}
           {(newSimilar.length > 0 || looking > 0) && (
             <div
@@ -348,12 +356,20 @@ export function GraphOverlay({
               onUnpick={toggleSelect}
               onClearPick={() => setPickedIds(new Set())}
               onOpenDocument={onClose}
+              edges={edges}
+              onShowDocument={(id) => select({ nodeId: id })}
+              onShowLink={(link) => {
+                setAdding(false);
+                const [a, b] = [link.fromDocumentId, link.toDocumentId].sort();
+                setSide({ a, b });
+                setOpenLinkId(link.id);
+              }}
             />
           )}
         </div>
         {selection && (
           <LinkPanel
-            key={"nodeId" in selection ? selection.nodeId : `${selection.a}|${selection.b}`}
+            key={`${"nodeId" in selection ? selection.nodeId : `${selection.a}|${selection.b}`}|${openLinkId ?? ""}`}
             notebookId={notebookId}
             selection={selection}
             nodes={nodes}
@@ -362,7 +378,7 @@ export function GraphOverlay({
             onAddingChange={setAdding}
             onClose={() => select(null)}
             onOpenDocument={onClose}
-            initialOpenId={initial?.linkId}
+            initialOpenId={openLinkId}
           />
         )}
         <Presence show={listOpen} exit="menu">
