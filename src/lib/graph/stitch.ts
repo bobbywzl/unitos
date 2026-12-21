@@ -3,6 +3,7 @@ import { z } from "zod";
 import { matchInText } from "@/lib/anchors/match";
 import { bumpNotebook } from "@/lib/collab";
 import { db } from "@/lib/db";
+import { giveGeneratedRichText } from "@/lib/docs/generated";
 import {
   STITCH_EFFORT,
   STITCH_GROUP_CONCURRENCY,
@@ -1356,6 +1357,9 @@ async function materializeGenerated(input: {
     }
     return doc;
   });
+  // The page opens in the page editor (lib/docs/generated.ts). A failure
+  // here leaves the rows; the first open makes the rich text.
+  await giveGeneratedRichText(created.id, input.userId).catch(() => false);
   await attachDocument(input.notebookId, created.id);
   return { id: created.id, title: created.title };
 }

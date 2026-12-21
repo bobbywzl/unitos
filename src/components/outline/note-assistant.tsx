@@ -123,7 +123,6 @@ export function NoteAssistant({
   const thinking = useThinking();
   const web = useWeb();
   const [open, setOpen] = useState(false);
-  const [focused, setFocused] = useState(false);
   const kept = useKeptChat<Turn>(notebookId, `note:${noteId}`);
   const { turns, setTurns, busy } = kept;
   const [input, setInput] = useState("");
@@ -316,9 +315,6 @@ export function NoteAssistant({
           {busy && <ThinkingIndicator className="text-xs" onStop={stop} />}
         </div>
       )}
-      {turns.length === 0 && !busy && focused && !input.trim() && (
-        <p className="px-3.5 pt-0.5 pb-1 text-[11.5px] leading-snug text-sand-500">{t("assistant.noteAssistantEmpty")}</p>
-      )}
 
       <div className="flex items-end gap-2 border-t border-line px-3 py-2">
         <textarea
@@ -326,8 +322,6 @@ export function NoteAssistant({
           value={input}
           rows={1}
           onChange={(e) => type(e.target.value)}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
           {...ime.props}
           onKeyDown={(e) => {
             if (ime.isImeEnter(e) || isImeKey(e)) return;

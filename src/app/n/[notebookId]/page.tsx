@@ -24,6 +24,7 @@ import { historyPage } from "@/lib/history/list";
 import { documentsGraph, listGenerated } from "@/lib/graph/view";
 import { isStitchLink } from "@/lib/links/stitch-link";
 import { LINK_NOTE_PARAM, type LinkEndNote } from "@/lib/links/end-note";
+import type { LinkArrival } from "@/lib/links/quote-flash";
 import {
   corpusDistillationList,
   distillationList,
@@ -54,6 +55,7 @@ import { ReaderInteractions } from "@/components/reader/reader-interactions";
 import { ensureBlockIds, isOlderBlankDocument, richTextFromBlocks } from "@/lib/docs/blocks";
 import { readPageSetup, type RichNode } from "@/lib/docs/schema";
 import { figureMedia, importShared } from "@/lib/docs/server";
+import { giveGeneratedRichText } from "@/lib/docs/generated";
 import { syncRichText } from "@/lib/docs/sync";
 import type { DocsMedia, Imported } from "@/components/docs/docs-editor";
 import { PaneDocumentSelect, ReaderPanes, type ReaderViewKind } from "@/components/reader/reader-panes";
@@ -429,6 +431,17 @@ export default async function NotebookPage(props: {
       });
       if (!document) return null;
     }
+    // A generated document made before it opened in the page editor holds
+    // only blocks: it gets its rich text once, on this open (SPEC.md §29).
+    if (!document.richText && document.generatedCommand !== null && myRole !== "viewer") {
+      if (await giveGeneratedRichText(documentId, user!.id)) {
+        document = await db.document.findUnique({
+          where: { id: documentId },
+          include: { blocks: { orderBy: { order: "asc" } }, video: true },
+        });
+        if (!document) return null;
+      }
+    }
     // A document with rich text sends the media of its figure objects and
     // its PDF's page labels (an import, or a copy of one: SPEC.md §30): only
     // the media its rich text names (figureMedia).
@@ -793,6 +806,13 @@ export default async function NotebookPage(props: {
         stitch?: "page" | "passage";
       }[]
     > = {};
+    // Where a link with no mark here has its quote (a recommended link
+    // paints nowhere until accepted): arriving through ?link= lands on the
+    // quote's words and flashes them (lib/links/quote-flash.ts).
+    const linkArrivals: Record<string, LinkArrival[]> = {};
+    const arrivesAt = (linkId: string, at: { blockId: string; start: number; end: number }, quote: string) => {
+      (linkArrivals[linkId] ??= []).push({ ...at, quote });
+    };
     const linksOut: LinkOut[] = [];
     const linksIn: LinkIn[] = [];
     // The annotation or the note at a link's end (SPEC.md §13): arriving
@@ -897,6 +917,7 @@ export default async function NotebookPage(props: {
       // A link to a detached document would fall back to the first attached
       // document on click — list it in the panel, do not paint it as a link.
       // A recommended link paints nowhere until accepted (SPEC.md §13).
+      if (link.recommended && !link.fromWhole) arrivesAt(link.id, resolved, link.quotedText);
       if (detached || link.recommended) continue;
       const list = linksByBlock[resolved.blockId] ?? [];
       list.push({
@@ -986,7 +1007,10 @@ export default async function NotebookPage(props: {
           },
         });
       }
-      if (link.recommended) continue;
+      if (link.recommended) {
+        arrivesAt(link.id, resolved, link.toQuotedText!);
+        continue;
+      }
       const list = linksByBlock[resolved.blockId] ?? [];
       list.push({
         linkId: link.id,
@@ -1222,6 +1246,7 @@ export default async function NotebookPage(props: {
       termsByBlock,
       glossaryLanguage,
       linksByBlock,
+      linkArrivals,
       linksOut,
       linksIn,
       editedByBlock,
@@ -1478,6 +1503,7 @@ export default async function NotebookPage(props: {
     extractions: pane.extractions,
     termsByBlock: pane.termsByBlock,
     linksByBlock: pane.linksByBlock,
+    linkArrivals: pane.linkArrivals,
     editedByBlock: pane.editedByBlock,
     stylesByBlock: pane.stylesByBlock,
     contentsLinksByBlock: pane.contentsLinksByBlock,

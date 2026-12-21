@@ -173,6 +173,7 @@ import {
 import { ANNOTATION_KIND_KEY, annotationKindColor, LINK_KIND_VAR } from "@/lib/annotations/kind";
 import { linkOrigin, type LinkOrigin } from "@/lib/link-origin";
 import { LINK_NOTE_PARAM, type LinkEndNote } from "@/lib/links/end-note";
+import { flashQuote, quoteRange, scrollToRange, type LinkArrival } from "@/lib/links/quote-flash";
 import { PENDING_LINK_EVENT, readPendingLink, storePendingLink } from "@/lib/links/pending";
 import { LINK_PICK_EVENT, OPEN_GRAPH_EVENT, readLinkPick, storeLinkPick, type LinkPick } from "@/lib/links/pick";
 import { NEW_GLOW_CLASS, NewPill, useNewFeature } from "@/components/new-feature";
@@ -1298,6 +1299,7 @@ export function ReaderInteractions({
   extractions,
   termsByBlock,
   linksByBlock,
+  linkArrivals,
   editedByBlock,
   stylesByBlock,
   contentsLinksByBlock,
@@ -1395,6 +1397,8 @@ export function ReaderInteractions({
       stitch?: "page" | "passage"; // a Stitch link's end (lib/links/stitch-link.ts)
     }[]
   >;
+  // Where a link with no mark here has its quote: ?link= lands there.
+  linkArrivals: Record<string, LinkArrival[]>;
   editedByBlock: Record<string, { start: number; end: number }[]>;
   stylesByBlock: Record<
     string,
@@ -4689,6 +4693,8 @@ export function ReaderInteractions({
   const linkParam = searchParams.get("link");
   const linksRef = useRef(linksByBlock);
   linksRef.current = linksByBlock;
+  const arrivalsRef = useRef(linkArrivals);
+  arrivalsRef.current = linkArrivals;
   useEffect(() => {
     if (!linkParam) return;
     const container = containerRef.current;
@@ -4738,6 +4744,24 @@ export function ReaderInteractions({
       originTimer = setTimeout(tryOpen, 500);
     };
     const tryScroll = () => {
+      // A link with no mark here (a recommended link): the quote's own
+      // words flash, in the block that holds them.
+      const arrival = arrivalsRef.current[linkParam]?.[0];
+      if (arrival) {
+        const hidden = coresComingRef.current() || wordsHidden(container, [arrival.blockId], readWholeRef.current);
+        const words = hidden ? null : wordsOf(container, arrival.blockId);
+        if (words) {
+          const range = quoteRange(words, arrival.quote, arrival.start);
+          if (range && flashQuote(range)) scrollToRange(range, words);
+          else {
+            words.scrollIntoView({ behavior: "smooth", block: "center" });
+            flashElement(words);
+          }
+        } else if (attempts++ < PAGE_WAIT_MS / 200) {
+          setTimeout(tryScroll, 200);
+        }
+        return;
+      }
       const blocks = Object.entries(linksRef.current).flatMap(([blockId, list]) =>
         list.some((l) => l.linkId === linkParam) ? [blockId] : [],
       );
@@ -10696,11 +10720,12 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           className={
             split
               ? "flex w-max items-start gap-1.5 [&_nav]:absolute [&_nav]:top-full [&_nav]:left-3 [&_nav]:mt-2 [&_nav]:w-[min(400px,calc(100%-24px))]"
-              : "absolute top-0 left-4 flex w-[min(400px,calc(100%-32px))] flex-col items-start gap-1.5"
+              : "absolute top-0 left-4 flex w-[min(400px,calc(100%-32px))] flex-wrap items-center gap-1.5"
           }
         >
           <ContentsMenu documentId={documentId} open={contentsOpen} onOpenChange={setContentsOpen} inTopMenu={inTopMenu} />
-          {/* Download and History, after Contents (document-actions.tsx). */}
+          {/* Download and History, on Contents' row, right after the
+              button; the list opens under the row (document-actions.tsx). */}
           <DocumentActionsSlot documentId={documentId} look="band" />
         </div>
       </div>
