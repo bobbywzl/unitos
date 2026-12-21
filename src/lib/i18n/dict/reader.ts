@@ -263,6 +263,8 @@ export const en = {
   thisDocument: "this document",
   anotherDocument: "another document",
   pickBanner: "Select the quote, then press Link here",
+  linkActivated: "Link activated",
+  linkActivatedBanner: "Link activated. Pick a note.",
   cancelLink: "Cancel",
 
   // Toasts and errors

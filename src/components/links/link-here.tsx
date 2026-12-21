@@ -6,7 +6,7 @@ import { useRouter } from "@/lib/held-router";
 import { askSimilarLinks } from "@/lib/links/similar-ask";
 import { LinkIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
-import { setPendingLink, usePendingLink } from "@/lib/links/pending";
+import { pendingFromBody, setPendingLink, usePendingLink } from "@/lib/links/pending";
 
 // Link here on an annotation or a note (SPEC.md §13): while a link is
 // pending, every annotation and every note of the project carries this
@@ -27,22 +27,8 @@ export function LinkHere({ notebookId, noteId, className = "" }: { notebookId: s
     if (!pending || busy) return;
     setBusy(true);
     try {
-      const { anchor } = pending;
       const created = await api<{ id: string }>("/api/links", "POST", {
-        fromDocumentId: pending.fromDocumentId,
-        ...(anchor.blockId
-          ? {
-              anchor: {
-                blockId: anchor.blockId,
-                startOffset: anchor.startOffset,
-                endOffset: anchor.endOffset,
-                quotedText: anchor.quotedText,
-                prefix: anchor.prefix,
-                suffix: anchor.suffix,
-              },
-            }
-          : {}),
-        ...(pending.noteId ? { fromNoteId: pending.noteId } : {}),
+        ...pendingFromBody(pending),
         toNoteId: noteId,
       });
       askSimilarLinks(notebookId, created.id);

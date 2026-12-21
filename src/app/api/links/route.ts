@@ -17,7 +17,9 @@ const anchorSchema = z.object({
 });
 
 const createSchema = z.object({
-  fromDocumentId: z.string().min(1),
+  // Absent with fromNoteId: the document the note stands in, else the other
+  // end's document, else the project's first document.
+  fromDocumentId: z.string().min(1).optional(),
   // Absent with toNoteId: the document the annotation or the note stands in.
   toDocumentId: z.string().min(1).optional(),
   // The annotation or the note at an end (SPEC.md §13). fromNoteId: the from
@@ -25,6 +27,8 @@ const createSchema = z.object({
   // quotes when it quotes any — the server reads them from the note.
   fromNoteId: z.string().min(1).optional(),
   toNoteId: z.string().min(1).optional(),
+  // The words selected inside the from note, when the link started on them.
+  fromNoteQuote: z.string().trim().min(1).max(2000).optional(),
   // The from end. Absent = a link drawn in the graph, document to document:
   // it anchors on the from document's first block with words (its title, as
   // a rule), whole, so the link paints there in the reader.
@@ -42,36 +46,67 @@ export async function POST(req: Request) {
 
   // A note end: the reader must be able to read the note, and the note
   // gives the end its document and its quote.
-  let toDocumentId = data.toDocumentId;
-  let noteAnchor: z.infer<typeof anchorSchema> | null = null;
+  if (!data.fromDocumentId && !data.fromNoteId) {
+    return NextResponse.json({ error: t("api.documentNotFound") }, { status: 404 });
+  }
+  if (data.fromNoteId && data.fromNoteId === data.toNoteId) {
+    return NextResponse.json({ error: t("api.linkSelfTarget") }, { status: 400 });
+  }
+  let toEnd: Awaited<ReturnType<typeof noteEnd>> = null;
   if (data.toNoteId) {
     const gate = await noteAccess(data.toNoteId, "viewer");
     if (gate instanceof NextResponse) return gate;
-    const end = await noteEnd(data.toNoteId, data.toDocumentId);
-    if (!end) return NextResponse.json({ error: t("api.linkNoteNoDocument") }, { status: 400 });
-    toDocumentId = end.documentId;
-    noteAnchor = end.anchor;
+    toEnd = await noteEnd(data.toNoteId, data.toDocumentId);
+    // The named document is not one the note stands in.
+    if (!toEnd && data.toDocumentId) return NextResponse.json({ error: t("api.linkNoteNoDocument") }, { status: 400 });
   }
-  if (!toDocumentId) return NextResponse.json({ error: t("api.documentNotFound") }, { status: 404 });
   if (data.fromNoteId) {
     const gate = await noteAccess(data.fromNoteId, "viewer");
     if (gate instanceof NextResponse) return gate;
   }
+  // A note that stands in no document (a note of the project as a whole) is
+  // an end with the other end's document, else with the project's first
+  // document: a link row always names a document at each end.
+  const homes = new Map<string, string>();
+  for (const noteId of [data.fromNoteId, data.toNoteId]) {
+    if (!noteId) continue;
+    const home = await db.note.findUnique({ where: { id: noteId }, select: { section: { select: { notebookId: true } } } });
+    if (home) homes.set(noteId, home.section.notebookId);
+  }
+  let fromDocumentId = data.fromDocumentId;
+  if (!fromDocumentId && data.fromNoteId) {
+    fromDocumentId = (await noteEnd(data.fromNoteId))?.documentId ?? data.toDocumentId ?? toEnd?.documentId;
+    if (!fromDocumentId) {
+      const projectId = homes.get(data.fromNoteId);
+      const first = projectId
+        ? await db.notebookDocument.findFirst({
+            where: { notebookId: projectId },
+            orderBy: { document: { createdAt: "asc" } },
+            select: { documentId: true },
+          })
+        : null;
+      fromDocumentId = first?.documentId;
+    }
+  }
+  if (!fromDocumentId) return NextResponse.json({ error: t("api.linkNoteNoDocument") }, { status: 400 });
+  const toDocumentId = data.toDocumentId ?? toEnd?.documentId ?? (data.toNoteId ? fromDocumentId : undefined);
+  const noteAnchor = toEnd?.anchor ?? null;
+  if (!toDocumentId) return NextResponse.json({ error: t("api.documentNotFound") }, { status: 404 });
   // An annotation or a note joins a link only inside its own project: the
   // from document is one of that project's documents.
   for (const noteId of [data.fromNoteId, data.toNoteId]) {
     if (!noteId) continue;
-    const home = await db.note.findUnique({ where: { id: noteId }, select: { section: { select: { notebookId: true } } } });
-    const attached = home
+    const projectId = homes.get(noteId);
+    const attached = projectId
       ? await db.notebookDocument.findUnique({
-          where: { notebookId_documentId: { notebookId: home.section.notebookId, documentId: data.fromDocumentId } },
+          where: { notebookId_documentId: { notebookId: projectId, documentId: fromDocumentId } },
           select: { documentId: true },
         })
       : null;
     if (!attached) return NextResponse.json({ error: t("api.documentNotAttachedToCorpus") }, { status: 404 });
   }
 
-  if (data.fromDocumentId === toDocumentId && !data.toAnchor && !data.toNoteId) {
+  if (fromDocumentId === toDocumentId && !data.toAnchor && !data.toNoteId) {
     return NextResponse.json({ error: t("api.linkSelfTarget") }, { status: 400 });
   }
 
@@ -79,9 +114,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: t("api.anchorOffsetsInvalid") }, { status: 400 });
   }
 
-  const fromDocument = await db.document.findUnique({ where: { id: data.fromDocumentId } });
+  const fromDocument = await db.document.findUnique({ where: { id: fromDocumentId } });
   if (!fromDocument) return NextResponse.json({ error: t("api.documentNotFound") }, { status: 404 });
-  const access = await documentAccess(data.fromDocumentId, "editor");
+  const access = await documentAccess(fromDocumentId, "editor");
   if (access instanceof NextResponse) return access;
 
   // Both ends resolve through the ladder (SPEC.md §5): block id and offsets,
@@ -89,11 +124,11 @@ export async function POST(req: Request) {
   // re-parse gives every block a new id while an open reader still sends the
   // old ones. Provenance is non-negotiable (SPEC.md §1): the stored quote is
   // the text at the stored offsets, or the anchor is rejected.
-  const fromBlocks = await documentBlocks(data.fromDocumentId);
+  const fromBlocks = await documentBlocks(fromDocumentId);
   let fromAnchor = data.anchor;
   // A link started on an annotation or a note: its quote is the from end.
   if (!fromAnchor && data.fromNoteId) {
-    fromAnchor = (await noteEnd(data.fromNoteId, data.fromDocumentId))?.anchor ?? undefined;
+    fromAnchor = (await noteEnd(data.fromNoteId, fromDocumentId))?.anchor ?? undefined;
   }
   const fromWhole = !fromAnchor;
   if (!fromAnchor) {
@@ -135,7 +170,7 @@ export async function POST(req: Request) {
       data: {
         createdById: access.user.id,
         reason: data.reason?.trim() || null,
-        fromDocumentId: data.fromDocumentId,
+        fromDocumentId: fromDocumentId,
         fromBlockId: anchor.blockId,
         startOffset: anchor.startOffset,
         endOffset: anchor.endOffset,
@@ -146,6 +181,7 @@ export async function POST(req: Request) {
         fromWhole,
         ...(data.fromNoteId ? { fromNoteId: data.fromNoteId } : {}),
         ...(data.toNoteId ? { toNoteId: data.toNoteId } : {}),
+        ...(data.fromNoteId && data.fromNoteQuote ? { fromNoteQuote: data.fromNoteQuote } : {}),
         ...(toAnchor
           ? {
               toBlockId: toAnchor.blockId,
@@ -160,7 +196,7 @@ export async function POST(req: Request) {
     });
     await tx.blockEdit.create({
       data: {
-        documentId: data.fromDocumentId,
+        documentId: fromDocumentId,
         blockId: anchor.blockId,
         kind: "LINK_ADD",
         meta: {
@@ -174,6 +210,6 @@ export async function POST(req: Request) {
     });
     return created;
   });
-  await bumpDocument(data.fromDocumentId);
+  await bumpDocument(fromDocumentId);
   return NextResponse.json(link, { status: 201 });
 }

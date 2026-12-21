@@ -21,6 +21,18 @@ export type SourceChip = {
   orphaned: boolean;
 };
 
+/** One link a note is an end of, as the note's card lists it (SPEC.md §13,
+    lib/links/note-links.ts): the other end's words and where it opens. */
+export type NoteLinkView = {
+  id: string; // link id
+  /** What the other end is made of. */
+  kind: "note" | "annotation" | "document";
+  /** The annotation or the note at the other end; null = a passage or a document. */
+  noteId: string | null;
+  text: string;
+  href: string;
+};
+
 export type NoteView = {
   id: string;
   content: string;
@@ -43,6 +55,9 @@ export type NoteView = {
   documentId: string | null;
   sources: SourceChip[];
   replies: ReplyView[];
+  // The links the note is an end of (SPEC.md §13). Absent = none, and on a
+  // note made in this tab before the refresh lands.
+  links?: NoteLinkView[];
   // Saved on this device and waiting for the offline queue to sync (SPEC.md
   // §17, lib/offline/queued-notes.ts): drawn from the queue, not the server.
   queued?: boolean;

@@ -619,7 +619,7 @@ const KIND_LABEL: Record<Exclude<ContentKind, "text">, TKey> = {
 
 // A pending link (lib/links/pending.ts): the reader's own carries the whole
 // selection anchor. noteId: the link started on an annotation or a note.
-type PendingLink = { fromDocumentId: string; anchor: Anchor; noteId?: string };
+type PendingLink = { fromDocumentId: string; anchor: Anchor; noteId?: string; fromNote?: boolean; noteQuote?: string };
 
 const readStoredPendingLink = (notebookId: string) => readPendingLink<PendingLink>(notebookId);
 
@@ -7462,10 +7462,11 @@ export function ReaderInteractions({
       // A link started on an annotation or a note (pending.noteId): the
       // server reads the note's own quote when the pending link has no block.
       const created = await api<{ id: string }>("/api/links", "POST", {
-        fromDocumentId: pending.fromDocumentId,
+        ...(pending.fromDocumentId ? { fromDocumentId: pending.fromDocumentId } : {}),
         toDocumentId: documentId,
         ...(from.blockId ? { anchor: from } : {}),
         ...(pending.noteId ? { fromNoteId: pending.noteId } : {}),
+        ...(pending.noteId && pending.noteQuote ? { fromNoteQuote: pending.noteQuote } : {}),
         toAnchor: to,
       });
       broadcastPendingLink(null);
@@ -10660,12 +10661,15 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             className={`pointer-events-auto flex max-w-full items-center gap-1 rounded-[14px] bg-card pr-1 pl-4 shadow-float ${bandBanner ? "min-w-[min(100%,24rem)] py-0.5" : "min-w-0 py-1"}`}
           >
             <span className="min-w-0 py-[3px] text-[12.5px] leading-[18px] text-sand-700">
-              {t("reader.linkingBanner", {
-                // In the band, a shorter quote leaves room for the steps.
-                quote:
-                  pendingLink.anchor.quotedText.slice(0, bandBanner ? 24 : 48) +
-                  (pendingLink.anchor.quotedText.length > (bandBanner ? 24 : 48) ? "…" : ""),
-              })}
+              {/* A link started on a note's card says so (SPEC.md §13). */}
+              {pendingLink.fromNote
+                ? t("reader.linkActivatedBanner")
+                : t("reader.linkingBanner", {
+                    // In the band, a shorter quote leaves room for the steps.
+                    quote:
+                      pendingLink.anchor.quotedText.slice(0, bandBanner ? 24 : 48) +
+                      (pendingLink.anchor.quotedText.length > (bandBanner ? 24 : 48) ? "…" : ""),
+                  })}
             </span>
             {/* The other end can be an annotation or a note (SPEC.md §13):
                 the two full pages list every one, each with Link here. */}
