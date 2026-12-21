@@ -1,10 +1,9 @@
 import type { en } from "@/lib/i18n/dict/signin";
 
 export const zh: Record<keyof typeof en, string> = {
-  heroA: "你的第二大脑。",
-  heroB: "Unitos。",
-  trialLead: "化繁为简，一览全部。",
-  trialOffer: "Unitos Ultra，两个月免费！",
+  heroA: "你的第二大脑",
+  heroB: "Unitos",
+  topLine: "化繁为简，一览全部。",
   ctaTitle: "第一次来？创建你的第一个项目",
   signinTitle: "欢迎回来",
   forgotTitle: "重置密码",
@@ -21,7 +20,7 @@ export const zh: Record<keyof typeof en, string> = {
   google: "使用 Google 继续",
   apple: "使用 Apple 继续",
   accountNote: "登录会创建你的账户，你的项目只属于你。",
-  noCard: "无需银行卡，现在就开始。",
+  noCard: "无需银行卡。免费试用全部功能两个月。",
 
   // The beta notice: opens once per tab when the page loads.
   betaTitle: "Unitos 正处于测试阶段",

@@ -1,16 +1,14 @@
-// The sign-in page (/signin): the front door, on a dark ground — the hero and
-// the sign-in card at the left, written as by hand; the reader deck's tour
-// at the right. zh glossary: dict/common.ts.
+// The sign-in page (/signin): the front door, on the app's off-white ground —
+// the intro, the line across the top, the sign-in card in the left half,
+// the reader deck's tour in the right half. zh glossary: dict/common.ts.
 
 export const en = {
-  // The hero: one sentence. heroB is the name, in clay, with a pen stroke
-  // under it.
-  heroA: "Your Second Brain.",
-  heroB: "Unitos.",
-  // The trial band under the card and the deck, above the plans
-  // (signin/trial-band.tsx): the lead line, then the offer, bigger, sparkling.
-  trialLead: "Make things simple. See everything.",
-  trialOffer: "Unitos Ultra, 2 months free!",
+  // The intro (signin/intro.tsx): two lines at the center of the screen,
+  // huge, in capitals. heroB is the name, in clay.
+  heroA: "Your Second Brain",
+  heroB: "Unitos",
+  // The line across the top of the page, in capitals.
+  topLine: "Make things simple. See everything.",
   ctaTitle: "New here? Start your first project",
   signinTitle: "Welcome back",
   forgotTitle: "Reset your password",
@@ -29,8 +27,8 @@ export const en = {
   google: "Continue with Google",
   apple: "Continue with Apple",
   accountNote: "Sign-in creates your account and keeps your projects yours.",
-  // The line over the card, a drawn arrow from it to the card.
-  noCard: "No card needed. Start now.",
+  // The line under the card.
+  noCard: "No card needed. Try everything for 2 months free.",
 
   // The beta notice: opens once per tab when the page loads. Few words, set
   // large; no model is named. betaBow stands beside the bowing figure above

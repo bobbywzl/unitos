@@ -1737,8 +1737,8 @@ table[data-head="shift"] > * > tr[data-head-row] > * {
 
 /* The sign-in page's display face (signin/page.tsx loads it as --font-hero):
    Noto Serif Display, heaviest weight, condensed — a formal, high-contrast
-   serif for the trial band's offer and the plans, set in capitals with a
-   little tracking. Falls back to Caprasimo. */
+   serif for the intro's two lines and the line across the top, set in
+   capitals with a little tracking. Falls back to Caprasimo. */
 .font-hero {
   font-family: var(--font-hero), var(--font-caprasimo), serif;
   font-weight: 900;
@@ -1747,107 +1747,78 @@ table[data-head="shift"] > * > tr[data-head-row] > * {
 }
 
 /* The sign-in page's handwriting face (signin/page.tsx loads it as
-   --font-hand): Caveat, bold — the hero, the line over the card, the card's
-   title, and the beta notice. Latin only: Chinese takes the system's brush
-   face. */
+   --font-hand): Caveat, bold — the card's title, the line under the card,
+   and the beta notice. Latin only: Chinese takes the system's brush face. */
 .font-hand {
   font-family: var(--font-hand), "Kaiti SC", "STKaiti", "KaiTi", cursive;
   font-weight: 700;
 }
 
-/* The pen stroke under the name in the hero (signin/page.tsx): drawn left
-   to right once, when the page opens. The path's length is 1. Reduced
-   motion shows it drawn. */
-.si-stroke path {
-  stroke-dasharray: 1;
+/* The sign-in page's intro (signin/intro.tsx): the cover holds the page's
+   off-white ground; its two lines fade in, hold, and fade out; the mark at
+   the top left fades in while the lines hold and stays; then the cover
+   fades and comes off. The page's content (.si-after-intro) waits while
+   the document carries data-signin-intro and fades in when it goes. All of
+   it is CSS, so it runs before the script does. Reduced motion: no cover,
+   the mark and the page at once. */
+.si-intro-cover {
+  animation: si-intro-cover 4.1s linear both;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .si-stroke path {
-    animation: si-stroke-draw 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.7s both;
-  }
+.si-intro-words {
+  animation: si-intro-words 4.1s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-@keyframes si-stroke-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
+.si-intro-mark {
+  animation: si-intro-mark 0.8s ease-out 1.35s both;
 }
-
-/* The trial band's offer (signin/trial-band.tsx): the words filled with a
-   clay-to-gold gradient, a light glint sweeping across them every few
-   seconds, a soft clay glow, and four-point stars that twinkle around them,
-   each on its own delay. Reduced motion keeps the fill, the glow, and the
-   stars, still. */
-.si-trial-offer {
-  background-image: linear-gradient(
-    100deg,
-    #d98a52 0%,
-    #efb279 30%,
-    #fff3dc 45%,
-    #efb279 60%,
-    #d98a52 100%
-  );
-  background-size: 250% 100%;
-  background-position: 100% 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 0 18px rgba(217, 138, 82, 0.45));
+.si-after-intro {
+  transition: opacity 0.7s ease;
 }
-.si-trial-star {
-  color: #f6cf95;
-  filter: drop-shadow(0 0 6px rgba(255, 214, 150, 0.9));
-  transform: translate(-50%, -50%);
+html[data-signin-intro="on"] .si-after-intro {
+  opacity: 0;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .si-trial-offer {
-    animation: si-trial-glint 3.2s ease-in-out infinite;
-  }
-  .si-trial-star {
-    opacity: 0;
-    animation: si-trial-twinkle 2.4s ease-in-out infinite;
-  }
-}
-/* The offer is a link to the sign-up email field: it lifts a little and
-   glows brighter under the pointer, and draws a clay ring on keyboard focus. */
-.si-trial-link {
-  cursor: pointer;
-  outline: none;
-}
-.si-trial-link:hover .si-trial-offer {
-  filter: drop-shadow(0 0 26px rgba(217, 138, 82, 0.75));
-}
-.si-trial-link:focus-visible {
-  box-shadow: 0 0 0 2px var(--clay);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .si-trial-link {
-    transition: transform 0.2s ease;
-  }
-  .si-trial-link:hover {
-    transform: scale(1.03);
-  }
-}
-@keyframes si-trial-glint {
-  0% {
-    background-position: 100% 0;
-  }
-  60%,
-  100% {
-    background-position: 0% 0;
-  }
-}
-@keyframes si-trial-twinkle {
+@keyframes si-intro-cover {
   0%,
+  78% {
+    opacity: 1;
+    visibility: visible;
+  }
   100% {
     opacity: 0;
-    transform: translate(-50%, -50%) scale(0.2) rotate(0deg);
+    visibility: hidden;
   }
-  50% {
+}
+@keyframes si-intro-words {
+  0%,
+  4% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  26%,
+  66% {
     opacity: 1;
-    transform: translate(-50%, -50%) scale(1) rotate(90deg);
+    transform: none;
+  }
+  78%,
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@keyframes si-intro-mark {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .si-intro-cover {
+    display: none;
+  }
+  .si-intro-mark {
+    animation: none;
+  }
+  .si-after-intro {
+    transition: none;
   }
 }
 
@@ -1866,37 +1837,26 @@ table[data-head="shift"] > * > tr[data-head-row] > * {
   background-size: 26px 26px;
 }
 
-/* Sign-in card (signin/page.tsx): a sheet of paper on the dark ground, lit
-   from above, held by a strip of tape at its top edge. */
+/* Sign-in card (signin/page.tsx) and the beta notice's card: a sheet of
+   paper on the off-white ground, held by a strip of tape at its top edge.
+   The reader deck's card (signin/reader-deck.tsx) stands the same way. */
 .si-paper {
-  background: linear-gradient(180deg, #fdf8ee, #f7eedd);
+  background: linear-gradient(180deg, #fffdf8, #fdf8ee);
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.7) inset,
-    0 30px 60px -24px rgba(0, 0, 0, 0.75),
-    0 8px 20px -10px rgba(0, 0, 0, 0.5);
+    0 0 0 1px rgba(32, 30, 29, 0.07),
+    0 30px 60px -28px rgba(92, 58, 26, 0.45),
+    0 8px 20px -12px rgba(92, 58, 26, 0.25);
 }
 .si-tape {
   transform: translateX(-50%) rotate(-2.5deg);
-  background: rgba(233, 208, 160, 0.72);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  backdrop-filter: blur(2px);
+  background: rgba(226, 196, 140, 0.78);
+  box-shadow: 0 1px 3px rgba(92, 58, 26, 0.25);
 }
-/* The fall from the front door to the plans story (signin/page.tsx): a
-   tall eased gradient from the dark ground to the plans' cream. */
-.si-to-plans {
-  height: clamp(320px, 55vh, 560px);
-  margin-top: -80px;
-  background: linear-gradient(
-    180deg,
-    #14110d 0%,
-    #1d1812 12%,
-    #3a2f24 30%,
-    #6b5a45 48%,
-    #a8957a 64%,
-    #d4c3a8 80%,
-    #ede0cc 92%,
-    #f5ead8 100%
-  );
+.si-deck-card {
+  box-shadow:
+    0 0 0 1px rgba(32, 30, 29, 0.07),
+    0 30px 60px -28px rgba(92, 58, 26, 0.45),
+    0 8px 20px -12px rgba(92, 58, 26, 0.25);
 }
 
 /* The beta notice's bowing figure (signin/beta-notice.tsx): the figure

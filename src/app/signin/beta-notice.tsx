@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useT } from "@/components/lang-provider";
 import { Logo } from "@/components/logo";
 import { Presence } from "@/components/presence";
+import { INTRO_EVENT, introOn } from "./intro";
 
 // The beta notice on /signin: Unitos is in beta, thanks to every beta user,
 // and every beta account gets Unitos free, with no limit on token usage,
@@ -11,8 +12,9 @@ import { Presence } from "@/components/presence";
 // paper held by a strip of tape, few words set large, the title and the
 // signature in the handwriting face, the signature at the bottom right.
 // Above the card a figure faces the reader and bows in thanks. It opens
-// once per tab (sessionStorage), so the check-your-email step and a mode
-// switch do not show it again; Continue, Escape, or a click outside closes
+// once per tab (sessionStorage), after the intro (signin/intro.tsx) has
+// ended, so the check-your-email step and a mode switch do not show it
+// again; Continue, Escape, or a click outside closes
 // it. Revealed one frame after the page paints, so hydration renders
 // nothing and matches the server. While it is open the document carries
 // data-beta-notice, and NOTICE_EVENT tells the reader deck when that
@@ -81,16 +83,27 @@ export function BetaNotice() {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      if (seen()) return;
+    const show = () => {
+      if (introOn() || seen()) return;
       try {
         sessionStorage.setItem(SEEN_KEY, "1");
       } catch {
         // storage unavailable: showing again next load is the worst case
       }
       setOpen(true);
-    });
-    return () => cancelAnimationFrame(id);
+    };
+    const id = requestAnimationFrame(show);
+    // The intro has ended: the page loads in first, then the notice opens.
+    let wait = 0;
+    const afterIntro = () => {
+      wait = window.setTimeout(show, 700);
+    };
+    window.addEventListener(INTRO_EVENT, afterIntro);
+    return () => {
+      cancelAnimationFrame(id);
+      clearTimeout(wait);
+      window.removeEventListener(INTRO_EVENT, afterIntro);
+    };
   }, []);
 
   // The reader deck's tour waits while the notice is open.

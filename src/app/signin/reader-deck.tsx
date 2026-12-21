@@ -9,6 +9,7 @@ import { NotesFullPageFrame } from "./deck/notes-full-page";
 import { NotesInReaderFrame } from "./deck/notes-in-reader";
 import { OverviewFrame } from "./deck/overview";
 import { ReaderFrame } from "./deck/reader";
+import { INTRO_EVENT, introOn } from "./intro";
 import { STAGE_H, STAGE_W } from "./deck/tour";
 
 // The reader deck (signin/page.tsx): the tour. Eight screens of the app, one
@@ -23,8 +24,8 @@ import { STAGE_H, STAGE_W } from "./deck/tour";
 // scales it to the column, so the layout a cursor was aimed at is the
 // layout at every width. Four screens run a script (deck/tour.tsx); four
 // are looping CSS demos, mounted fresh each time they show and left after
-// one loop. The tour holds while the beta notice is open, while the deck is
-// out of view, and while the tab is hidden. With reduced motion nothing
+// one loop. The tour holds while the intro plays, while the beta notice is
+// open, while the deck is out of view, and while the tab is hidden. With reduced motion nothing
 // moves by itself: each screen shows its last state and the tabs and the
 // buttons still work.
 
@@ -92,14 +93,14 @@ export function ReaderDeck({
     return () => ro.disconnect();
   }, []);
 
-  // The tour plays while the deck is in view, the tab shows, and the beta notice is closed.
+  // The tour plays while the deck is in view, the tab shows, the intro has ended, and the beta notice is closed.
   useEffect(() => {
     const el = view.current;
     if (!el) return;
     let inView = false;
     let was = false;
     const update = () => {
-      const now = inView && !document.hidden && !noticeOpen();
+      const now = inView && !document.hidden && !noticeOpen() && !introOn();
       if (now === was) return;
       was = now;
       if (now) setRun((n) => n + 1);
@@ -115,10 +116,12 @@ export function ReaderDeck({
     io.observe(el);
     document.addEventListener("visibilitychange", update);
     window.addEventListener(NOTICE_EVENT, update);
+    window.addEventListener(INTRO_EVENT, update);
     return () => {
       io.disconnect();
       document.removeEventListener("visibilitychange", update);
       window.removeEventListener(NOTICE_EVENT, update);
+      window.removeEventListener(INTRO_EVENT, update);
     };
   }, []);
 
@@ -131,7 +134,7 @@ export function ReaderDeck({
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap gap-1.5" role="tablist">
+      <div className="mb-3 flex flex-wrap gap-1" role="tablist">
         {tabs.map((label, i) => (
           <button
             key={label}
@@ -139,16 +142,16 @@ export function ReaderDeck({
             role="tab"
             aria-selected={i === slide}
             onClick={() => go(i)}
-            className={`rounded-full px-3 py-1.5 text-xs font-bold transition-colors ${
-              i === slide ? "bg-clay/[0.18] text-[#f3c9a8] ring-1 ring-clay/50" : "text-sand-600 hover:text-ink"
+            className={`rounded-full px-2.5 py-1.5 text-[11.5px] font-bold whitespace-nowrap transition-colors ${
+              i === slide ? "bg-ink text-paper" : "text-sand-700 hover:bg-ink/[0.06] hover:text-ink"
             }`}
           >
             {label}
           </button>
         ))}
       </div>
-      <div className="rounded-3xl bg-gradient-to-b from-clay/35 via-white/10 to-transparent p-px shadow-[0_0_80px_-30px_rgba(217,138,82,0.45)]">
-        <div className="rounded-[23px] bg-[rgba(28,23,18,0.9)] p-3.5 backdrop-blur-xl">
+      <div className="si-deck-card rounded-[22px] bg-card p-3">
+        <div>
           <div ref={view} className="si-deck-view" aria-hidden>
             <div key={`${slide}-${"loop" in screen ? run : 0}`} className="si-deck-scale" style={{ width: STAGE_W, height: STAGE_H }}>
               {"tour" in screen ? (
@@ -159,12 +162,12 @@ export function ReaderDeck({
             </div>
           </div>
           <div className="mt-3 flex items-center gap-2.5">
-            <p className="min-w-0 flex-1 text-[13px] leading-normal text-sand-600 text-pretty">{captions[slide]}</p>
+            <p className="min-w-0 flex-1 pl-1 text-[13px] leading-normal text-sand-800 text-pretty">{captions[slide]}</p>
             <button
               type="button"
               onClick={() => go(slide - 1)}
               aria-label={prevLabel}
-              className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-ink hover:bg-white/[0.18]"
+              className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-ink/[0.07] text-ink hover:bg-ink/[0.14]"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="m15 18-6-6 6-6" />
@@ -174,7 +177,7 @@ export function ReaderDeck({
               type="button"
               onClick={() => go(slide + 1)}
               aria-label={nextLabel}
-              className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-clay text-[#1d1610] hover:brightness-110"
+              className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-clay text-clay-fg hover:brightness-110"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="m9 18 6-6-6-6" />
