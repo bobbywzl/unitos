@@ -1,6 +1,8 @@
 import type { en } from "@/lib/i18n/dict/panels";
 
 export const zh: Record<keyof typeof en, string> = {
+  searchAnnotations: "搜索批注",
+  noAnnotationsMatch: "没有匹配“{query}”的批注。",
   annotationsEmpty: "还没有批注。在阅读器中选中文字即可高亮、评论或链接。",
   annotationsFullPage: "整页批注",
   annotationsFullPageTitle: "整页",
