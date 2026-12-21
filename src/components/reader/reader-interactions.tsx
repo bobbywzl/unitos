@@ -11073,11 +11073,12 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           className={
             split
               ? "flex w-max items-start gap-1.5 [&_nav]:absolute [&_nav]:top-full [&_nav]:left-3 [&_nav]:mt-2 [&_nav]:w-[min(400px,calc(100%-24px))]"
-              : "absolute top-0 left-4 flex w-[min(400px,calc(100%-32px))] flex-col items-start gap-1.5"
+              : "absolute top-0 left-4 flex w-[min(400px,calc(100%-32px))] flex-wrap items-center gap-1.5"
           }
         >
           <ContentsMenu documentId={documentId} open={contentsOpen} onOpenChange={setContentsOpen} inTopMenu={inTopMenu} />
-          {/* Download and History, after Contents (document-actions.tsx). */}
+          {/* Download and History, on Contents' row, right after the
+              button; the list opens under the row (document-actions.tsx). */}
           <DocumentActionsSlot documentId={documentId} look="band" />
         </div>
       </div>

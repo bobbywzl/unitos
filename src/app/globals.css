@@ -4000,7 +4000,7 @@ button.kind-box-name:hover {
 [data-document-actions="band"] .doc-action-label {
   display: none;
 }
-/* On the reader's band, after Contents: round, on the card, as Contents is. */
+/* On the reader's band, beside the Contents button: round, on the card, as Contents is. */
 [data-document-actions="band"] .doc-action {
   height: 34px;
   background: var(--card);

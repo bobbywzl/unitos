@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 
 // Download and History act on the open document, so they stand on the
 // document's own row: the left end of the page editor's toolbar, and the
-// reader's band after Contents. The header (workspace.tsx) owns the two
+// reader's band beside the Contents button. The header (workspace.tsx) owns the two
 // buttons and draws them into the open document's slot; a document with no
 // slot (a recording, slides, a page still loading) keeps them beside its
 // title in the header.
