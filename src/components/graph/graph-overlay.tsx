@@ -144,13 +144,17 @@ export function GraphOverlay({
   // answers, as a row of the panel's list does.
   const [adding, setAdding] = useState(false);
   const linkFromId = adding && selection && "nodeId" in selection ? selection.nodeId : null;
+  // The annotation or the note the new link starts from, chosen in the
+  // panel; null = the document.
+  const [linkFromNoteId, setLinkFromNoteId] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   async function linkTo(documentId: string) {
     if (!linkFromId) return;
     setLinkError(null);
     try {
-      await createLink(linkFromId, documentId, "");
+      await createLink(linkFromId, documentId, "", linkFromNoteId ? { fromNoteId: linkFromNoteId } : {});
       setAdding(false);
+      setLinkFromNoteId(null);
       router.refresh();
     } catch (err) {
       setLinkError(err instanceof Error ? err.message : t("common.requestFailed"));
@@ -161,6 +165,7 @@ export function GraphOverlay({
   const [openLinkId, setOpenLinkId] = useState<string | undefined>(initial?.linkId);
   const select = useCallback((next: LinkSelection | null) => {
     setAdding(false);
+    setLinkFromNoteId(null);
     setOpenLinkId(undefined);
     setSide(next);
   }, []);
@@ -375,6 +380,8 @@ export function GraphOverlay({
             nodes={nodes}
             edges={edges}
             adding={adding}
+            fromNoteId={linkFromNoteId}
+            onFromNoteIdChange={setLinkFromNoteId}
             onAddingChange={setAdding}
             onClose={() => select(null)}
             onOpenDocument={onClose}

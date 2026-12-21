@@ -459,6 +459,19 @@ export type LinkNote = {
   linked: boolean;
 };
 
+/** An annotation or a note that can be a link end, in one document
+    (SPEC.md §13): a row under Add link in the links panel. */
+export type LinkEndChoice = {
+  id: string; // note id
+  documentId: string;
+  kind: AnnotationItem["kind"] | "note";
+  color: string | null; // a highlight's hue
+  text: string; // its own words, clipped
+  /** The words it is anchored to in the document; null = it quotes none there. */
+  quote: string | null;
+  blockId: string | null;
+};
+
 export type GraphEdgeLink = {
   id: string;
   fromDocumentId: string;

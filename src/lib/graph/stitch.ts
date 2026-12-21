@@ -35,9 +35,13 @@ import {
   STITCH_LINKS_PER_PART,
   STITCH_LINKS_PER_PASSAGE,
   STITCH_SOURCES_PER_PART,
+  STITCH_NOTE_LIST_MAX,
+  STITCH_NOTE_TEXT_MAX,
 } from "@/lib/graph/stitch-limits";
+import { noteEnd } from "@/lib/links/note-end";
+import { projectLinkEnds } from "@/lib/links/project-ends";
 import { stitchPrompt, stitchRoutePrompt, stitchSelectPrompt, type StitchDocumentCtx } from "@/lib/prompts/stitch";
-import type { StitchDocument, StitchRemoval, StitchResult } from "@/lib/types";
+import type { LinkEndChoice, StitchDocument, StitchRemoval, StitchResult } from "@/lib/types";
 import { transcriptIsStale } from "@/lib/video/types";
 
 // Stitch (SPEC.md §22): one command over the project's documents, from the
@@ -124,10 +128,15 @@ const outputSchema = z.object({
   reply: z.string().max(STITCH_REPLY_MAX).default(""),
   links: z
     .array(
+      // An end is a block (blockId, with a quote of it) or an annotation or
+      // a note (noteId, its [note N…] alias). A link with neither at an end
+      // is dropped when the links are stored.
       z.object({
-        fromBlockId: z.string().min(1),
+        fromBlockId: z.string().max(80).nullish(),
+        fromNoteId: z.string().max(40).nullish(),
         fromQuote: quote,
-        toBlockId: z.string().min(1),
+        toBlockId: z.string().max(80).nullish(),
+        toNoteId: z.string().max(40).nullish(),
         toQuote: quote,
         reason: z.string().min(1).max(600),
       }),
@@ -1012,6 +1021,20 @@ export async function stitch(input: {
   const wordsAskLinks = commandNamesLinks(input.command, input.history);
   const held = wordsAskLinks ? await heldLinks(docs.map((d) => d.id)) : [];
   const linkByAlias = new Map(held.map((l, i) => [`L${i + 1}`, l]));
+  // The annotations and the notes of the project on the documents read, for
+  // the same command: a link may end on one (SPEC.md §13). Listed only when
+  // the command names links, one short line each (noteLines).
+  const letterOf = new Map(rendered.map((r) => [r.doc.id, r.letter]));
+  const ends = wordsAskLinks
+    ? (
+        await projectLinkEnds(
+          input.notebookId,
+          read.map((r) => r.doc.id),
+          Math.max(4, Math.floor(STITCH_NOTE_LIST_MAX / read.length)),
+        )
+      ).slice(0, STITCH_NOTE_LIST_MAX)
+    : [];
+  const endByAlias = new Map(ends.map((e, i) => [`N${i + 1}`, e]));
 
   // ── The answer pass ──────────────────────────────────────────────────────
   input.onStage?.("answer");
@@ -1029,7 +1052,8 @@ export async function stitch(input: {
           command: input.command,
           selected,
           page: input.page,
-          links: linkLines(held, blockByRef, new Map(rendered.map((r) => [r.doc.id, r.letter]))),
+          links: linkLines(held, blockByRef, letterOf),
+          notes: noteLines(ends, blockByRef, letterOf),
         }),
       },
     ],
@@ -1059,9 +1083,18 @@ export async function stitch(input: {
   // ── Links: block to block across docs, stored recommended ─────────────
   const existing = await db.docLink.findMany({
     where: { fromDocumentId: { in: docs.map((m) => m.id) } },
-    select: { fromBlockId: true, quotedText: true, toDocumentId: true, toBlockId: true },
+    select: { fromBlockId: true, quotedText: true, toDocumentId: true, toBlockId: true, fromNoteId: true, toNoteId: true },
   });
-  const seen = new Set(existing.map((l) => `${l.fromBlockId}|${l.quotedText}|${l.toBlockId ?? l.toDocumentId}`));
+  const seen = new Set(
+    existing.map((l) =>
+      [
+        l.fromBlockId,
+        l.quotedText,
+        l.toBlockId ?? l.toDocumentId,
+        ...(l.fromNoteId || l.toNoteId ? [l.fromNoteId ?? "", l.toNoteId ?? ""] : []),
+      ].join("|"),
+    ),
+  );
   let linkCount = 0;
   // A passage takes few links (STITCH_LINKS_PER_PASSAGE): the model lists
   // the strongest first, and the rest of a passage's links are left out.
@@ -1072,53 +1105,96 @@ export async function stitch(input: {
   // other document, so a command's links never crowd into one part.
   const partOf = partsOfBlocks(rendered.map((r) => r.blocks));
   const perPart = new Map<string, number>();
+  // An annotation or a note takes one link to one other document.
+  const perNote = new Set<string>();
   for (const link of proposed) {
     if (linkCount >= MAX_LINKS) break;
-    const from = resolveQuote(blockByRef, link.fromBlockId, link.fromQuote);
-    const to = resolveQuote(blockByRef, link.toBlockId, link.toQuote);
-    if (!from || !to || from.documentId === to.documentId) continue;
+    const fromNote = noteEndOf(endByAlias, link.fromNoteId);
+    const toNote = noteEndOf(endByAlias, link.toNoteId);
+    // An end that names an annotation or a note is that one: its quote is
+    // its own anchor, never a quote the model wrote. A note alias that
+    // names none drops the link.
+    if ((link.fromNoteId && !fromNote) || (link.toNoteId && !toNote)) continue;
+    const from = fromNote
+      ? await noteAnchor(fromNote, blockByRef)
+      : link.fromBlockId
+        ? resolveQuote(blockByRef, link.fromBlockId, link.fromQuote)
+        : null;
+    const to = toNote
+      ? await noteAnchor(toNote, blockByRef)
+      : link.toBlockId
+        ? resolveQuote(blockByRef, link.toBlockId, link.toQuote)
+        : null;
+    const fromDocumentId = fromNote?.documentId ?? from?.documentId;
+    const toDocumentId = toNote?.documentId ?? to?.documentId;
+    if (!fromDocumentId || !toDocumentId || fromDocumentId === toDocumentId) continue;
+    // A link with no annotation and no note joins two passages.
+    if ((!fromNote && !from) || (!toNote && !to)) continue;
+    // The from end always carries an anchor (the row needs one): an
+    // annotation or a note that quotes no words stands on the document's
+    // first block with words, as a link drawn in the graph does (fromWhole).
+    const fromWhole = !from;
+    const first = fromWhole ? rendered.find((r) => r.doc.id === fromDocumentId)?.blocks[0] : undefined;
+    const fromAnchor = from ?? (first ? resolvedAt(first, 0, first.text.length) : null);
+    if (!fromAnchor) continue;
     // A link joins two passages by meaning. The same text twice is a copy,
     // not a link.
-    if (sameText(from.quotedText, to.quotedText)) continue;
-    const key = `${from.blockId}|${from.quotedText}|${to.blockId}`;
+    if (from && to && sameText(from.quotedText, to.quotedText)) continue;
+    const key = [
+      fromAnchor.blockId,
+      fromAnchor.quotedText,
+      to?.blockId ?? toDocumentId,
+      ...(fromNote || toNote ? [fromNote?.id ?? "", toNote?.id ?? ""] : []),
+    ].join("|");
     if (seen.has(key)) continue;
+    const noteKeys = [
+      ...(fromNote ? [`${fromNote.id}|${toDocumentId}`] : []),
+      ...(toNote ? [`${toNote.id}|${fromDocumentId}`] : []),
+    ];
+    if (noteKeys.some((k) => perNote.has(k))) continue;
     // Every link of a command makes a different point: a link whose two
     // passages overlap the two passages of a link kept before it is left out.
-    if (kept.some((k) => overlappingLinks(k, { from, to }))) continue;
-    if (
-      (perPassage.get(from.blockId) ?? 0) >= STITCH_LINKS_PER_PASSAGE ||
-      (perPassage.get(to.blockId) ?? 0) >= STITCH_LINKS_PER_PASSAGE
-    )
-      continue;
+    if (from && to && kept.some((k) => overlappingLinks(k, { from, to }))) continue;
+    // The passage and part limits count the passages the model chose: an
+    // annotation's or a note's own anchor is the reader's choice.
+    const passages = [...(from && !fromNote ? [from.blockId] : []), ...(to && !toNote ? [to.blockId] : [])];
+    if (passages.some((id) => (perPassage.get(id) ?? 0) >= STITCH_LINKS_PER_PASSAGE)) continue;
     const partKeys = [
-      [partOf.get(from.blockId), to.documentId],
-      [partOf.get(to.blockId), from.documentId],
+      ...(from && !fromNote ? [[partOf.get(from.blockId), toDocumentId]] : []),
+      ...(to && !toNote ? [[partOf.get(to.blockId), fromDocumentId]] : []),
     ].flatMap(([part, other]) => (part ? [`${part}|${other}`] : []));
     if (partKeys.some((k) => (perPart.get(k) ?? 0) >= STITCH_LINKS_PER_PART)) continue;
     for (const k of partKeys) perPart.set(k, (perPart.get(k) ?? 0) + 1);
-    perPassage.set(from.blockId, (perPassage.get(from.blockId) ?? 0) + 1);
-    perPassage.set(to.blockId, (perPassage.get(to.blockId) ?? 0) + 1);
+    for (const id of passages) perPassage.set(id, (perPassage.get(id) ?? 0) + 1);
+    for (const k of noteKeys) perNote.add(k);
     seen.add(key);
-    kept.push({ from, to });
+    if (from && to) kept.push({ from, to });
     await db.docLink.create({
       data: {
         recommended: true,
         reason: link.reason.trim(),
         createdById: input.userId,
-        fromDocumentId: from.documentId,
-        fromBlockId: from.blockId,
-        startOffset: from.startOffset,
-        endOffset: from.endOffset,
-        quotedText: from.quotedText,
-        prefix: from.prefix,
-        suffix: from.suffix,
-        toDocumentId: to.documentId,
-        toBlockId: to.blockId,
-        toStartOffset: to.startOffset,
-        toEndOffset: to.endOffset,
-        toQuotedText: to.quotedText,
-        toPrefix: to.prefix,
-        toSuffix: to.suffix,
+        fromDocumentId,
+        fromBlockId: fromAnchor.blockId,
+        startOffset: fromAnchor.startOffset,
+        endOffset: fromAnchor.endOffset,
+        quotedText: fromAnchor.quotedText,
+        prefix: fromAnchor.prefix,
+        suffix: fromAnchor.suffix,
+        fromWhole,
+        ...(fromNote ? { fromNoteId: fromNote.id } : {}),
+        toDocumentId,
+        ...(toNote ? { toNoteId: toNote.id } : {}),
+        ...(to
+          ? {
+              toBlockId: to.blockId,
+              toStartOffset: to.startOffset,
+              toEndOffset: to.endOffset,
+              toQuotedText: to.quotedText,
+              toPrefix: to.prefix,
+              toSuffix: to.suffix,
+            }
+          : {}),
       },
     });
     linkCount++;
@@ -1223,6 +1299,37 @@ export function linkLines(links: HeldLink[], blockByRef: Map<string, DocBlock>, 
       .map((q) => `"${clip(q, STITCH_LINK_QUOTE_MAX)}"`);
     return `[link L${i + 1}] ${from} to ${to}${l.recommended ? " (recommended)" : ""}${said ? `: ${clip(said, 160)}` : ""}${quotes.length > 0 ? ` | ${quotes.join(" | ")}` : ""}`;
   });
+}
+
+/** One line an annotation or a note, under its alias (N1, N2): annotation
+    or note, the block it is anchored to (or the document's letter when it
+    quotes no words there), its own words, and the first words it quotes. */
+export function noteLines(ends: LinkEndChoice[], blockByRef: Map<string, DocBlock>, letterOf: Map<string, string>): string[] {
+  return ends.map((e, i) => {
+    const block = e.blockId ? blockByRef.get(e.blockId)?.alias : undefined;
+    const at = block ? `on ${block}` : `in ${letterOf.get(e.documentId) ?? "?"}`;
+    const quote = e.quote ? ` | "${clip(e.quote, STITCH_LINK_QUOTE_MAX)}"` : "";
+    return `[note N${i + 1}] ${e.kind === "note" ? "note" : "annotation"} ${at}: ${clip(e.text, STITCH_NOTE_TEXT_MAX)}${quote}`;
+  });
+}
+
+/** The annotation or the note an alias names: N3, [note N3], note N3. */
+function noteEndOf(endByAlias: Map<string, LinkEndChoice>, ref: string | null | undefined): LinkEndChoice | null {
+  if (!ref) return null;
+  const alias = ref.trim().replace(/^\[?note\s+/i, "").replace(/\]$/, "").toUpperCase();
+  return endByAlias.get(alias) ?? null;
+}
+
+/** The anchor of an annotation or a note in its document (lib/links/
+    note-end.ts), checked against the blocks read: the stored quote is the
+    text at the stored offsets, or the end is the annotation or the note
+    alone. */
+async function noteAnchor(end: LinkEndChoice, blockByRef: Map<string, DocBlock>): Promise<Resolved | null> {
+  const anchor = (await noteEnd(end.id, end.documentId))?.anchor;
+  const block = anchor ? blockByRef.get(anchor.blockId) : undefined;
+  if (!anchor || !block) return null;
+  if (block.text.slice(anchor.startOffset, anchor.endOffset) !== anchor.quotedText) return null;
+  return resolvedAt(block, anchor.startOffset, anchor.endOffset);
 }
 
 type Part = z.infer<typeof partSchema>;

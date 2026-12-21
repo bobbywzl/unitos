@@ -3,6 +3,7 @@ import { annotationKind } from "@/lib/annotations/kind";
 import { clipWords, markdownPreview } from "@/lib/markdown-preview";
 import { contentsEntries, headingContents } from "@/lib/contents";
 import { partAt, type LinkPart } from "@/lib/graph/link-parts";
+import { ownWords } from "@/lib/links/project-ends";
 import { isStitchLink } from "@/lib/links/stitch-link";
 import type { GeneratedDocumentView, GraphEdge, GraphNode, LinkNote, RecommendedLinkView } from "@/lib/types";
 
@@ -232,17 +233,6 @@ async function linkParts(
   };
 }
 
-/** A note's words without the quotes it holds (the quote lines of its
-    markdown): the end shows the quote already. The whole text when the note
-    is only quotes. */
-function ownWords(content: string): string {
-  const own = content
-    .split("\n")
-    .filter((line) => !line.trimStart().startsWith(">"))
-    .join("\n");
-  return own.trim() ? own : content;
-}
-
 type EndsRow = {
   fromDocumentId: string;
   fromBlockId: string;
@@ -348,8 +338,10 @@ async function linkEnds(
       (legacy.includes(link) && orderOf.get(link.fromBlockId) === firstOrder.get(link.fromDocumentId));
     return {
       fromWhole,
-      // A whole document's end sits on the title: an annotation there is not the link's.
-      fromNotes: fromWhole ? [] : at(link.fromBlockId, link.startOffset, link.endOffset, link.fromNoteId),
+      // A whole document's end sits on the title: an annotation there is not
+      // the link's. The annotation or the note the link was made with is:
+      // one that quotes no words is the end, with the document.
+      fromNotes: fromWhole ? at(null, null, null, link.fromNoteId) : at(link.fromBlockId, link.startOffset, link.endOffset, link.fromNoteId),
       toNotes: at(link.toBlockId, link.toStartOffset, link.toEndOffset, link.toNoteId),
     };
   };

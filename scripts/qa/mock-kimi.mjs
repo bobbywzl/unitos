@@ -260,6 +260,13 @@ function buildResponse(all) {
       one && two
         ? [{ fromBlockId: one.id, fromQuote: one.text.slice(0, 60), toBlockId: two.id, reason: "Mock: both passages make the same claim." }]
         : [];
+    // An annotation or a note is listed: one more link, from the first one
+    // noteListed to the first paragraph of another document.
+    const noteListed = /\[note (N\d+)\] (?:annotation|note) (?:on|in) ([A-Z]+)/.exec(all);
+    if (noteListed) {
+      const other = firstParagraph.find((b) => b && !b.id.startsWith(noteListed[2]));
+      if (other) links.push({ fromNoteId: noteListed[1], toBlockId: other.id, toQuote: other.text.slice(0, 60), reason: "Mock: the passage answers the annotation." });
+    }
     const outside = /MOCK-OUTSIDE:(\S+)/.exec(command)?.[1];
     if (one && outside) links.push({ fromBlockId: one.id, toBlockId: outside, reason: "Mock: a link to a block that was not read." });
     const parts = [];

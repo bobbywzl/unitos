@@ -557,6 +557,11 @@ export const en = {
   linkOpenEnd: "Open in reader",
   linkEndWholeDocument: "Whole document",
   linkPickQuote: "Specific quote",
+  linkAddFrom: "From",
+  linkEndDocument: "Document",
+  linkEndAnnotation: "Annotation",
+  linkEndNote: "Note",
+  linkEndChoices: "Annotations and notes",
   linkDescription: "Description",
   // Translation (SPEC.md §19)
   documentIsIn: "This document is in {language}.",
