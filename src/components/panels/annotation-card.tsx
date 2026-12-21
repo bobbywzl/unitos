@@ -2,13 +2,15 @@
 
 import { formatTimeRange } from "@/lib/video/types";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { AnnotationItem } from "@/lib/types";
 import { referenceContent, type AnnotationReference } from "@/lib/annotation-reference";
 import { ANNOTATION_KIND_KEY, annotationKindColor } from "@/lib/annotations/kind";
 import type { TKey } from "@/lib/i18n/dictionaries";
 import { markdownPreview } from "@/lib/markdown-preview";
-import { useGist } from "@/lib/gist-client";
+import { useGist, useWrittenGist } from "@/lib/gist-client";
+import { gistAsTitle } from "@/lib/note-title";
+import { LongBody } from "@/components/long-body";
 import { stripSimplifyMarkers } from "@/lib/sentences";
 import { requestConversation } from "@/lib/assistant/open-conversation";
 import { useCollab } from "@/components/collab/collab-context";
@@ -339,6 +341,26 @@ export function AnnotationCard({
     anchored to. The anchored words themselves are the quote symbol in the
     card's head. */
 export function AnnotationBody({ annotation: a }: { annotation: AnnotationItem }) {
+  // A long body opens on a preview with More (long-body.tsx), under its
+  // gist: one line that says what the body says (SPEC.md §6), asked for once
+  // the body is long. A highlight's body is its quote and takes no gist.
+  const [long, setLong] = useState(false);
+  const summary = annotationSummary(a);
+  const written = useWrittenGist(a.id, a.gist, summary, long && a.kind !== "highlight");
+  const gist = long && a.kind !== "highlight" ? gistAsTitle(written, summary) : "";
+  // A gist that is the body's own first words would say them twice.
+  const lead = summary.toLowerCase().startsWith(gist.toLowerCase()) ? "" : gist;
+  return (
+    <>
+      {lead && <p className="long-body-lead">{lead}</p>}
+      <LongBody onLong={setLong}>
+        <AnnotationText annotation={a} />
+      </LongBody>
+    </>
+  );
+}
+
+function AnnotationText({ annotation: a }: { annotation: AnnotationItem }) {
   const t = useT();
   const lost =
     a.orphaned && a.quotedText && a.quotedText !== a.content ? (

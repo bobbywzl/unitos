@@ -16,6 +16,7 @@ import { PinButton } from "@/components/pin-button";
 import { Markdown } from "@/components/markdown";
 import { clipWords, markdownPreview } from "@/lib/markdown-preview";
 import { useWrittenGist } from "@/lib/gist-client";
+import { LongBody } from "@/components/long-body";
 import { useIsMergeTarget, type HandleProps } from "@/components/sortable";
 import { quoteLanded, useNoteDrop } from "@/components/use-note-drop";
 import { referenceMarkdownForDrop } from "@/components/outline/reference-drop";
@@ -1240,8 +1241,11 @@ const NoteCardBody = memo(function NoteCardBody({
               <Highlight text={title} needle={hit} />
             </h3>
           )}
-          {/* A checklist item's box ticks without opening the editor. */}
+          {/* A checklist item's box ticks without opening the editor. A long
+              body opens on a preview with More (long-body.tsx); a pending
+              note in the tray keeps its own three lines. */}
           {parts.body.trim() !== "" && (
+            <LongBody whole={Boolean(hit) || clamp}>
             <Markdown
               breaks
               highlight={hit}
@@ -1267,6 +1271,7 @@ const NoteCardBody = memo(function NoteCardBody({
             >
               {parts.body}
             </Markdown>
+            </LongBody>
           )}
           {author && (
             <div className="mt-1.5">
