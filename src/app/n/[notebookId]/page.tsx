@@ -53,6 +53,7 @@ import { ReaderInteractions } from "@/components/reader/reader-interactions";
 import { ensureBlockIds, isOlderBlankDocument, richTextFromBlocks } from "@/lib/docs/blocks";
 import { readPageSetup, type RichNode } from "@/lib/docs/schema";
 import { figureMedia, importShared } from "@/lib/docs/server";
+import { giveGeneratedRichText } from "@/lib/docs/generated";
 import { syncRichText } from "@/lib/docs/sync";
 import type { DocsMedia, Imported } from "@/components/docs/docs-editor";
 import { PaneDocumentSelect, ReaderPanes, type ReaderViewKind } from "@/components/reader/reader-panes";
@@ -433,6 +434,17 @@ export default async function NotebookPage(props: {
         include: { blocks: { orderBy: { order: "asc" } }, video: true },
       });
       if (!document) return null;
+    }
+    // A generated document made before it opened in the page editor holds
+    // only blocks: it gets its rich text once, on this open (SPEC.md §29).
+    if (!document.richText && document.generatedCommand !== null && myRole !== "viewer") {
+      if (await giveGeneratedRichText(documentId, user!.id)) {
+        document = await db.document.findUnique({
+          where: { id: documentId },
+          include: { blocks: { orderBy: { order: "asc" } }, video: true },
+        });
+        if (!document) return null;
+      }
     }
     // A document with rich text sends the media of its figure objects and
     // its PDF's page labels (an import, or a copy of one: SPEC.md §30): only
