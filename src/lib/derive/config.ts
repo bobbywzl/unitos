@@ -278,10 +278,17 @@ export const STITCH_DEADLINE_MS = 270_000;
 // Extract's clock (SPEC.md §4), the same as Stitch's: the route allows 300
 // seconds, and past this the run stops and says it ran out of time.
 export const DISTILL_DEADLINE_MS = 270_000;
-// The assistant at Project scope (SPEC.md §7, lib/assistant/project-reading.ts):
-// a project with more document text than this is read the way Stitch reads
-// it, through the skeletons, for each message; under it the digest goes whole.
-export const ASSISTANT_WHOLE_THRESHOLD = STITCH_WHOLE_THRESHOLD;
+// The assistant at Project scope (SPEC.md §7) reads every document whole, in one prompt,
+// while the documents' text stays under this many tokens, as
+// estimatedTokens counts them (lib/assistant/project-reading.ts): about 20
+// documents of 15 pages each. The model takes 1,000,000 tokens; the rest is
+// room for what the reader made, the conversation, and the answer. The
+// documents are the first context layer, kept for an hour
+// (lib/assistant/context.ts): the first message of the hour pays for them
+// in full (Claude Sonnet 5.5: about $1.30 at the limit), every later
+// message reads them at a twentieth of the price (about $0.03). Past the
+// limit a message reads the blocks the reading passes pick for it.
+export const ASSISTANT_WHOLE_TOKENS = 320_000;
 
 // The skeleton of a document (SPEC.md §22): the document collapsed for
 // Stitch — a gist, one summary per part of the contents, one line per
