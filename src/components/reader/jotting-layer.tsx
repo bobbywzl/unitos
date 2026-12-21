@@ -70,9 +70,6 @@ const COLOR_KEY: Record<JotColor, TKey> = {
   plum: "reader.colorPlum",
 };
 
-function slotKey(blockId: string, layer: "core" | null): string {
-  return layer ? `core:${blockId}` : blockId;
-}
 
 function shownOf(jotting: StoredJotting): Shown {
   return { ...jotting, d: jottingPathD(jotting.points, jotting.width), bounds: jottingBounds(jotting.points) };
@@ -82,14 +79,12 @@ function drawn(el: Element): boolean {
   return el.getClientRects().length > 0;
 }
 
-/** The element a stroke's block draws as now; null while it is not drawn. */
+/** The element a stroke's block draws as now; null while it is not drawn.
+    A stroke drawn on a block's core (layer "core", the Collapse view Unitos
+    had until 2026-12) draws on its block: the stored row is never rewritten. */
 function blockElement(container: HTMLElement, stroke: { blockId: string; blockOrder: number; layer: "core" | null }) {
   const id = CSS.escape(stroke.blockId);
-  const el = container.querySelector<HTMLElement>(
-    stroke.layer === "core"
-      ? `[data-collapsed][data-block-id="${id}"]`
-      : `[data-block-id="${id}"]:not([data-collapsed]), [data-edit-block="${id}"]`,
-  );
+  const el = container.querySelector<HTMLElement>(`[data-block-id="${id}"], [data-edit-block="${id}"]`);
   if (el) return drawn(el) ? el : null;
   // The block is gone (the document was parsed again): the stroke takes the
   // block now at the same place in the order, so it is never left undrawn.
@@ -152,7 +147,7 @@ function blockAt(container: HTMLElement, target: Element | null, y: number) {
     el,
     blockId,
     blockOrder: Math.max(0, all.indexOf(el)),
-    layer: el.hasAttribute("data-collapsed") ? ("core" as const) : null,
+    layer: null,
   };
 }
 
@@ -275,7 +270,7 @@ export function JottingLayer({
       const next = new Map<string, Slot>();
       let changed = false;
       for (const stroke of strokesRef.current.values()) {
-        const key = slotKey(stroke.blockId, stroke.layer);
+        const key = stroke.blockId;
         if (next.has(key)) continue;
         const el = blockElement(pane, stroke);
         if (!el) continue;
@@ -312,8 +307,8 @@ export function JottingLayer({
     };
     pane.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", soon);
-    // The cards beside the article and the collapsed view move blocks without
-    // changing the article's size: a slow look catches those.
+    // The cards beside the article move blocks without changing the
+    // article's size: a slow look catches those.
     const slow = setInterval(soon, 1500);
     return () => {
       observer.disconnect();
@@ -427,7 +422,7 @@ export function JottingLayer({
       const hit: Shown[] = [];
       for (const stroke of strokesRef.current.values()) {
         if (stroke.userId !== myId || d.erased.includes(stroke)) continue;
-        const slot = slotsRef.current.get(slotKey(stroke.blockId, stroke.layer));
+        const slot = slotsRef.current.get(stroke.blockId);
         if (!slot) continue;
         const shift = jottingShift(stroke.bounds, stroke.aspect, slot.aspect);
         const ux = (x - slot.x) / slot.s;
@@ -554,7 +549,7 @@ export function JottingLayer({
       void _path;
       queueJotOps(place, [{ op: "add", jotting }]);
       setSlots((before) => {
-        const key = slotKey(stroke.blockId, stroke.layer);
+        const key = stroke.blockId;
         if (before.has(key)) return before;
         const next = new Map(before);
         next.set(key, d.slot);
@@ -608,7 +603,7 @@ export function JottingLayer({
 
   const paths: React.ReactNode[] = [];
   for (const stroke of strokes.values()) {
-    const slot = slots.get(slotKey(stroke.blockId, stroke.layer));
+    const slot = slots.get(stroke.blockId);
     if (!slot) continue;
     const shift = jottingShift(stroke.bounds, stroke.aspect, slot.aspect);
     paths.push(

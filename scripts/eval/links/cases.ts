@@ -15,6 +15,16 @@ import type { ReaderProfileCtx } from "@/lib/prompts/types";
     number in the document (fixture name, block number). */
 export type HeldCase = { from: [string, number]; to: [string, number]; reason: string; recommended?: boolean };
 
+/** An annotation or a note on a block: the reader's own (written) or a
+    tool's output. quote: the words of the block it stands on. */
+export type NoteCase = {
+  kind: "note" | "comment" | "explain" | "simplify" | "analyze";
+  written: boolean;
+  on: [string, number];
+  text: string;
+  quote?: string;
+};
+
 export type LinkCase = {
   id: string;
   documents: string[];
@@ -22,6 +32,7 @@ export type LinkCase = {
   profile?: ReaderProfileCtx;
   history?: { role: "user" | "assistant"; content: string }[];
   held?: HeldCase[];
+  notes?: NoteCase[];
   // The fewest links a good answer makes, and the most. The command's cap
   // (STITCH_LINKS_MAX) holds above every case's most.
   least: number;
@@ -106,6 +117,23 @@ export const CASES: LinkCase[] = [
     ],
     least: 3,
     good: MERIDIAN_GOOD + " The project already holds the capital spending link and the list price against revenue per unit link. Every new link makes a point neither of those makes: no link between the same two passages, and no second link on capital spending against the 12 percent promise.",
+  },
+  {
+    id: "meridian-notes",
+    documents: MERIDIAN,
+    command: "Link my notes to what the other documents say.",
+    profile: INVESTOR,
+    notes: [
+      { kind: "comment", written: true, on: ["meridian-call-2023", 8], text: "Lowest ever? Check how they count it. Something feels off.", quote: "Churn was 2 percent, the lowest in our history." },
+      { kind: "note", written: true, on: ["meridian-analyst-memo", 5], text: "I doubt this. Do customers stay because they like it, or because they cannot leave?", quote: "the low churn figure shows that customers love the product" },
+      { kind: "comment", written: true, on: ["meridian-call-2021", 17], text: "Hold them to this date.", quote: "Not before 2025." },
+      { kind: "explain", written: false, on: ["meridian-call-2021", 7], text: "Capital spending is money spent on long-lived assets such as data centres. Here it was $230 million, 11 percent of revenue, and management expects to keep it under 12 percent through 2024." },
+      { kind: "explain", written: false, on: ["meridian-call-2023", 7], text: "Revenue per unit of compute is how much the company earns for each unit of computing it sells. It rose 9 percent because older discounted contracts ended, not because the price list changed." },
+      { kind: "simplify", written: false, on: ["meridian-trade-article", 3], text: "Vendors kept their public prices the same. They signed customers to three-year deals with big discounts. Those deals are ending, and the new deals have smaller discounts, so customers pay more." },
+      { kind: "analyze", written: false, on: ["meridian-analyst-memo", 7], text: "The passage states a breakeven: a region loses money below about 60 percent utilisation and earns above 40 percent margin past 80 percent." },
+    ],
+    least: 3,
+    good: MERIDIAN_GOOD + " Three notes are the reader's own: a doubt about the 2 percent churn figure (answered by the change of the churn test to twelve months in the same call's later answer, by the 2021 test of 90 days, and by the customer who still counts as active), a doubt that low churn means customers love the product (answered by the customer who says they are stuck, and by the 18 months a move takes), and a date to hold management to (broken by Singapore and Osaka in 2023). A good set links each of the reader's three notes to the passage in another document that answers it, first. Four lines are a tool's output that restates its passage: a link should end on the passage, not on the tool's line. A link that ends on an (AI) line is a fault unless nothing else carries the idea.",
   },
   {
     id: "markets-open",

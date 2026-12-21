@@ -77,19 +77,15 @@ export function layMarginChips(): void {
       chipResize.observe(parent);
       const right = parent.getBoundingClientRect().right;
       const room = (chip.closest("[data-reader-root]")?.getBoundingClientRect().right ?? window.innerWidth) - right - 8;
-      // The block's Collapse button stands at its first line's right.
-      const first = chip.offsetTop < 26 && parent.querySelector(":scope > [data-track^='collapse-']") !== null;
-      const start = first ? 28 : 0;
+      const start = 0;
       if (parent !== row.parent || Math.abs(chip.offsetTop - row.top) >= 4) {
         row = { parent, top: chip.offsetTop, x: start, y: 0 };
       }
       const width = chip.offsetWidth + 4;
       if (row.x > start && row.x + width > room) row = { ...row, x: start, y: row.y + 19 };
       // A chip wider than the margin (a match's label on a phone) moves left
-      // until it ends inside the screen; beside the block's Collapse button
-      // it goes a row down first.
+      // until it ends inside the screen.
       if (row.x + chip.offsetWidth > room) {
-        if (start > 0 && row.y === 0) row = { ...row, y: 19 };
         row = { ...row, x: Math.min(row.x, room - chip.offsetWidth) };
       }
       const at = `${row.x}px`;

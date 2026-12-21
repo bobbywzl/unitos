@@ -102,8 +102,8 @@ function blockElement(container: HTMLElement, blockId: string): HTMLElement | nu
   const id = CSS.escape(blockId);
   const el = container.querySelector<HTMLElement>(`[data-block-id="${id}"], [data-edit-block="${id}"]`);
   if (!el || el.getClientRects().length > 0) return el;
-  // A block the page editor's collapsed view does not draw (SPEC.md §28):
-  // the nearest block drawn before it, its core.
+  // A block that is not drawn (under a folded heading): the nearest block
+  // drawn before it.
   const blocks = Array.from(container.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
   for (let i = blocks.indexOf(el) - 1; i >= 0; i--) if (blocks[i].getClientRects().length > 0) return blocks[i];
   return el;

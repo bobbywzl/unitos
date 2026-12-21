@@ -164,7 +164,7 @@ function landing(edit: FloatingEdit, width: number): Pos {
 }
 
 /** The top, on screen, under the page editor's header and its Unitos row
-    (Read aloud, Collapse), in the pane at x: the header stands over the
+    (Read aloud), in the pane at x: the header stands over the
     pane's cards, so a card that lands higher has its head hidden and the
     row's buttons on its words. 0 in a pane with no page editor. */
 function underDocsHeader(x: number): number {

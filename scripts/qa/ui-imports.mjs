@@ -11,8 +11,8 @@
 // (typing in a highlight, Suggesting, two tabs), AUDIT (the design's
 // section 5 checklist, as a Google Docs reader checks it), AI (the Unitos
 // tools, annotations, and notes on an import's text), and round 11's
-// COLLAPSE (Collapse in the page editor), TRANSLATE (translations and key
-// terms), and COPY (downloads and Make a copy).
+// TRANSLATE (translations and key terms) and COPY (downloads and Make a
+// copy).
 //
 // A check waits for the state it checks (a mark, a toolbar, a saved copy, a
 // scroll position), never a fixed time, and a scroll puts a position exactly
@@ -22,7 +22,7 @@
 // evidences.
 //
 // Usage:
-//   node scripts/qa/ui-imports.mjs [R1 R3 … C2 EDIT AUDIT AI COLLAPSE TRANSLATE COPY] [--theme light|dark|both] [--keep] [--once]
+//   node scripts/qa/ui-imports.mjs [R1 R3 … C2 EDIT AUDIT AI TRANSLATE COPY] [--theme light|dark|both] [--keep] [--once]
 // With nothing named, everything runs. --once skips the run alone. Env: BASE
 // (default http://localhost:3111), SHOT_DIR (screenshots; default
 // <tmp>/ui-imports), CHROME (default /opt/pw-browsers/chromium),
@@ -3178,193 +3178,6 @@ RISKS.AI = async (theme) => {
     } else fail("AI", `(${theme}) a click on the SVG chart opens Analyze`, "no Analyze");
   }
   await close();
-};
-
-// COLLAPSE: Collapse (SPEC.md §28) in the page editor: the paper and the web
-// page collapsed and read whole again; each unit one core in its place (a
-// list's lines one, a table one), headings and figures as they are, the
-// rich text unchanged; a unit read whole and folded again by its button; a
-// highlight on a core after a reload; the jumps into a collapsed unit (a
-// part lands on the core, a jump to words reads the unit whole, in Editing
-// a jump to a core's highlight flashes the unit's lines); Editing turns
-// Collapse off.
-function collapsedView() {
-  const prose = document.querySelector(".docs-prose");
-  const shown = (el) => el.getClientRects().length > 0;
-  const cores = [...prose.querySelectorAll('.docs-core-slot[data-docs-core="core"]')];
-  if (cores.length === 0) return null;
-  // Each hidden node and the cores drawn right before it: its unit's.
-  const units = [...prose.querySelectorAll(".docs-core-hidden")].map((el) => {
-    let n = 0;
-    for (let w = el.previousElementSibling; w?.classList.contains("ProseMirror-widget"); w = w.previousElementSibling) if (w.dataset.docsCore === "core") n++;
-    return { tag: el.querySelector("table") ? "TABLE" : el.tagName, lines: el.querySelectorAll("li").length, cores: n };
-  });
-  const headings = [...prose.querySelectorAll("h1, h2, h3, h4, h5, h6")];
-  const figures = [...prose.querySelectorAll(".docs-figure")];
-  return {
-    cores: cores.length,
-    units: units.length,
-    oneEach: units.every((u) => u.cores === 1),
-    lists: units.filter((u) => u.tag === "UL" || u.tag === "OL").map((u) => `${u.lines} lines, ${u.cores} core`),
-    tables: units.filter((u) => u.tag === "TABLE").map((u) => `${u.cores} core`),
-    headings: `${headings.filter(shown).length} of ${headings.length} shown`,
-    figures: `${figures.filter(shown).length} of ${figures.length} shown`,
-    hiddenHeadings: headings.filter((h) => h.closest(".docs-core-hidden")).length,
-    hiddenFigures: figures.filter((f) => f.closest(".docs-core-hidden") || !shown(f)).length,
-    pages: [...prose.querySelectorAll(".docs-core-pages[data-page-label]")].map((e) => e.dataset.pageLabel).slice(0, 5),
-    first: cores[0].textContent.slice(0, 60),
-  };
-}
-RISKS.COLLAPSE = async (theme) => {
-  for (const kind of ["pdf", "url"]) {
-    const added = await fresh(kind, `-collapse${theme[0]}`);
-    const { page, close } = await newPage(theme, { risk: "COLLAPSE" });
-    await open(page, ctx.notebookId, added.id);
-    const words = await page.evaluate(() => window.__docsEditor.state.doc.textContent);
-    const rev = (await documentRow(added.id)).richTextRev;
-    // For the jumps below (the PDF): a highlight in a paragraph's words, and
-    // a part of the contents that starts there, stored as Generate contents
-    // stores it (the mock's parts start at headings, which never collapse).
-    const opening = kind === "pdf" ? (await rowsOf(added.id)).find((r) => r.type === "PARAGRAPH" && r.text.startsWith("Recurrent neural networks")) : null;
-    let inWords = null;
-    if (opening) {
-      await db.document.update({ where: { id: added.id }, data: { contents: [{ title: "Recurrent models", blockId: opening.id, level: 1 }] } });
-      const r = await find(page, "Recurrent neural networks");
-      inWords = r ? ((await highlight(page, added.id, r.from, r.to))[0] ?? null) : null;
-      await calm(page);
-    }
-    const button = page.locator('[data-track="collapse"]').first();
-    if (!(await button.waitFor({ state: "visible", timeout: 10_000 }).then(() => true).catch(() => false))) {
-      fail("COLLAPSE", `${kind} (${theme}): the Collapse button stands beside Extract`, "none");
-      await close();
-      continue;
-    }
-    await button.click();
-    const view = (await waitIn(page, collapsedView, null, 90_000)) ?? {};
-    const collapsedShot = await shot(page, `COLLAPSE-${kind}-collapsed-${theme}`);
-    const unchanged = (await page.evaluate(() => window.__docsEditor.state.doc.textContent)) === words && (await documentRow(added.id)).richTextRev === rev;
-    check("COLLAPSE", view.cores > 5 && view.oneEach && view.hiddenHeadings === 0 && view.hiddenFigures === 0 && unchanged, `${kind} (${theme}): Collapse draws each unit's core in its place, headings and figures as they are, the rich text unchanged`, `${JSON.stringify({ ...view, lists: undefined, tables: undefined })}; rich text unchanged ${unchanged} ${collapsedShot}`);
-    if (kind === "url") check("COLLAPSE", view.lists?.length >= 2 && view.tables?.length >= 1 && view.oneEach, `(${theme}) the web page: a list's lines take one core, a table one core`, JSON.stringify({ lists: view.lists, tables: view.tables }));
-    // For the jump in Editing below (the web page): a highlight on a list's core.
-    const list = kind === "url" ? await page.evaluate(() => {
-      const hidden = [...document.querySelectorAll(".docs-prose .docs-core-hidden")].find((e) => /^(UL|OL)$/.test(e.tagName) && e.querySelectorAll("li").length > 2);
-      let slot = null;
-      for (let w = hidden?.previousElementSibling; w?.classList.contains("ProseMirror-widget"); w = w.previousElementSibling) if (w.dataset.docsCore === "core") slot = w;
-      const core = slot?.querySelector("[data-collapsed][data-block-id]");
-      return core ? { id: core.dataset.blockId, lines: hidden.querySelectorAll("li").length, words: core.textContent.replace(/^Mock core:\s*/, "").split(/\s+/).slice(1, 4).join(" ").replace(/[,.;:!?]+$/, "") } : null;
-    }) : null;
-    if (list && (await dragWords(page, `.docs-prose [data-collapsed][data-block-id="${list.id}"]`, list.words))) list.source = (await pressHighlight(page, added.id))[0] ?? null;
-    await calm(page);
-    if (kind === "pdf") check("COLLAPSE", view.pages?.length > 0, `(${theme}) a core carries the page numbers of the PDF pages that begin in its unit`, JSON.stringify(view.pages));
-    // A unit read whole by its button, then folded again.
-    const unit = await page.evaluate(() => document.querySelectorAll('.docs-prose .docs-core-slot[data-docs-core="core"] [data-collapsed][data-block-id]')[2]?.dataset.blockId ?? null);
-    if (unit) {
-      const slot = (state) => `.docs-prose .docs-core-slot[data-docs-core="${state}"]:has([data-collapsed][data-block-id="${unit}"])`;
-      await page.locator(`${slot("core")} [data-track="collapse-expand"]`).click();
-      const whole = Boolean(await waitIn(page, (id) => {
-        const node = document.querySelector(`.docs-prose [data-block-id="${id}"]:not([data-collapsed])`);
-        return node && node.getClientRects().length > 0 && !node.closest(".docs-core-hidden");
-      }, unit, 10_000));
-      const fold = page.locator(`.docs-prose .docs-core-slot[data-docs-core="words"] [data-track="collapse-fold"]`).first();
-      await fold.click().catch(() => {});
-      const folded = Boolean(await waitIn(page, (sel) => document.querySelector(sel), slot("core"), 10_000));
-      check("COLLAPSE", whole && folded, `${kind} (${theme}): a unit's button reads it whole, and the fold chip folds it again`, `whole ${whole}, folded ${folded}`);
-    }
-    // A highlight on a core's words, and the page reloaded: Collapse is
-    // remembered, the mark paints on the core.
-    if (kind === "pdf") {
-      const core = await page.evaluate(() => {
-        const p = [...document.querySelectorAll('.docs-prose .docs-core-slot[data-docs-core="core"] [data-collapsed][data-block-id]')].find((e) => e.textContent.split(/\s+/).length > 8);
-        return p ? { id: p.dataset.blockId, words: p.textContent.replace(/^Mock core:\s*/, "").split(/\s+/).slice(1, 5).join(" ").replace(/[,.;:!?]+$/, "") } : null;
-      });
-      if (core) {
-        const selector = `.docs-prose [data-collapsed][data-block-id="${core.id}"]`;
-        const opened = await dragWords(page, selector, core.words);
-        const made = opened ? await pressHighlight(page, added.id) : [];
-        await reload(page);
-        const marks = made.length ? await waitIn(page, ({ selector, id }) => {
-          const m = [...document.querySelectorAll(`${selector} [data-source-id="${id}"]`)].map((e) => e.textContent).join("");
-          return m || null;
-        }, { selector, id: made[0].id }, 30_000) : null;
-        const coreShot = await shot(page, `COLLAPSE-core-highlight-${theme}`);
-        check("COLLAPSE", made.length === 1 && made[0].layer === "core" && made[0].quotedText === core.words && (marks ?? "").replace(/\s+/g, " ").trim() === core.words, `(${theme}) a highlight on a core's words is the core's, and paints on the core after a reload`, `toolbar ${opened}; stored ${made.map((m) => `"${m.quotedText}" layer ${m.layer}`).join(", ") || "none"}; painted "${marks}" ${coreShot}`);
-      }
-    }
-    // Jumps into a collapsed unit: a part of the contents that starts in it
-    // lands on its core; a jump to a highlight in its words reads it whole
-    // first, and the rest stays collapsed. Each waited for in the band.
-    if (opening) {
-      await waitIn(page, collapsedView, null, 30_000);
-      await page.locator('[data-track="docs:outline-open"]').first().click();
-      const item = page.locator(".docs-outline-item", { hasText: "Recurrent models" }).first();
-      await item.waitFor({ state: "visible", timeout: 20_000 }).catch(() => {});
-      await page.evaluate(() => {
-        window.__qa.pane().scrollTop = 0;
-      });
-      await item.click().catch(() => {});
-      const onCore = await waitIn(page, () => {
-        const core = [...document.querySelectorAll(".docs-prose [data-collapsed].anchor-flash")].find((e) => e.textContent.includes("Recurrent neural"));
-        const r = core?.getBoundingClientRect();
-        const b = window.__qa.band();
-        return r && r.top >= b.top - 20 && r.top < b.bottom - 40 ? { top: Math.round(r.top - b.top) } : null;
-      }, null, 10_000);
-      const partShot = await shot(page, `COLLAPSE-part-lands-on-core-${theme}`);
-      check("COLLAPSE", Boolean(onCore), `(${theme}) a part of the contents that starts in a collapsed unit lands on its core and flashes it`, `${JSON.stringify(onCore)} ${partShot}`);
-      await page.locator('[data-track="docs:outline-close"]').first().click().catch(() => {});
-      await waitIn(page, () => !document.querySelector(".docs-outline-list"), null, 5000);
-    }
-    if (inWords) {
-      const cores = () => document.querySelectorAll('.docs-prose .docs-core-slot[data-docs-core="core"]').length;
-      const before = await page.evaluate(cores);
-      await page.evaluate(() => {
-        window.__qa.pane().scrollTop = 0;
-      });
-      await page.evaluate((id) => window.dispatchEvent(new CustomEvent("dissect:flash-source", { detail: { sourceId: id } })), inWords.id);
-      const landed = await waitIn(page, ({ id, words }) => {
-        const flashed = [...document.querySelectorAll(".docs-prose .anchor-flash")].map((e) => e.textContent).join("").replace(/\s+/g, "");
-        const r = document.querySelector(`.docs-prose [data-source-id="${id}"]`)?.getBoundingClientRect();
-        const b = window.__qa.band();
-        if (!r?.height || !flashed.includes(words) || r.top < b.top || r.bottom > b.bottom) return null;
-        return { top: Math.round(r.top - b.top), cores: document.querySelectorAll('.docs-prose .docs-core-slot[data-docs-core="core"]').length };
-      }, { id: inWords.id, words: squash(inWords.quotedText) }, 15_000);
-      const jumpShot = await shot(page, `COLLAPSE-jump-reads-unit-whole-${theme}`);
-      check("COLLAPSE", Boolean(landed) && landed.cores === before - 1, `(${theme}) a jump to a highlight in a collapsed unit reads that unit whole and flashes the highlight; the rest stays collapsed`, `${JSON.stringify(landed)}; cores before the jump ${before} ${jumpShot}`);
-    }
-    // Editing needs the words: Collapse off. Collapse in Editing goes to
-    // Viewing; pressed again, the text reads whole.
-    await setMode(page, "editing");
-    const off = Boolean(await waitIn(page, () => !document.querySelector(".docs-prose .docs-core-slot, .docs-prose .docs-core-hidden") && document.querySelector('[data-track="collapse"]'), null, 10_000));
-    // No core can be drawn in Editing: a jump to a highlight on a list's
-    // core lands on the list's words and flashes every line.
-    if (list?.source) {
-      await page.evaluate(() => {
-        window.__qa.pane().scrollTop = 0;
-      });
-      await page.evaluate((id) => window.dispatchEvent(new CustomEvent("dissect:flash-source", { detail: { sourceId: id } })), list.source.id);
-      // The flashed lines, once the first stands in the band.
-      const rows = await waitIn(page, (n) => {
-        const flashed = [...document.querySelectorAll(".docs-prose .anchor-flash")];
-        const outer = (e) => {
-          let l = e.closest("ul, ol");
-          while (l?.parentElement?.closest("ul, ol")) l = l.parentElement.closest("ul, ol");
-          return l;
-        };
-        const lists = new Set(flashed.map(outer));
-        const r = flashed[0]?.getBoundingClientRect();
-        const b = window.__qa.band();
-        return flashed.length >= n && r.top >= b.top && r.bottom <= b.bottom ? { rows: flashed.length, lists: lists.size, inList: !lists.has(null), top: Math.round(r.top - b.top) } : null;
-      }, list.lines, 10_000);
-      const rowsShot = await shot(page, `COLLAPSE-editing-jump-to-list-core-${theme}`);
-      check("COLLAPSE", rows?.rows === list.lines && rows.lists === 1 && rows.inList, `(${theme}) in Editing, a jump to a highlight on a list's core lands on the list's words and flashes every line`, `${JSON.stringify(rows)}; the list has ${list.lines} lines ${rowsShot}`);
-    } else if (kind === "url") fail("COLLAPSE", `(${theme}) a highlight on a list's core, for the jump in Editing`, JSON.stringify(list));
-    await page.locator('[data-track="collapse"]').first().click();
-    const back = Boolean(await waitIn(page, () => document.querySelector('[data-track="docs:mode"]')?.getAttribute("data-mode") === "viewing" && document.querySelector('.docs-prose .docs-core-slot[data-docs-core="core"]'), null, 30_000));
-    await page.locator('[data-track="collapse-off"]').first().click();
-    // Whole: no core drawn; each unit keeps its own button (SPEC.md §28).
-    const whole = Boolean(await waitIn(page, () => !document.querySelector('.docs-prose .docs-core-slot[data-docs-core="core"], .docs-prose .docs-core-hidden'), null, 10_000));
-    check("COLLAPSE", off && back && whole, `${kind} (${theme}): Editing turns Collapse off; Collapse pressed in Editing turns to Viewing; pressed again, the text reads whole`, `off in Editing ${off}, Viewing and collapsed ${back}, whole again ${whole}`);
-    await close();
-  }
 };
 
 // TRANSLATE: in the Chinese reader (the DeepL mock answers "[ZH] <text>"),

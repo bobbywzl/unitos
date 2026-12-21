@@ -1,4 +1,4 @@
-import { STITCH_LINKS_MAX, STITCH_LINKS_PER_PAIR, STITCH_LINKS_PER_PART, STITCH_LINKS_PER_PASSAGE, STITCH_SOURCES_PER_PART } from "@/lib/graph/stitch-limits";
+import { STITCH_LINKS_AI_ENDS, STITCH_LINKS_MAX, STITCH_LINKS_PER_PAIR, STITCH_LINKS_PER_PART, STITCH_LINKS_PER_PASSAGE, STITCH_SOURCES_PER_PART } from "@/lib/graph/stitch-limits";
 import type { Lang } from "@/lib/i18n/config";
 import { profileLines, STYLE_RULE, type ReaderProfileCtx, typedLanguageName } from "@/lib/prompts/types";
 
@@ -54,6 +54,10 @@ export type StitchCtx = {
   // under its [link L…] alias (lib/graph/stitch.ts linkLines). Empty unless
   // the command names links.
   links?: string[];
+  // The annotations and the notes of the project on the documents, one line
+  // each under its [note N…] alias (lib/graph/stitch.ts noteLines). Empty
+  // unless the command names links.
+  notes?: string[];
 };
 
 /** command: the command that made the page; text: the page as it stands,
@@ -165,6 +169,13 @@ export function stitchPrompt(ctx: StitchCtx): string {
           ...ctx.links,
         ]
       : []),
+    ...(ctx.notes && ctx.notes.length > 0
+      ? [
+          "",
+          "The annotations and notes on these documents, the reader's own words first. Each line: the alias, (reader) for words the reader wrote or (AI) for a tool's output, annotation or note, the block it is anchored to (or the document's letter when it quotes no words there), its own words, and the first words of the passage it quotes:",
+          ...ctx.notes,
+        ]
+      : []),
     "",
     ctx.page ? "The reader's message:" : "The reader's command:",
     ctx.command,
@@ -198,6 +209,13 @@ export function stitchPrompt(ctx: StitchCtx): string {
     "   - Two passages a listed link already joins, or a pair that makes the point a listed link already makes.",
     "   How to choose. First list, for yourself, every idea on the command that two or more documents share or disagree on. For each idea find the two passages that carry it best: the passage that states the mechanism, the number, or the claim itself, never a summary line or a heading. Leave out every idea whose best pair fails a test. Then keep one link per idea: never two links about the same fact, event, or claim, and never two links whose passages overlap. Order the links by how much the pair tells the reader and how likely the reader is to miss it, the best first.",
     `   Spread. At most ${STITCH_LINKS_PER_PASSAGE} links for one block. Between two documents, at most ${STITCH_LINKS_PER_PART} link from the blocks under one heading of a document. With three or more documents, at most ${STITCH_LINKS_PER_PAIR} links between one pair of documents, and reach every document that holds an idea on the command. A link past these limits is dropped, so do not write it.`,
+    ...(ctx.notes && ctx.notes.length > 0
+      ? [
+          "   Annotations and notes. An end of a link can be an annotation or a note listed above, in place of a block: fromNoteId or toNoteId, the alias as listed (N3), with no blockId and no quote at that end. The two ends are always in different documents. An annotation or a note takes at most one link to one other document.",
+          "   - A line marked (reader) is the reader's own words: a note, a comment, a highlight with words. These show what the reader cares about. Link one when its words make a point, ask a question, or state a doubt that a passage of another document, or an annotation or a note on another document, answers, supports, or contradicts. Give these links first, and keep links between passages too.",
+          `   - A line marked (AI) is a tool's output about a passage: an explanation, a simplification, an analysis. It repeats what its passage says. Link the passage itself, never the AI line, unless the AI line states a point the passage does not state. At most ${STITCH_LINKS_AI_ENDS} links of a command end on an AI line, and none while a reader line or a passage carries the same idea.`,
+        ]
+      : []),
     `   Each link: fromBlockId and toBlockId, the aliases as tagged, in different documents. fromQuote and toQuote: the words that carry the idea, copied verbatim from the block text, 8 to 300 characters, never paraphrased; leave a quote out to link the whole block. reason: one plain sentence, in ${name}, that names the shared idea and says what each passage holds of it; for a contradiction, what each side claims. Every part of reason is stated in the passage it is about: check each half against its quote, and claim no motive, cause, or detail the quote does not state.`,
     `3. document: only when asked.page is true; otherwise null. A new page built from the documents: a page of every passage on a topic, the answers to a question gathered, one thing checked against another, the contradictions laid out, a synthesis. title: short, in ${name}.`,
     "   The page's structure is the command's structure. Before writing, read the command for the structure it asks for, in its own words or by what it implies: a question, then its answer; a promise, then whether it was delivered; a claim, then the evidence for it and against it; a timeline; one section per company, per year, or per topic. Then build the page in that structure, exactly:",
@@ -217,6 +235,6 @@ export function stitchPrompt(ctx: StitchCtx): string {
     "4. removeLinks: only when asked.remove is true; otherwise an empty list. The links listed above that the command asks to remove: the links it names, or, when it asks to clean up, the links that are weak — two passages that do not bear on the same thing, a link on a shared word alone, a link that says the same thing as a stronger link. linkId: the alias as listed (L3). reason: one plain sentence saying why this link goes, in " + name + ". Never a link the command does not cover, and never a link that is not listed. Nothing is removed by this answer: the reader confirms each link. reply says how many links you propose to remove and why, in one to three sentences.",
     "When links are listed above and asked.links is true, never propose a link that joins the same two passages as a listed link.",
     "Rules: every blockId is an alias tagged above, copied exactly; never invent one. In reply, cite a block as [block <alias>]. Every quote is real text of the named block, copied exactly. When the command cannot be done with these documents, say so in reply and return empty links and a null document.",
-    'Return ONLY JSON, asked first: {"asked": {"links": false, "page": false, "remove": false}, "reply": "…", "links": [{"fromBlockId": "A3", "fromQuote": "…", "toBlockId": "B12", "toQuote": "…", "reason": "…"}], "removeLinks": [{"linkId": "L3", "reason": "…"}], "document": {"title": "…", "parts": [{"kind": "heading", "level": 2, "text": "…"}, {"kind": "heading", "level": 3, "text": "…"}, {"kind": "text", "markdown": "…", "sources": [{"blockId": "A4", "quote": "…"}]}, {"kind": "quote", "blockId": "A4"}, {"kind": "quote", "blockId": "B7", "quote": "…"}]}}',
+    'Return ONLY JSON, asked first: {"asked": {"links": false, "page": false, "remove": false}, "reply": "…", "links": [{"fromBlockId": "A3", "fromQuote": "…", "toBlockId": "B12", "toQuote": "…", "reason": "…"}, {"fromNoteId": "N3", "toBlockId": "B7", "toQuote": "…", "reason": "…"}], "removeLinks": [{"linkId": "L3", "reason": "…"}], "document": {"title": "…", "parts": [{"kind": "heading", "level": 2, "text": "…"}, {"kind": "heading", "level": 3, "text": "…"}, {"kind": "text", "markdown": "…", "sources": [{"blockId": "A4", "quote": "…"}]}, {"kind": "quote", "blockId": "A4"}, {"kind": "quote", "blockId": "B7", "quote": "…"}]}}',
   ].join("\n");
 }

@@ -12,6 +12,10 @@ export const STITCH_LINKS_MAX = 8;
 /** The links of one command between one pair of documents, when three or
     more documents are read: the links reach across the documents. */
 export const STITCH_LINKS_PER_PAIR = 3;
+/** The links of one command that may end on an annotation a tool wrote (an
+    explanation, a simplification, an analysis). Few: the reader's own
+    notes and annotations count for more than a tool's output. */
+export const STITCH_LINKS_AI_ENDS = 2;
 /** The links of one command that may end in the same block. */
 export const STITCH_LINKS_PER_PASSAGE = 2;
 /** The links of one command, between one pair of documents, that may end
@@ -27,3 +31,8 @@ export const STITCH_SOURCES_PER_PART = 3;
 export const STITCH_LINK_LIST_MAX = 80;
 /** The characters of each passage in a link's line. */
 export const STITCH_LINK_QUOTE_MAX = 90;
+/** The annotations and the notes of the project the answer pass is shown,
+    newest first, when a command names links: what a link may end on. */
+export const STITCH_NOTE_LIST_MAX = 60;
+/** The characters of an annotation's or a note's own words in its line. */
+export const STITCH_NOTE_TEXT_MAX = 240;

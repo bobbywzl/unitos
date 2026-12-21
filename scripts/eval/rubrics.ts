@@ -53,19 +53,6 @@ export const RUBRICS: Record<string, Rubric> = {
       { key: "insight", ask: "Does the extraction give the reader something a careful reader would miss: a link between two passages, an implication, a quiet caveat or condition, or what a number really means? Is it grounded in the quotes, with nothing added from outside the document?" },
     ],
   },
-  collapse: {
-    tool: "Collapse",
-    what: "Every block of the article collapsed to its core: what the block really says, in plain words, at a tenth to a third of its length, written in the light of the whole article. The reader reads the cores in place of the blocks, in order, as the article: they get every block's point, and never a meaning the block does not have.",
-    criteria: [
-      { key: "key_words", ask: "Does each core carry its block's key words: the terms, names, and numbers the block's point rests on, as printed?" },
-      { key: "content", ask: "Does each core keep what the block's important sentences say — the claim, the evidence, the step — rephrased in plain words, and drop only what the block mentions on the way?" },
-      { key: "faithful", ask: "Does every core say only what its block says: no added claim, no changed strength or modality (may to will, some to all, suggests to shows), no claim moved from the person who makes it to the article, and no dropped condition, negation, or number the point needs?" },
-      { key: "quotes", ask: "Where a block has an extremely important line — the thesis, a definition, the key finding, a line a speaker said — does its core quote that line word for word, in quotation marks, instead of paraphrasing it? Is quoting kept to those lines?" },
-      { key: "context", ask: "Is each core written in the light of the whole article: does it say what the block does there (a claim, the evidence for one, a caveat, an example, the ground for what comes next), so the cores read in order as the article?" },
-      { key: "insight", ask: "Where a block's meaning depends on the rest of the article, does its core say so: the caveat it puts on an earlier claim, what its number means, the link to another part? Does the reader get something they would miss reading the block alone?" },
-      { key: "length", ask: "Is each core short — a tenth to a third of a long block, one shorter sentence for a sentence, never longer than the block — and still a complete thought?" },
-    ],
-  },
   summarize: {
     tool: "Summarize",
     what: "A summary at the asked depth: the reader can say what the document found, with its numbers, and why it matters at that depth; nothing in it could be written without this document.",
@@ -128,5 +115,5 @@ export const RUBRICS: Record<string, Rubric> = {
 // The criteria every assistant-voice tool shares, appended to its rubric.
 export const SHARED_CRITERIA: { key: string; ask: string }[] = [
   { key: "style", ask: "Is the answer direct and first, in short sentences and plain words, one point per sentence, with no idioms, no complex phrases, no preamble, no filler, and no closing summary?" },
-  { key: "language", ask: "Is the output in the language the prompt asked for (the reader's UI language for assistant-voice tools, the passage's language for Simplify, the document's language for Collapse)?" },
+  { key: "language", ask: "Is the output in the language the prompt asked for (the reader's UI language for assistant-voice tools, the passage's language for Simplify)?" },
 ];

@@ -2,15 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/held-router";
-import type { GraphEdge, GraphEdgeLink, GraphNode } from "@/lib/types";
+import type { GraphEdge, GraphEdgeLink, GraphNode, LinkEndChoice, LinkNote } from "@/lib/types";
 import { api } from "@/lib/api";
 import { askSimilarLinks } from "@/lib/links/similar-ask";
 import { useCollab } from "@/components/collab/collab-context";
-import { PlusIcon } from "@/components/icons";
+import { ChevronDownIcon, PlusIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { clipWords } from "@/lib/markdown-preview";
 import { graphNavigate } from "@/components/graph/graph-history";
-import { LinkDetail, type LinkEndName } from "@/components/graph/link-detail";
+import { LinkDetail, LinkEndLabel, linkEndColor, linkEndSource, type LinkEndName } from "@/components/graph/link-detail";
 import { groupByDocument } from "@/lib/graph/link-parts";
 import { storeLinkPick } from "@/lib/links/pick";
 
@@ -22,7 +22,10 @@ import { storeLinkPick } from "@/lib/links/pick";
 // (lib/links/link-title.ts). A document's rows stand by the document at the
 // other end, the most links first. A click opens a row: the description,
 // the passage at each end, and for an editor Remove, or Accept and Dismiss.
-// An editor adds a link to another document here.
+// A closed row whose end is an annotation or a note says so under its
+// title: the two ends' labels. An editor adds a link here: from the document
+// or one of its annotations and notes, to another document or one of that
+// document's annotations and notes.
 
 /** What the panel shows: one document's links, or one pair's. */
 export type LinkSelection = { nodeId: string } | { a: string; b: string };
@@ -59,6 +62,8 @@ export function LinkPanel({
   edges,
   adding,
   onAddingChange,
+  fromNoteId,
+  onFromNoteIdChange: setFromNoteId,
   onClose,
   onOpenDocument,
   initialOpenId,
@@ -73,6 +78,10 @@ export function LinkPanel({
       graph answers too (graph-overlay.tsx). */
   adding: boolean;
   onAddingChange: (adding: boolean) => void;
+  /** Add link: the annotation or the note the link starts from; null = the
+      document. The graph holds it: a click on a node answers too. */
+  fromNoteId: string | null;
+  onFromNoteIdChange: (noteId: string | null) => void;
   onClose: () => void;
   onOpenDocument: () => void;
 }) {
@@ -95,6 +104,20 @@ export function LinkPanel({
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  // Add link: the annotations and the notes of the project a link can end
+  // on, asked for once when the box first opens, and the document whose
+  // list is open.
+  const [ends, setEnds] = useState<LinkEndChoice[] | null>(null);
+  const [unfolded, setUnfolded] = useState<string | null>(null);
+  const endsAsked = useRef(false);
+  useEffect(() => {
+    if (!adding || endsAsked.current) return;
+    endsAsked.current = true;
+    void fetch(`/api/notebooks/${notebookId}/link-ends`)
+      .then((res) => (res.ok ? (res.json() as Promise<{ ends: LinkEndChoice[] }>) : { ends: [] }))
+      .then((result) => setEnds(result.ends))
+      .catch(() => setEnds([]));
+  }, [adding, notebookId]);
 
   const titleOf = new Map(nodes.map((n) => [n.id, n.title]));
   const nodeId = "nodeId" in selection ? selection.nodeId : null;
@@ -185,6 +208,33 @@ export function LinkPanel({
     onOpenDocument();
   }
 
+  function endLabel(notes: LinkNote[]) {
+    const source = linkEndSource(notes);
+    const linked = notes.find((n) => n.linked);
+    return <LinkEndLabel source={source} color={linkEndColor(source, linked)} kind={linked?.kind} small />;
+  }
+
+  // Add link: one annotation or note as a row, its label then its words.
+  function choice(c: LinkEndChoice, chosen: boolean, onClick: () => void, track: string) {
+    const source = c.kind === "note" ? "note" : "annotation";
+    return (
+      <button
+        key={c.id}
+        onClick={onClick}
+        data-track={track}
+        data-link-end-choice={c.id}
+        aria-pressed={chosen}
+        disabled={busy}
+        className={`flex w-full flex-col items-start gap-1 rounded-xl px-3 py-2 text-left text-[12.5px] leading-snug text-sand-800 hover:bg-clay-100 disabled:opacity-40 ${
+          chosen ? "bg-clay-100 ring-2 ring-clay-400" : "bg-sand-100"
+        }`}
+      >
+        <LinkEndLabel source={source} color={linkEndColor(source, c)} kind={c.kind} small />
+        <span className="line-clamp-2 break-words">{c.text}</span>
+      </button>
+    );
+  }
+
   function row(l: GraphEdgeLink) {
     const isOpen = openId === l.id;
     // The link's title: its description, else its link title, else its
@@ -193,6 +243,8 @@ export function LinkPanel({
       l.reason ?? l.title ?? written[l.id] ?? clipWords(l.fromWhole ? (l.toQuotedText ?? l.toTitle) : l.quotedText, 80);
     // An editor's open link shows its description in the box under it.
     const boxed = isOpen && canEdit && !l.recommended && Boolean(l.reason);
+    // An end that is an annotation or a note: the closed row names both ends.
+    const noteEnded = linkEndSource(l.fromNotes) !== "document" || linkEndSource(l.toNotes) !== "document";
     return (
       <div key={l.id} data-link-row={l.id} className="scroll-mt-1 rounded-[18px] bg-card p-3 shadow-soft">
         <button
@@ -206,6 +258,15 @@ export function LinkPanel({
         >
           {!boxed && (
             <span className={`block text-[13px] leading-snug font-semibold break-words${isOpen ? "" : " line-clamp-2"}`}>{title}</span>
+          )}
+          {!isOpen && noteEnded && (
+            <span data-link-row-ends className="mt-1.5 flex items-center gap-1.5">
+              {endLabel(l.fromNotes)}
+              <span aria-hidden className="text-[11px] text-sand-500">
+                ↔
+              </span>
+              {endLabel(l.toNotes)}
+            </span>
           )}
         </button>
         {isOpen && (
@@ -283,6 +344,24 @@ export function LinkPanel({
 
   // The documents a new link can go to: every other document of the graph.
   const targets = nodes.filter((n) => n.id !== nodeId);
+  // The annotations and the notes of this document a new link can start from.
+  const fromChoices = (ends ?? []).filter((c) => c.documentId === nodeId);
+  // Add the link: from the document or the annotation or note chosen, to
+  // the document, or to one of its annotations and notes.
+  function addLink(toDocumentId: string, toNoteId?: string) {
+    if (!nodeId) return;
+    void run(async () => {
+      const created = await createLink(nodeId, toDocumentId, reason, {
+        ...(fromNoteId && fromChoices.some((c) => c.id === fromNoteId) ? { fromNoteId } : {}),
+        ...(toNoteId ? { toNoteId } : {}),
+      });
+      askSimilarLinks(notebookId, created.id);
+      setReason("");
+      setFromNoteId(null);
+      setUnfolded(null);
+      onAddingChange(false);
+    });
+  }
 
   return (
     <aside data-track-surface="graph-links" data-link-panel className={PANEL_SHELL}>
@@ -308,7 +387,6 @@ export function LinkPanel({
 
       {nodeId && adding && (
         <div data-link-add className="flex flex-col gap-2 rounded-[18px] bg-card p-3 shadow-soft">
-          <span className="text-[13px] font-semibold">{t("panes.linkAddTo")}</span>
           <input
             value={reason}
             onChange={(e) => setReason(e.target.value)}
@@ -316,25 +394,67 @@ export function LinkPanel({
             maxLength={2000}
             className="rounded-full bg-sand-100 px-3 py-1.5 text-[13px] outline-none placeholder:text-sand-500"
           />
+          {fromChoices.length > 0 && (
+            <>
+              <span className="text-[13px] font-semibold">{t("panes.linkAddFrom")}</span>
+              <div data-link-add-from className="flex max-h-[200px] flex-col gap-1 overflow-y-auto p-[2px]">
+                <button
+                  onClick={() => setFromNoteId(null)}
+                  data-track="graph-link-add-from-document"
+                  aria-pressed={fromNoteId === null}
+                  className={`flex w-full items-center rounded-xl px-3 py-2 text-left hover:bg-clay-100 ${
+                    fromNoteId === null ? "bg-clay-100 ring-2 ring-clay-400" : "bg-sand-100"
+                  }`}
+                >
+                  <LinkEndLabel source="document" color={linkEndColor("document")} small />
+                </button>
+                {fromChoices.map((c) =>
+                  choice(c, fromNoteId === c.id, () => setFromNoteId(c.id), "graph-link-add-from-note"),
+                )}
+              </div>
+            </>
+          )}
+          <span className="text-[13px] font-semibold">{t("panes.linkAddTo")}</span>
           <div className="flex flex-col gap-1">
-            {targets.map((n) => (
-              <button
-                key={n.id}
-                onClick={() =>
-                  void run(async () => {
-                    const created = await createLink(nodeId, n.id, reason);
-                    askSimilarLinks(notebookId, created.id);
-                    setReason("");
-                    onAddingChange(false);
-                  })
-                }
-                data-track="graph-link-add-to"
-                disabled={busy}
-                className="truncate rounded-xl bg-sand-100 px-3 py-2 text-left text-[13px] text-sand-800 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40"
-              >
-                {n.title}
-              </button>
-            ))}
+            {targets.map((n) => {
+              const choices = (ends ?? []).filter((c) => c.documentId === n.id);
+              const open = unfolded === n.id;
+              return (
+                <div key={n.id} className="flex flex-col gap-1">
+                  <div className="flex items-stretch gap-1">
+                    <button
+                      onClick={() => addLink(n.id)}
+                      data-track="graph-link-add-to"
+                      disabled={busy}
+                      className="min-w-0 flex-1 truncate rounded-xl bg-sand-100 px-3 py-2 text-left text-[13px] text-sand-800 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40"
+                    >
+                      {n.title}
+                    </button>
+                    {choices.length > 0 && (
+                      <button
+                        onClick={() => setUnfolded(open ? null : n.id)}
+                        data-track="graph-link-add-unfold"
+                        data-link-add-unfold={n.id}
+                        aria-expanded={open}
+                        aria-label={t("panes.linkEndChoices")}
+                        data-tip={t("panes.linkEndChoices")}
+                        className="flex shrink-0 items-center gap-1 rounded-xl bg-sand-100 px-2.5 text-[12px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+                      >
+                        {choices.length}
+                        <span className={open ? "rotate-180" : ""}>
+                          <ChevronDownIcon size={12} />
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                  {open && (
+                    <div data-link-add-choices={n.id} className="ml-3 flex max-h-[240px] flex-col gap-1 overflow-y-auto">
+                      {choices.map((c) => choice(c, false, () => addLink(n.id, c.id), "graph-link-add-to-note"))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -346,12 +466,20 @@ export function LinkPanel({
   );
 }
 
-/** A link drawn in the graph, document to document: the server anchors it
-    on the from document's first words (api/links). */
-export function createLink(fromDocumentId: string, toDocumentId: string, reason: string): Promise<{ id: string }> {
+/** A link drawn in the graph: document to document, or with an annotation
+    or a note at an end. The server anchors a from end with no quote on the
+    from document's first words, and reads an annotation's or a note's own
+    quote (api/links). */
+export function createLink(
+  fromDocumentId: string,
+  toDocumentId: string,
+  reason: string,
+  notes: { fromNoteId?: string; toNoteId?: string } = {},
+): Promise<{ id: string }> {
   return api<{ id: string }>("/api/links", "POST", {
     fromDocumentId,
     toDocumentId,
+    ...notes,
     ...(reason.trim() ? { reason: reason.trim() } : {}),
   });
 }

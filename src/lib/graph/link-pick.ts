@@ -1,4 +1,5 @@
 import {
+  STITCH_LINKS_AI_ENDS,
   STITCH_LINKS_MAX,
   STITCH_LINKS_PER_PAIR,
   STITCH_LINKS_PER_PART,
@@ -19,12 +20,29 @@ export type Passage = {
 };
 export type LinkEnds = { from: Passage; to: Passage };
 
+/** An annotation or a note at an end of a link. written: the reader wrote
+    it; false for a tool's output (an explanation, an analysis). */
+export type NoteAtEnd = { id: string; written: boolean };
+
+/** One proposed link. A passage is null at an end that is an annotation or
+    a note quoting no words. */
+export type LinkOffer = {
+  from: Passage | null;
+  to: Passage | null;
+  fromDocumentId: string;
+  toDocumentId: string;
+  fromNote?: NoteAtEnd | null;
+  toNote?: NoteAtEnd | null;
+};
+
 /** Why a proposed link is left out. copy: the two passages hold the same
     words. held: the project holds a link between the same two blocks.
     overlap: its two passages overlap a taken link's. passage, part, pair:
-    the block, the part, or the pair of documents has its links. max: the
-    command has its links. */
-export type LinkDrop = "copy" | "held" | "overlap" | "passage" | "part" | "pair" | "max";
+    the block, the part, or the pair of documents has its links. note: the
+    annotation or the note has its link to that document. ai: the command
+    has its links that end on a tool's output. max: the command has its
+    links. */
+export type LinkDrop = "copy" | "held" | "overlap" | "passage" | "part" | "pair" | "note" | "ai" | "max";
 
 const plain = (text: string) =>
   text
@@ -148,35 +166,54 @@ export function linkPicker(input: {
   const perPassage = new Map<string, number>();
   const perPart = new Map<string, number>();
   const perPair = new Map<string, number>();
+  const perNote = new Set<string>();
+  let total = 0;
+  let aiEnds = 0;
   const count = (map: Map<string, number>, key: string) => map.get(key) ?? 0;
 
-  function take({ from, to }: LinkEnds): LinkDrop | null {
-    if (taken.length >= max) return "max";
+  function take(offer: LinkOffer): LinkDrop | null {
+    const { from, to, fromDocumentId, toDocumentId } = offer;
+    const fromNote = offer.fromNote ?? null;
+    const toNote = offer.toNote ?? null;
+    if (total >= max) return "max";
     // A link joins two passages by meaning. The same words twice is a copy.
-    if (copyOf(from.quotedText, to.quotedText)) return "copy";
-    if (heldPairs.has(pairOf(from.blockId, to.blockId))) return "held";
+    if (from && to && copyOf(from.quotedText, to.quotedText)) return "copy";
+    if (!fromNote && !toNote && from && to && heldPairs.has(pairOf(from.blockId, to.blockId))) return "held";
+    // An annotation or a note takes one link to one other document.
+    const noteKeys = [
+      ...(fromNote ? [`${fromNote.id}|${toDocumentId}`] : []),
+      ...(toNote ? [`${toNote.id}|${fromDocumentId}`] : []),
+    ];
+    if (noteKeys.some((k) => perNote.has(k))) return "note";
+    // The reader's own words count for more than a tool's output: few links
+    // of a command end on an annotation a tool wrote.
+    const ai = [fromNote, toNote].some((n) => n && !n.written);
+    if (ai && aiEnds >= STITCH_LINKS_AI_ENDS) return "ai";
     // Every link of a command makes a different point.
-    if (taken.some((k) => overlappingLinks(k, { from, to }))) return "overlap";
-    if (
-      count(perPassage, from.blockId) >= STITCH_LINKS_PER_PASSAGE ||
-      count(perPassage, to.blockId) >= STITCH_LINKS_PER_PASSAGE
-    )
-      return "passage";
+    if (from && to && taken.some((k) => overlappingLinks(k, { from, to }))) return "overlap";
+    // The passage and part limits count the passages the model chose: an
+    // annotation's or a note's own anchor is the reader's choice.
+    const chosen = [...(from && !fromNote ? [from.blockId] : []), ...(to && !toNote ? [to.blockId] : [])];
+    if (chosen.some((id) => count(perPassage, id) >= STITCH_LINKS_PER_PASSAGE)) return "passage";
     // A pair's links spread over the parts of each document.
     const partKeys = [
-      [input.partOf.get(from.blockId), to.documentId],
-      [input.partOf.get(to.blockId), from.documentId],
+      ...(from && !fromNote ? [[input.partOf.get(from.blockId), toDocumentId]] : []),
+      ...(to && !toNote ? [[input.partOf.get(to.blockId), fromDocumentId]] : []),
     ].flatMap(([part, other]) => (part ? [`${part}|${other}`] : []));
     if (partKeys.some((k) => count(perPart, k) >= STITCH_LINKS_PER_PART)) return "part";
-    const pair = pairOf(from.documentId, to.documentId);
+    const pair = pairOf(fromDocumentId, toDocumentId);
     if (input.documents >= 3 && count(perPair, pair) >= STITCH_LINKS_PER_PAIR) return "pair";
 
     for (const k of partKeys) perPart.set(k, count(perPart, k) + 1);
-    perPassage.set(from.blockId, count(perPassage, from.blockId) + 1);
-    perPassage.set(to.blockId, count(perPassage, to.blockId) + 1);
+    for (const id of chosen) perPassage.set(id, count(perPassage, id) + 1);
+    for (const k of noteKeys) perNote.add(k);
     perPair.set(pair, count(perPair, pair) + 1);
-    heldPairs.add(pairOf(from.blockId, to.blockId));
-    taken.push({ from, to });
+    if (ai) aiEnds++;
+    if (from && to) {
+      if (!fromNote && !toNote) heldPairs.add(pairOf(from.blockId, to.blockId));
+      taken.push({ from, to });
+    }
+    total++;
     return null;
   }
 

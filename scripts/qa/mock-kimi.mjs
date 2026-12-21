@@ -260,6 +260,13 @@ function buildResponse(all) {
       one && two
         ? [{ fromBlockId: one.id, fromQuote: one.text.slice(0, 60), toBlockId: two.id, reason: "Mock: both passages make the same claim." }]
         : [];
+    // An annotation or a note is listed: one more link, from the first one
+    // noteListed to the first paragraph of another document.
+    const noteListed = /\[note (N\d+)\] (?:annotation|note) (?:on|in) ([A-Z]+)/.exec(all);
+    if (noteListed) {
+      const other = firstParagraph.find((b) => b && !b.id.startsWith(noteListed[2]));
+      if (other) links.push({ fromNoteId: noteListed[1], toBlockId: other.id, toQuote: other.text.slice(0, 60), reason: "Mock: the passage answers the annotation." });
+    }
     const outside = /MOCK-OUTSIDE:(\S+)/.exec(command)?.[1];
     if (one && outside) links.push({ fromBlockId: one.id, toBlockId: outside, reason: "Mock: a link to a block that was not read." });
     const parts = [];
@@ -491,20 +498,6 @@ function buildResponse(all) {
     const parts = [...all.matchAll(/\[part at ([A-Z]+\d+)\]/g)].map((m) => m[1]);
     console.log("[mock stitch route]", parts.length, "parts");
     return JSON.stringify({ parts });
-  }
-
-  // Collapse (SPEC.md §28): every listed block's core, its first words under
-  // the block's ceiling. The document's own text of a block is its first
-  // [block] marker's; the list under the prompt repeats the markers.
-  if (all.includes('"cores"') && all.includes("Collapse the blocks listed below")) {
-    const own = new Map();
-    for (const b of blocks) if (!own.has(b.id)) own.set(b.id, b.text);
-    const cores = [...all.matchAll(/^\[block ([^\]]+)\] \([^)\n]*→ at most (\d+) words\)$/gm)].map((m) => {
-      const words = (own.get(m[1]) ?? "").split(/\s+/).filter(Boolean);
-      return { blockId: m[1], text: `Mock core: ${words.slice(0, Math.max(2, Number(m[2]) - 2)).join(" ")}.` };
-    });
-    console.log("[mock collapse]", cores.length, "cores");
-    return JSON.stringify({ cores });
   }
 
   // Contents (SPEC.md §26): every HEADING block past the first as a part,

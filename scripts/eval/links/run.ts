@@ -20,8 +20,9 @@ import { join } from "node:path";
 import { z } from "zod";
 import { parseJson } from "@/lib/derive/json";
 import { copyOf, linkPicker, partsOfBlocks, type LinkDrop } from "@/lib/graph/link-pick";
-import { commandNamesLinks, linkLines, readingOf, resolveQuote, stitchOutputSchema, wholeSystem } from "@/lib/graph/stitch";
+import { commandNamesLinks, linkLines, noteLines, readingOf, resolveQuote, stitchOutputSchema, wholeSystem } from "@/lib/graph/stitch";
 import { STITCH_LINKS_MAX } from "@/lib/graph/stitch-limits";
+import type { LinkEndChoice } from "@/lib/types";
 import { stitchPrompt } from "@/lib/prompts/stitch";
 import { cjkShare, FIXTURES_DIR, parseFixture, type Fixture } from "../lib";
 import { CASES, type LinkCase } from "./cases";
@@ -102,13 +103,23 @@ function world(c: LinkCase) {
       toBlockId: to.id,
     };
   });
-  return { reading, letterOf, held };
+  // The annotations and the notes of the case, as projectLinkEnds lists
+  // them: what the reader wrote first.
+  const ends: LinkEndChoice[] = (c.notes ?? [])
+    .map((n, i) => {
+      const block = reading.blockByRef.get(`${n.on[0]}-b${n.on[1]}`);
+      if (!block) throw new Error(`${c.id}: note ${i + 1} names no block`);
+      if (n.quote && !block.text.includes(n.quote)) throw new Error(`${c.id}: note ${i + 1} quotes words its block does not hold`);
+      return { id: `note-${i + 1}`, documentId: block.documentId, kind: n.kind, written: n.written, color: null, text: n.text, quote: n.quote ?? block.text, blockId: block.id };
+    })
+    .sort((a, b) => Number(b.written) - Number(a.written));
+  return { reading, letterOf, held, ends };
 }
 
 // ── prepare ─────────────────────────────────────────────────────────────────
 function prepare() {
   for (const c of cases) {
-    const { reading, letterOf, held } = world(c);
+    const { reading, letterOf, held, ends } = world(c);
     const history = c.history ?? [];
     const namesLinks = commandNamesLinks(c.command, history);
     const user = stitchPrompt({
@@ -118,6 +129,7 @@ function prepare() {
       command: c.command,
       selected: false,
       links: namesLinks ? linkLines(held, reading.blockByRef, letterOf) : [],
+      notes: namesLinks ? noteLines(ends, reading.blockByRef, letterOf) : [],
     });
     const prompt = [
       SYSTEM,
@@ -156,8 +168,9 @@ function score() {
       console.log(`${c.id}: no answer`);
       continue;
     }
-    const { reading, held } = world(c);
+    const { reading, held, ends } = world(c);
     const { blockByRef } = reading;
+    const endByAlias = new Map(ends.map((e, i) => [`N${i + 1}`, e]));
     const namesLinks = commandNamesLinks(c.command, c.history ?? []);
     const data = parseJson(stitchOutputSchema, readFileSync(answerPath, "utf8"));
     const checks: Check[] = [{ name: "the answer reads as the JSON asked for", ok: data !== null }];
@@ -173,12 +186,24 @@ function score() {
       });
       const alias = (id: string) => blockByRef.get(id)?.alias ?? id;
       let notVerbatim = 0;
+      let readerEnds = 0;
+      let aiEnds = 0;
       let longQuotes = 0;
+      const noteOf = (ref: string | null | undefined) =>
+        ref ? (endByAlias.get(ref.trim().replace(/^\[?note\s+/i, "").replace(/\]$/, "").toUpperCase()) ?? null) : null;
       for (const link of proposed) {
-        const from = resolveQuote(blockByRef, link.fromBlockId, link.fromQuote);
-        const to = resolveQuote(blockByRef, link.toBlockId, link.toQuote);
-        const said = { from: link.fromBlockId, to: link.toBlockId, reason: link.reason };
-        if (!from || !to) {
+        const fromNote = noteOf(link.fromNoteId);
+        const toNote = noteOf(link.toNoteId);
+        // An end on an annotation or a note stands on that one's own quote,
+        // as the route's noteAnchor does.
+        const end = (note: LinkEndChoice | null, blockId: string | null | undefined, quote: string | undefined) =>
+          note ? (note.blockId ? resolveQuote(blockByRef, note.blockId, note.quote ?? undefined) : null) : blockId ? resolveQuote(blockByRef, blockId, quote) : null;
+        const from = end(fromNote, link.fromBlockId, link.fromQuote);
+        const to = end(toNote, link.toBlockId, link.toQuote);
+        const name = (note: LinkEndChoice | null, blockId: string | null | undefined, ref: string | null | undefined) =>
+          note ? `note N${ends.indexOf(note) + 1} (${note.written ? "reader" : "AI"})` : (blockId ?? ref ?? "?");
+        const said = { from: name(fromNote, link.fromBlockId, link.fromNoteId), to: name(toNote, link.toBlockId, link.toNoteId), reason: link.reason };
+        if (!from || !to || (link.fromNoteId && !fromNote) || (link.toNoteId && !toNote)) {
           result.dropped.push({ ...said, why: "unresolved" });
           continue;
         }
@@ -187,15 +212,28 @@ function score() {
           continue;
         }
         for (const [quote, resolved] of [
-          [link.fromQuote, from],
-          [link.toQuote, to],
+          [fromNote ? undefined : link.fromQuote, from],
+          [toNote ? undefined : link.toQuote, to],
         ] as const) {
           if (quote?.trim() && resolved.quotedText.trim() !== quote.trim() && resolved.quotedText.length > quote.length * 1.5) notVerbatim++;
-          if (resolved.quotedText.length > 300) longQuotes++;
+          if (quote?.trim() && resolved.quotedText.length > 300) longQuotes++;
         }
-        const why = picker.take({ from, to });
-        if (why) result.dropped.push({ from: alias(from.blockId), to: alias(to.blockId), why, reason: link.reason });
-        else result.kept.push({ from: alias(from.blockId), fromQuote: from.quotedText, to: alias(to.blockId), toQuote: to.quotedText, reason: link.reason.trim() });
+        const why = picker.take({
+          from,
+          to,
+          fromDocumentId: from.documentId,
+          toDocumentId: to.documentId,
+          fromNote: fromNote && { id: fromNote.id, written: fromNote.written },
+          toNote: toNote && { id: toNote.id, written: toNote.written },
+        });
+        const shown = (note: LinkEndChoice | null, blockId: string) => (note ? `note N${ends.indexOf(note) + 1} (${note.written ? "reader" : "AI"}) on ${alias(blockId)}` : alias(blockId));
+        const text = (note: LinkEndChoice | null, quoted: string) => (note ? `${note.text} [on the words: ${quoted}]` : quoted);
+        if (why) result.dropped.push({ from: shown(fromNote, from.blockId), to: shown(toNote, to.blockId), why, reason: link.reason });
+        else {
+          result.kept.push({ from: shown(fromNote, from.blockId), fromQuote: text(fromNote, from.quotedText), to: shown(toNote, to.blockId), toQuote: text(toNote, to.quotedText), reason: link.reason.trim() });
+          if ([fromNote, toNote].some((n) => n?.written)) readerEnds++;
+          if ([fromNote, toNote].some((n) => n && !n.written)) aiEnds++;
+        }
       }
       const most = Math.min(c.most ?? STITCH_LINKS_MAX, STITCH_LINKS_MAX);
       const wantsChinese = cjkShare(c.command) > 0.3;
@@ -214,6 +252,9 @@ function score() {
         { name: "every reason is one sentence of 240 characters at most", ok: result.kept.every((k) => k.reason.length <= 240), detail: `${Math.max(0, ...result.kept.map((k) => k.reason.length))} longest` },
         { name: "the reasons are in the command's language", ok: result.kept.every((k) => cjkShare(k.reason) > 0.3 === wantsChinese) },
         { name: "no kept link joins two copies", ok: result.kept.every((k) => !copyOf(k.fromQuote, k.toQuote)) },
+        ...(ends.length > 0
+          ? [{ name: "more links end on the reader's words than on a tool's output", ok: readerEnds > aiEnds, detail: `${readerEnds} reader, ${aiEnds} AI` }]
+          : []),
       );
     }
     writeFileSync(join(dir, "result.json"), JSON.stringify(result, null, 2));
@@ -224,7 +265,7 @@ function score() {
 }
 
 function judgePrompt(c: LinkCase, result: Result): string {
-  const { reading, letterOf, held } = world(c);
+  const { reading, letterOf, held, ends } = world(c);
   const rubric = (list: { key: string; ask: string }[]) => list.map((k) => `- ${k.key}: ${k.ask}`).join("\n");
   const kept =
     result.kept.length === 0
@@ -243,6 +284,13 @@ function judgePrompt(c: LinkCase, result: Result): string {
     ...(c.profile ? [`The reader: ${[c.profile.background, c.profile.purpose].filter(Boolean).join(" ")}`, ""] : []),
     ...((c.history ?? []).length > 0 ? ["The conversation before the command:", ...(c.history ?? []).map((t) => `${t.role}: ${t.content}`), ""] : []),
     ...(held.length > 0 ? ["The links the project already holds:", ...linkLines(held, reading.blockByRef, letterOf), ""] : []),
+    ...(ends.length > 0
+      ? [
+          "The annotations and notes on the documents, (reader) for words the reader wrote and (AI) for a tool's output. The reader's own words count for far more than a tool's output: a link that ends on an (AI) line where the passage itself or a (reader) line carries the idea is a fault.",
+          ...noteLines(ends, reading.blockByRef, letterOf),
+          "",
+        ]
+      : []),
     "The reader's command:",
     c.command,
     "",
