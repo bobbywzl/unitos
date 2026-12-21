@@ -1,5 +1,6 @@
 /* The plans page (SPEC.md §24): the design's own styles, one class per
-   element, generated from the design file and kept as they are. The
+   element, generated from the design file and kept as they are, but for the
+   hero act's length and its words' way out (pl-hero-out, .pn-1). The
    choreography runs on scroll-driven timelines under @supports; a browser
    without them shows every act still. */
 @keyframes pl-float { 0%,100% { transform: translate3d(0,0,0); } 50% { transform: translate3d(0,-12px,0); } }
@@ -14,7 +15,12 @@
 @keyframes pl-sync { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
 @keyframes pl-sweep { 0% { background-size: 0% 100%; } 60%,100% { background-size: 100% 100%; } }
 @keyframes pl-glint { 0%,100% { opacity: 0.2; } 50% { opacity: 0.9; } }
-@keyframes pl-hero-out { 0% { transform: scale(1) translateY(0); opacity: 1; } 68% { opacity: 0; } 100% { transform: scale(0.58) translateY(-60px); opacity: 0; } }
+/* The hero's words leave as the white crystal arrives: they fade over the
+   act's pinned scroll and the first 45% of its way out (.pn-3's range), the
+   same 95vh as the design's fade, so no screen between the two is empty.
+   The act was 240vh with the words gone at 68% of its pinned scroll: the
+   45vh after that, and the crystal's way in, drew nothing. */
+@keyframes pl-hero-out { 0% { transform: scale(1) translateY(0); opacity: 1; } 100% { transform: scale(0.58) translateY(-60px); opacity: 0; } }
 @keyframes pl-hint-out { 0% { opacity: 1; } 22%,100% { opacity: 0; } }
 @keyframes pl-prem-stone { 0% { transform: scale(0.62); opacity: 1; } 45%,92% { transform: scale(1); opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
 @keyframes pl-glow-in { 0% { opacity: 0; } 35%,90% { opacity: 1; } 100% { opacity: 0; } }
@@ -98,7 +104,7 @@
   [data-act="ultra"], [data-act="choice"] { background: #0e0d0a; }
 }
 
-.pn-1 { position: relative; height: 240vh; view-timeline-name: --act-hero; view-timeline-axis: block; }
+.pn-1 { position: relative; height: 150vh; view-timeline-name: --act-hero; view-timeline-axis: block; }
 .pn-2 { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; }
 .pn-3 { text-align: center; padding: 0 24px; }
 .pn-4 { margin: 0; font-family: var(--font-caprasimo), var(--font-figtree), system-ui, sans-serif; font-weight: 400; letter-spacing: -0.03em; line-height: 0.9; font-size: clamp(88px, 21vw, 300px); color: #201e1d; }
@@ -562,7 +568,7 @@
 .pn-403:hover { background: #e4c079; color: #17150f; }
 .pn-403:hover { background: #e4c079; color: #17150f; }
 @supports (animation-timeline: view()) {
-  .pn-3 { animation: pl-hero-out 1s linear both; animation-timeline: --act-hero; animation-range-start: contain 0%; animation-range-end: contain 100%; }
+  .pn-3 { animation: pl-hero-out 1s linear both; animation-timeline: --act-hero; animation-range-start: contain 0%; animation-range-end: exit 45%; }
   .pn-6 { animation: pl-rise 1s linear both; animation-timeline: view(block); animation-range-start: entry 4%; animation-range-end: entry 76%; }
   .pn-8 { animation: pl-hint-out 1s linear both; animation-timeline: --act-hero; animation-range-start: contain 0%; animation-range-end: contain 100%; }
   .pn-12 { opacity: 0; animation: pl-white-in 1s linear both; animation-timeline: --act-premium; animation-range-start: entry 0%; animation-range-end: contain 60%; }
