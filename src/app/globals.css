@@ -713,6 +713,23 @@ mark[data-held] {
   --tw-prose-td-borders: var(--sand-200);
 }
 
+/* AI output (an assistant answer, a tool's card; markdown.tsx): every line of
+   text stands at a line height of 1.5 or more. Paragraphs and list items take
+   the typography plugin's 1.71; its headings (1.2 to 1.56) are raised here,
+   and a table's cells are held at 1.5. Bullets stand apart, so an answer in
+   short bullets reads as separate points. A note keeps its own rhythm. */
+.ai-prose :where(h1, h2, h3, h4, h5, h6, th, td) {
+  line-height: 1.5;
+}
+.ai-prose :where(ul, ol) > li {
+  margin-top: 0.5em;
+  margin-bottom: 0.5em;
+}
+.ai-prose :where(ul, ol) > li > :where(ul, ol) {
+  margin-top: 0.5em;
+  margin-bottom: 0;
+}
+
 /* A note's text, on display and in the editor: one size and line height, so
    the note keeps its shape when the editor opens and when Done closes it. The
    display side is prose-sm (markdown.tsx); the editor's textarea and the copy

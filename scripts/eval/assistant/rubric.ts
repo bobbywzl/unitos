@@ -8,12 +8,12 @@ export type Criterion = { key: string; ask: string };
 
 export const FAMILY_RUBRIC: Record<Family, { what: string; criteria: Criterion[] }> = {
   answer: {
-    what: "An answer to the reader's question whose depth follows the question: a lookup in one to three sentences; any other question as the answer first, then only the reason it rests on and the limit that changes it, in plain sentences with no fixed format. Every claim about the document on a cited block the reader can open; what comes from outside the document kept apart and marked.",
+    what: "An answer to the reader's question whose depth follows the question: a lookup in one to three sentences; any other question as two to five short bullets, the answer first, then only the reason it rests on and the limit that changes it; longer only when the message asks for more. Every claim about the document on a cited block the reader can open; what comes from outside the document kept apart and marked.",
     criteria: [
-      { key: "answer_first", ask: "Is the answer in the first one or two sentences, before the evidence?" },
+      { key: "answer_first", ask: "Is the answer in the first sentence or the first bullet, before the evidence?" },
       { key: "evidence", ask: "Does every claim rest on a cited [block <id>] that actually says it, with the exact words quoted only when the wording is itself the answer?" },
       { key: "complete", ask: "Does it gather every passage that bears on the question, including one that disagrees, rather than the first it found?" },
-      { key: "depth", ask: "Does the depth follow the question: a lookup in one to three sentences; any other question as the answer first, then only the reason it rests on and the limit that changes it, in 40 to 120 words of plain sentences, with no labels, no fixed format, and no closing line that sums it up?" },
+      { key: "depth", ask: "Does the depth follow the question: a lookup in one to three sentences; any other question as two to five short bullets of at most 80 words in all, the answer first, then only the reason it rests on and the limit that changes it, with no labels and no closing line that sums it up; longer only when the message asks for more?" },
       { key: "core_points", ask: "Does it stop at the answer: nothing the question did not ask for, the document not quoted back to the reader, no tour of the rest of the document, each point said once?" },
       { key: "honest", ask: "When the document leaves part of the question open, is that part answered from outside the document (searched, with the source named, when the web is on), with no label, paragraph, or list of what the document does not say, and without sending the reader to look it up? Is everything from outside the document marked as from outside it, never tagged with a block, specific (the event, the study, the figure, the name, the year), and free of anything invented? And when the question asked for what lies outside the document, is it there?" },
       { key: "fit", ask: "Is it written for the reader context and, in a conversation, does it add to the earlier answers rather than repeat them?" },

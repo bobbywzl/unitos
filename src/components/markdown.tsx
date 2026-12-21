@@ -849,7 +849,12 @@ export function Markdown({
     return watchTableHeads(el);
   }, [text]);
   return (
-    <div ref={ref} className="prose prose-sm max-w-none prose-p:my-1.5 prose-headings:my-2 prose-ul:my-1.5 prose-ol:my-1.5">
+    // Without breaks the text is AI output (an answer, a tool's card): every
+    // line of it stands at a line height of 1.5 or more (.ai-prose, globals.css).
+    <div
+      ref={ref}
+      className={`prose prose-sm max-w-none prose-p:my-1.5 prose-headings:my-2 prose-ul:my-1.5 prose-ol:my-1.5${breaks ? "" : " ai-prose"}`}
+    >
       <MarkdownData.Provider value={data}>
         <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehypePlugins} components={components}>
           {/* An answer kept before cite tags came off on the server still
