@@ -40,6 +40,8 @@ export const FLIGHT_QUERY = "_rsc";
 export const PASSED_ON_HEADER = "x-unitos-passed-on";
 /** On an answer another build gave. */
 export const OWN_BUILD_HEADER = "x-unitos-own-build";
+/** On the build route's answer when another build was asked and gave none: its status, or "error". */
+export const OWN_BUILD_MISS_HEADER = "x-unitos-own-build-miss";
 
 const VERCEL_HOST = /^[a-z0-9]+(?:-[a-z0-9]+)*\.vercel\.app$/;
 

@@ -158,6 +158,8 @@ await up(3112, "build-a");
 {
   old.stop();
   await sleep(1500);
+  const miss = await fetch(`${BASE}/api/build`, { headers: { "x-unitos-build-host": "localhost:3112" } });
+  check("the build route says the older build gave no answer", (await miss.json()).build === "build-b" && miss.headers.get("x-unitos-own-build-miss") === "error", String(miss.headers.get("x-unitos-own-build-miss")));
   const { page, state } = three;
   await page.bringToFront();
   await page.waitForTimeout(9000);
