@@ -1,11 +1,9 @@
 import type { en } from "@/lib/i18n/dict/signin";
 
 export const zh: Record<keyof typeof en, string> = {
-  heroA: "搞不懂的{item}？",
-  heroItems: "视频|音频|文章|研究论文|法律文件|PDF 作业",
-  heroB: "就用 Unitos Notebook。",
-  heroPitch: "你的理解，你的节奏。",
-  trialLead: "拆解一切，看见你的每一步进展。",
+  heroA: "你的第二大脑。",
+  heroB: "Unitos。",
+  trialLead: "化繁为简，一览全部。",
   trialOffer: "Unitos Ultra，两个月免费！",
   ctaTitle: "第一次来？创建你的第一个项目",
   signinTitle: "欢迎回来",
@@ -23,15 +21,13 @@ export const zh: Record<keyof typeof en, string> = {
   google: "使用 Google 继续",
   apple: "使用 Apple 继续",
   accountNote: "登录会创建你的账户，你的项目只属于你。",
-  noCardKicker: "不需要付款信息",
-  noCard: "输入邮箱，现在就开始工作。",
-  noCardSub: "Unitos Ultra 免费两个月，之后由你选择方案。开始时我们从不索要银行卡。",
+  noCard: "无需银行卡，现在就开始。",
 
   // The beta notice: opens once per tab when the page loads.
   betaTitle: "Unitos 正处于测试阶段",
-  betaThanks: "感谢你这么早就来到这里。你建立的每个项目、发来的每条反馈，都在塑造 Unitos 的未来。",
-  betaFree:
-    "作为感谢，目前每个测试账户都可以免费、不限量地使用 Unitos：整个笔记本，以及它所使用的 GLM、Kimi、Claude、Gemini 和 Groq 的 token，全部免费。",
+  betaBow: "谢谢你！",
+  betaThanks: "感谢你这么早就来到这里。你的项目和反馈塑造着 Unitos。",
+  betaFree: "作为感谢，每个测试账户都可以免费使用 Unitos，token 用量不设上限。",
   betaSigned: "——Unitos 团队",
   betaContinue: "继续",
 
@@ -61,8 +57,8 @@ export const zh: Record<keyof typeof en, string> = {
   setPassword: "设置密码",
   resetTitle: "设置新密码",
 
-  deckTabs: "阅读器|笔记全页|阅读器旁的笔记|图谱视图中的助手|协作",
-  deckCaptions: "选中一段。简化、可视化、评论或提问。|对比笔记。把一条按住放到另一条上即可合并。|笔记在文章旁边。把高亮拖进笔记。|每份文档、每条链接都画出来。助手跨文档回答。|共享项目。每次改动都有署名。",
+  deckTabs: "导入|阅读器|批注|笔记|整页笔记|整页批注|图谱|协作",
+  deckCaptions: "拖入 PDF 或粘贴链接。Unitos 把它变成可以处理的文档。|选中一段。简化、解释、分析、可视化、评论或提问。|缩小页面。文档的每条批注都带着自己的类别色。|笔记在文章旁边。把高亮拖进笔记。|对比笔记。把一条按住放到另一条上即可合并。|每条批注是一个方块：按类型、按章节或按文档分组。|每份文档、每条链接都画出来。助手跨文档回答。|共享项目。每次改动都有署名。",
   deckPrev: "上一屏",
   deckNext: "下一屏",
 

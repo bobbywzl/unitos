@@ -1,0 +1,307 @@
+/* The tour's own screens (signin/deck/tour.tsx, import.tsx, reader.tsx,
+   overview.tsx, annotations-full-page.tsx): the stage, the cursor, and the
+   pieces the screens share. Colors are the app's light theme, written out:
+   the sign-in page is dark, and these screens show the app as it opens. */
+
+.si-t-stage {
+  position: relative;
+  overflow: hidden;
+  background: #f7f2e9;
+  color: #201e1d;
+  font-family: var(--font-figtree), system-ui, sans-serif;
+  font-size: 11.5px;
+  line-height: 1.55;
+  box-shadow: inset 0 0 0 1px rgba(32, 30, 29, 0.08);
+}
+.si-t-stage p {
+  margin: 0;
+}
+
+/* The deck's view (signin/reader-deck.tsx): a 16:10 window, and inside it
+   the stage at its fixed size, scaled to the window's width. The deck sets
+   --deck-k; until it has, the scale comes from the window's own width. */
+.si-deck-view {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #f7f2e9;
+  container-type: inline-size;
+}
+.si-deck-scale {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  transform: scale(var(--deck-k, tan(atan2(100cqw, 720px))));
+  animation: si-t-fade 380ms ease-out both;
+}
+
+/* The cursor. The script sets its transform; the dip is the press. */
+.si-t-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  pointer-events: none;
+  will-change: transform;
+}
+.si-t-cursor svg {
+  display: block;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3));
+  transform-origin: 4px 2.5px;
+  transition: transform 120ms ease-out;
+}
+.si-t-cursor.si-t-down svg {
+  transform: scale(0.84);
+}
+.si-t-ring {
+  position: absolute;
+  left: -8px;
+  top: -9.5px;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 2px solid #c67139;
+  opacity: 0;
+  transform: scale(0.3);
+}
+.si-t-cursor.si-t-down .si-t-ring {
+  opacity: 0.9;
+  transform: scale(1);
+  transition:
+    transform 170ms ease-out,
+    opacity 170ms ease-out;
+}
+
+/* The top bar and its chips. */
+.si-t-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  background: #ffffff;
+  border-bottom: 1px solid #e8dfd0;
+  font-size: 10.5px;
+}
+.si-t-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 9999px;
+  padding: 3px 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.si-t-chip-soft {
+  background: #f1ebe0;
+  color: #645c50;
+}
+.si-t-chip-ink {
+  background: #201e1d;
+  color: #f5ead8;
+}
+.si-t-chip-quiet {
+  color: #82796a;
+  font-weight: 400;
+}
+.si-t-chip-line {
+  color: #645c50;
+  box-shadow: inset 0 0 0 1px #e8dfd0;
+  transition:
+    background-color 140ms,
+    color 140ms;
+}
+.si-t-chip-on {
+  background: #c67139;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+/* A kind box: frame, head band, text, in the kind's color (--k). */
+.si-t-kind {
+  border: 1px solid color-mix(in srgb, var(--k) 45%, transparent);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--k) 6%, #ffffff);
+  font-size: 10.5px;
+  transition:
+    box-shadow 200ms,
+    transform 200ms;
+  animation: si-t-rise 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.si-t-kind-lit {
+  box-shadow: 0 0 0 2px var(--k);
+}
+.si-t-kind-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 3px 5px 3px 9px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--k) 10%, transparent);
+}
+.si-t-kind-head-open {
+  border-bottom: 1px solid color-mix(in srgb, var(--k) 22%, transparent);
+  border-radius: 10px 10px 0 0;
+}
+.si-t-kind-name {
+  color: var(--k);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.si-t-kind-quote {
+  display: flex;
+  width: 17px;
+  height: 17px;
+  margin-left: auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: var(--k);
+}
+.si-t-kind-body {
+  padding: 6px 9px 7px;
+  color: #2e2b25;
+}
+
+/* Thinking dots. */
+.si-t-think {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  height: 12px;
+}
+.si-t-think i {
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: si-t-dots 1s ease-in-out infinite;
+}
+.si-t-think i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.si-t-think i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+/* A tool of the toolbar; pressed, it fills. */
+.si-t-tool {
+  border-radius: 9999px;
+  padding: 4px 10px;
+  font-weight: 600;
+  color: #474238;
+  box-shadow: inset 0 0 0 1px #e8dfd0;
+  white-space: nowrap;
+  transition:
+    background-color 140ms,
+    color 140ms,
+    box-shadow 140ms;
+}
+.si-t-tool-on {
+  background: var(--k, #c67139);
+  color: #ffffff;
+  box-shadow: none;
+}
+.si-t-tool-done {
+  background: color-mix(in srgb, var(--k, #c67139) 14%, #ffffff);
+  color: var(--k, #c67139);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k, #c67139) 45%, transparent);
+}
+
+/* Pieces that arrive. */
+.si-t-rise {
+  animation: si-t-rise 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.si-t-fade {
+  animation: si-t-fade 320ms ease-out both;
+}
+.si-t-pop {
+  animation: si-t-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.si-t-caret::after {
+  content: "";
+  display: inline-block;
+  width: 1px;
+  height: 1em;
+  margin-left: 1px;
+  vertical-align: -0.15em;
+  background: currentColor;
+  animation: si-t-blink 0.9s steps(2) infinite;
+}
+.si-t-mark {
+  border-radius: 2px;
+  transition: background-color 260ms;
+}
+.si-t-pulse {
+  animation: si-t-pulse 900ms ease-out 2;
+}
+.si-t-scan {
+  animation: si-t-scan 1.5s linear infinite;
+}
+
+@keyframes si-t-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes si-t-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes si-t-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+@keyframes si-t-dots {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+@keyframes si-t-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes si-t-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--k, #c67139) 70%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+@keyframes si-t-scan {
+  from {
+    transform: translateY(-20%);
+  }
+  to {
+    transform: translateY(520%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .si-t-stage *,
+  .si-t-stage {
+    animation: none !important;
+    transition: none !important;
+  }
+  .si-t-cursor {
+    display: none;
+  }
+}

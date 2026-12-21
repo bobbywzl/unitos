@@ -1,20 +1,15 @@
-// The sign-in page (/signin): dark front door — badge, hero, one CTA card,
-// the reader as it is, key functions as cards. zh glossary: dict/common.ts.
+// The sign-in page (/signin): the front door, on a dark ground — the hero and
+// the sign-in card at the left, written as by hand; the reader deck's tour
+// at the right. zh glossary: dict/common.ts.
 
 export const en = {
-  // The hero: "Got a ___?" — the blank rolls through heroItems (| separated,
-  // article included), one every 2 seconds; {item} in heroA is the blank.
-  // heroB is the punch line, larger.
-  heroA: "Got {item}?",
-  heroItems:
-    "a video|an audio file|an article|a research paper|a legal document|a PDF assignment",
-  heroB: "Put it in Unitos Notebook.",
-  // The pitch, typed out on load (signin/hero-pitch.tsx): one line, big and
-  // bold, just under the hero's second line in size, that underlines itself.
-  heroPitch: "Your understanding, your pace.",
+  // The hero: one sentence. heroB is the name, in clay, with a pen stroke
+  // under it.
+  heroA: "Your Second Brain.",
+  heroB: "Unitos.",
   // The trial band under the card and the deck, above the plans
   // (signin/trial-band.tsx): the lead line, then the offer, bigger, sparkling.
-  trialLead: "Break everything down, see all your progress.",
+  trialLead: "Make things simple. See everything.",
   trialOffer: "Unitos Ultra, 2 months free!",
   ctaTitle: "New here? Start your first project",
   signinTitle: "Welcome back",
@@ -34,17 +29,16 @@ export const en = {
   google: "Continue with Google",
   apple: "Continue with Apple",
   accountNote: "Sign-in creates your account and keeps your projects yours.",
-  // The sentence beside the card, the arrow pointing at it.
-  noCardKicker: "No billing information",
-  noCard: "Enter your email. Start your work now.",
-  noCardSub: "Two months of Unitos Ultra, free. Then you choose a tier. We never ask for a card to begin.",
+  // The line over the card, a drawn arrow from it to the card.
+  noCard: "No card needed. Start now.",
 
-  // The beta notice: opens once per tab when the page loads, a bowing figure above it.
+  // The beta notice: opens once per tab when the page loads. Few words, set
+  // large; no model is named. betaBow stands beside the bowing figure above
+  // the card. The signature stands at the bottom right.
   betaTitle: "Unitos is in beta",
-  betaThanks:
-    "Thank you for being here this early. Every project you build and every piece of feedback you send shapes what Unitos becomes.",
-  betaFree:
-    "As our thanks, every beta account gets Unitos free and without limits for now: the whole notebook, and the GLM, Kimi, Claude, Gemini, and Groq tokens it uses, at no cost to you.",
+  betaBow: "Thank you!",
+  betaThanks: "Thank you for being here early. Your projects and your feedback shape Unitos.",
+  betaFree: "As our thanks, every beta account gets Unitos free, with no limit on token usage.",
   betaSigned: "— The Unitos team",
   betaContinue: "Continue",
 
@@ -74,10 +68,11 @@ export const en = {
   setPassword: "Set password",
   resetTitle: "Set a new password",
 
-  // The reader deck (signin/reader-deck.tsx): five screens, | separated —
-  // the tab of each and the caption under it.
-  deckTabs: "Reader|Notes full page|Notes in the reader|Assistant in Graph view|Collaboration",
-  deckCaptions: "Select a passage. Simplify, visualize, comment, or ask.|Compare notes. Hold one over another to merge.|Notes beside the article. Drag a highlight into a note.|Every document and every link, drawn. The assistant answers across them.|Share a project. Every change signed.",
+  // The reader deck (signin/reader-deck.tsx): the tour's eight screens, in
+  // the order they play, | separated — the tab of each and the caption
+  // under it.
+  deckTabs: "Import|Reader|Annotations|Notes|Notes full page|Annotations full page|Graph|Collaboration",
+  deckCaptions: "Drop a PDF or paste a link. Unitos turns it into a document you can work on.|Select a passage. Simplify, explain, analyze, visualize, comment, or ask.|Zoom out. Every annotation of the document, in its kind color.|Notes beside the article. Drag a highlight into a note.|Compare notes. Hold one over another to merge.|Every annotation as a tile: by type, by section, or by document.|Every document and every link, drawn. The assistant answers across them.|Share a project. Every change signed.",
   deckPrev: "Previous screen",
   deckNext: "Next screen",
 
