@@ -1067,6 +1067,15 @@ mark[data-held] {
   animation: anchor-flash 1.8s ease-out;
 }
 
+/* A link's quote with no mark in the text flashes as a CSS highlight
+   (lib/links/quote-flash.ts): the same two colors as anchor-flash. */
+::highlight(quote-flash) {
+  background-color: color-mix(in srgb, var(--clay-400) 85%, transparent);
+}
+::highlight(quote-flash-fade) {
+  background-color: color-mix(in srgb, var(--clay-400) 35%, transparent);
+}
+
 /* Source chip click on a video anchor: flash the circle on the overlay (SPEC.md §11). */
 @keyframes video-flash {
   0%, 60% {
