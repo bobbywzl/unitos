@@ -44,14 +44,14 @@ for (const theme of step === "all" || step === "shots" ? ["light", "dark"] : ste
   if (step !== "touch") {
     const vis = async (sel) => p.locator(sel).evaluateAll((els) => els.filter((e) => e.offsetParent !== null).length);
     check("one menu button", (await vis('[data-track="top-menu"]')) === 1);
-    check("no +, Share, Contents, Collapse buttons", (await vis('[data-track="add-document"], [data-track="share"], button[data-contents], [data-track="collapse"]')) === 0);
+    check("no +, Share, Contents buttons", (await vis('[data-track="add-document"], [data-track="share"], button[data-contents]')) === 0);
     check("Read aloud shows", (await vis("[data-read-aloud]")) === 1);
     check("no sideways scroll", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await p.screenshot({ path: `${OUT}/1-reader${sfx}.png` });
     await p.tap('[data-track="top-menu"]');
     await p.waitForTimeout(400);
     const rows = await p.locator("[data-top-row]").allInnerTexts();
-    check("rows", rows.join("|") === "Contents|Collapse|Add|Share", rows.join("|"));
+    check("rows", rows.join("|") === "Contents|Add|Share", rows.join("|"));
     await p.screenshot({ path: `${OUT}/2-menu${sfx}.png` });
     await p.tap('[data-track="top-menu:contents"]');
     await p.waitForSelector("nav[data-contents]");
@@ -71,18 +71,14 @@ for (const theme of step === "all" || step === "shots" ? ["light", "dark"] : ste
     await p.waitForSelector('[role="dialog"]'); await p.waitForTimeout(500);
     await p.screenshot({ path: `${OUT}/5-add${sfx}.png` });
     await p.keyboard.press("Escape"); await p.waitForTimeout(300);
-    await p.tap('[data-track="top-menu"]'); await p.tap('[data-track="top-menu:collapse"]');
-    await p.waitForTimeout(2500);
-    await p.screenshot({ path: `${OUT}/6-collapse${sfx}.png` });
-    check("Collapse pill shows while on or busy", (await vis('[data-track="collapse-off"], [data-track="collapse-stop"]')) >= 0);
     // page editor
     await p.goto(url(PAGE), { waitUntil: "networkidle", timeout: 180000 });
     await p.waitForSelector("[data-read-aloud]"); await p.waitForTimeout(800);
-    check("page editor: Read aloud shows, Collapse hidden", (await vis("[data-read-aloud]")) === 1 && (await vis('[data-track="collapse"]')) === 0);
+    check("page editor: Read aloud shows", (await vis("[data-read-aloud]")) === 1);
     await p.screenshot({ path: `${OUT}/7-page${sfx}.png` });
     await p.tap('[data-track="top-menu"]'); await p.waitForTimeout(400);
     const prow = await p.locator("[data-top-row]").allInnerTexts();
-    check("page editor rows", prow.join("|") === "Collapse|Add|Share", prow.join("|"));
+    check("page editor rows", prow.join("|") === "Add|Share", prow.join("|"));
     await p.screenshot({ path: `${OUT}/8-page-menu${sfx}.png` });
   } else {
     for (const [name, d] of [["reader", DOC], ["page", PAGE]]) {

@@ -6,12 +6,11 @@
 // file that is not an image, a file past the size rule, and a picture
 // dragged from another page (its address and its <img>, no file; one site
 // lets the browser read it, one does not). A paste is a ClipboardEvent that
-// holds the file. TOAST checks that the reader's toast never sits under the
-// Contents button. Each check prints PASS or FAIL with its evidence; every
+// holds the file. Each check prints PASS or FAIL with its evidence; every
 // case leaves a screenshot (light theme, 1440×900).
 //
 // Usage:
-//   node scripts/qa/ui-page-drop.mjs [BLANK IMPORT SUGGEST VIEW BLOCK TOAST] [--label after] [--keep]
+//   node scripts/qa/ui-page-drop.mjs [BLANK IMPORT SUGGEST VIEW BLOCK] [--label after] [--keep]
 // With no group named, every group runs. --label names the screenshots'
 // folder under SHOT_DIR (default "run"). Env: BASE (default
 // http://localhost:3111), SHOT_DIR (default <tmp>/ui-page-drop), CHROME
@@ -717,48 +716,6 @@ GROUPS.BLOCK = async () => {
   await shot(page, "block-6-drop-in-edit-mode");
   check("BLOCK", errors.length === 0, "no page errors", errors.slice(0, 2).join(" | "));
   await close();
-};
-
-// ── The toast and the Contents button ──────────────────────────────────────
-
-const LONG_TOAST = "Skipped: A page keeps its text, which its annotations find it by: its words are in the blocks converted from it. (Edit the words on page 1)";
-
-// A long message in the block reader's toast, in reading mode: Collapse,
-// whose run the server refuses with that message.
-GROUPS.TOAST = async () => {
-  const id = await blockDocument("toast");
-  for (const [width, height] of [[1440, 900], [1024, 768]]) {
-    const { page, close } = await newPage({ width, height });
-    await page.route("**/api/documents/*/collapse", (route) =>
-      route.request().method() === "POST"
-        ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: LONG_TOAST }) })
-        : route.continue(),
-    );
-    await openReader(page, id);
-    const needle = LONG_TOAST.slice(0, 30);
-    const find = (text) => [...document.querySelectorAll("span")].find((s) => s.textContent.includes(text) && s.className.includes("bg-ink"));
-    let shown = null;
-    for (let i = 0; i < 3 && !shown; i++) {
-      await page.click('[data-track="collapse"]');
-      shown = await until(() => page.evaluate(`(${find})(${JSON.stringify(needle)}) !== undefined`), 6000);
-    }
-    await sleep(400);
-    const boxes = await page.evaluate(
-      ({ needle, find }) => {
-        const toastEl = new Function("text", `return (${find})(text)`)(needle);
-        const contents = document.querySelector('[data-track-surface="article-menu"] button')?.getBoundingClientRect();
-        const toast = toastEl?.getBoundingClientRect();
-        const hit = toast ? document.elementFromPoint(toast.left + 14, toast.top + Math.min(10, toast.height / 2)) : null;
-        return { contents: contents?.toJSON(), toast: toast?.toJSON(), firstWordsOnTop: Boolean(toastEl && hit && toastEl.contains(hit)) };
-      },
-      { needle, find: String(find) },
-    );
-    const overlap = boxes.contents && boxes.toast && !(boxes.toast.right <= boxes.contents.left || boxes.toast.left >= boxes.contents.right || boxes.toast.bottom <= boxes.contents.top || boxes.toast.top >= boxes.contents.bottom);
-    const file = await shot(page, `toast-${width}`);
-    const box = (b) => (b ? `${Math.round(b.left)}–${Math.round(b.right)} × ${Math.round(b.top)}–${Math.round(b.bottom)}` : "none");
-    check("TOAST", Boolean(shown) && !overlap && boxes.firstWordsOnTop, `${width}×${height}: the toast never sits under the Contents button`, `toast ${box(boxes.toast)}; Contents ${box(boxes.contents)}; its first words on top ${boxes.firstWordsOnTop}; ${file}`);
-    await close();
-  }
 };
 
 // ── Main ────────────────────────────────────────────────────────────────────

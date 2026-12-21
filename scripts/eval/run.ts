@@ -14,9 +14,8 @@
 // and an agent's answer is read back from there (lib.ts). Run once to write
 // the prompts, let agents answer, run again with --judge external to write
 // the judge prompts, let agents judge, run a third time for the report.
-// Keys: MOONSHOT_API_KEY runs the tools; ANTHROPIC_API_KEY runs Collapse
-// (Claude Opus 5.5, as the route does) and makes Claude the judge (else
-// Kimi judges, else no judge). MOONSHOT_API_KEY=mock with
+// Keys: MOONSHOT_API_KEY runs the tools; ANTHROPIC_API_KEY makes Claude the
+// judge (else Kimi judges, else no judge). MOONSHOT_API_KEY=mock with
 // MOONSHOT_BASE_URL=http://localhost:3399/v1 (scripts/qa/mock-kimi.mjs) is a
 // dry run of the wiring; the Claude calls go to the same mock (env.ts).
 import "./env";
@@ -25,17 +24,7 @@ import { join } from "node:path";
 import type { ModelMessage } from "ai";
 import { z } from "zod";
 import { matchInText, matchInTextLoose } from "@/lib/anchors/match";
-import {
-  collapseRequests,
-  collapseWindowSchema,
-  coreCeiling,
-  currentCores,
-  fittedCores,
-  wordCount as collapseWords,
-  type CollapseAnswer,
-} from "@/lib/collapse";
-import { COLLAPSE_EFFORT, COLLAPSE_MAX_OUTPUT_TOKENS, DERIVATION_EFFORT, MAX_OUTPUT_TOKENS } from "@/lib/derive/config";
-import { featureCall, featureConfigured } from "@/lib/feature-models";
+import { DERIVATION_EFFORT, MAX_OUTPUT_TOKENS } from "@/lib/derive/config";
 import {
   distillOutputSchema,
   extractJson,
@@ -69,7 +58,6 @@ import {
   loadFixtures,
   numbersIn,
   promptCtx,
-  quotedSpans,
   selectionOf,
   wordCount,
   type Fixture,
@@ -168,19 +156,6 @@ function numbersNotIn(text: string, source: string, document: string): string[] 
     .filter((n) => !inSource.has(n))
     .map((n) => (inDocument.has(n) ? `${n} (elsewhere in the document)` : `${n} (not in the document)`));
 }
-
-// The spans a text quotes that are not the source's words, each marked
-// with whether the document holds them elsewhere. Typography and case are
-// the quoter's (matchInTextLoose, the ladder for a quote a model copied).
-function quotesNotIn(text: string, source: string, document: string): string[] {
-  const found = (haystack: string, span: string) => matchInTextLoose(haystack, { quotedText: span, prefix: "", suffix: "" }) !== null;
-  return quotedSpans(text)
-    .filter((span) => !found(source, span))
-    .map((span) => `“${span.length > 60 ? `${span.slice(0, 60)}…` : span}”${found(document, span) ? " (another block's words)" : ""}`);
-}
-
-// A core that opens by describing the block instead of saying what it says.
-const CORE_META_OPENERS = /^\s*((this|the) (paragraph|passage|block|section|excerpt|list|table)\b|in other words|the document discusses|本段|这段|该段|此段|换句话说)/i;
 
 function quoteLines(items: { blockId: string; quotedText: string; label?: string }[]): string {
   return items.map((s) => `- ${s.label ? `${s.label} — ` : ""}“${s.quotedText.replace(/\s+/g, " ")}” [block ${s.blockId}]`).join("\n");
@@ -281,85 +256,6 @@ const adapters: Record<EvalTool, Adapter> = {
     ];
     const output = quotes.map((q) => `- ${q.caption}\n  “${q.span.quotedText.replace(/\s+/g, " ")}” [block ${q.span.blockId}]`).join("\n");
     return { input: c.question ?? "", prompt, raw: r.text, output, checks, ms: r.ms, tokens: { input: r.inputTokens, output: r.outputTokens }, model: r.model };
-  },
-
-  async collapse(c, f) {
-    // The route's own path (lib/collapse.ts, buildCollapse): in a fixture
-    // every collapsible block lacks a core; the windows, their prompts, the
-    // collapse feature's model and effort, and the fitting of the cores are
-    // the route's. Collapse reads no reader context: the cores are the
-    // document's, in its language, for every reader.
-    const { missing } = currentCores(null, f.blocks, null);
-    if (!(await featureConfigured("collapse"))) throw new Error("Collapse's model has no key: Claude Opus 5.5 needs ANTHROPIC_API_KEY");
-    const call = await featureCall("collapse", COLLAPSE_EFFORT);
-    const requests = collapseRequests(fixturePrefix(f), missing);
-    const answers: CollapseAnswer[] = [];
-    const raw: string[] = [];
-    let ms = 0;
-    const tokens = { input: 0, output: 0 };
-    for (const request of requests) {
-      const r = await callTool({ messages: request.messages, call, maxOutputTokens: COLLAPSE_MAX_OUTPUT_TOKENS });
-      raw.push(r.text);
-      ms += r.ms;
-      tokens.input += r.inputTokens;
-      tokens.output += r.outputTokens;
-      const parsed = collapseWindowSchema.safeParse(extractJson(r.text));
-      if (parsed.success) answers.push(parsed.data);
-    }
-    const cores = fittedCores(answers, missing);
-    // The model's own core per block, before the fit cuts it: the length
-    // check reads these. A core for no listed block, or a second one, strays.
-    const listed = new Set(missing.map((b) => b.id));
-    const written = new Map<string, string>();
-    const strays: string[] = [];
-    for (const answer of answers) {
-      for (const core of answer.cores) {
-        if (!listed.has(core.blockId) || written.has(core.blockId)) strays.push(core.blockId);
-        else written.set(core.blockId, core.text);
-      }
-    }
-    const short = (id: string) => id.replace(`${f.name}-`, "");
-    const document = f.blocks.map((b) => b.text).join("\n");
-    const ceiling = (text: string) => coreCeiling(collapseWords(text));
-    const skipped = missing.filter((b) => !cores.has(b.id));
-    const over = missing.filter((b) => written.has(b.id) && collapseWords(written.get(b.id)!) > ceiling(b.text));
-    const each = (find: (core: string, block: string) => string[]) =>
-      missing.flatMap((b) => {
-        const core = cores.get(b.id)?.text;
-        return core ? find(core, b.text).map((fault) => `${short(b.id)}: ${fault}`) : [];
-      });
-    const longer = each((core, block) => (collapseWords(core) > collapseWords(block) ? [`${collapseWords(core)} words, block ${collapseWords(block)}`] : []));
-    const numbers = each((core, block) => numbersNotIn(core, block, document));
-    const quotes = each((core, block) => quotesNotIn(core, block, document));
-    const language = each((core) => {
-      const check = languageCheck(core, c.lang);
-      return check.ok ? [] : [check.detail ?? ""];
-    });
-    const meta = each((core) => (CORE_META_OPENERS.test(core) ? [core.slice(0, 40)] : []));
-    const checks: Check[] = [
-      { name: "valid JSON", ok: answers.length === requests.length, detail: `${answers.length} of ${requests.length} windows` },
-      { name: "a core for every block", ok: skipped.length === 0, detail: skipped.length > 0 ? `none for ${skipped.map((b) => short(b.id)).join(", ")}` : `${cores.size} cores` },
-      { name: "cores name listed blocks", ok: strays.length === 0, detail: strays.map(short).join(", ") },
-      { name: "cores under their ceiling", ok: over.length === 0, detail: over.map((b) => `${short(b.id)}: ${collapseWords(written.get(b.id)!)} words, ceiling ${ceiling(b.text)}`).join("; ") },
-      { name: "cores shorter than their blocks", ok: longer.length === 0, detail: longer.join("; ") },
-      { name: "core numbers are in the block", ok: numbers.length === 0, detail: numbers.join("; ") },
-      { name: "core quotes are the block's words", ok: quotes.length === 0, detail: quotes.join("; ") },
-      { name: "cores in " + c.lang, ok: language.length === 0, detail: language.join("; ") },
-      { name: "no core opens by describing the block", ok: meta.length === 0, detail: meta.join("; ") },
-    ];
-    // What the judge and the report read: each block, then the core the
-    // reader sees in its place.
-    const output = missing
-      .map((b) =>
-        [
-          `[block ${b.id}] ${b.type}, ${collapseWords(b.text)} words, ceiling ${ceiling(b.text)}`,
-          `Block: ${b.text.replace(/\s+/g, " ")}`,
-          `Core: ${cores.get(b.id)?.text ?? "(none: the block shows as it is)"}`,
-        ].join("\n"),
-      )
-      .join("\n\n");
-    const prompt = requests.map((r) => r.messages.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).slice(1).join("\n")).join("\n\n");
-    return { input: `(the whole document: ${missing.length} blocks to collapse)`, prompt, raw: raw.join("\n\n"), output, checks, ms, tokens, model: call.modelId };
   },
 
   async summarize(c, f) {
@@ -500,9 +396,6 @@ function judgePrompt(c: EvalCase, f: Fixture, input: string, output: string): st
     ? `Background: ${c.profile.background}\nPurpose: ${c.profile.purpose}\nApplication: ${c.profile.application || "(none)"}`
     : "(not set: a technically literate generalist)";
   const language = c.lang === "zh" ? "Chinese" : "English";
-  // Collapse reads no reader context: the cores are the document's, for
-  // every reader, and one core that twists its block misleads them all.
-  const collapse = c.tool === "collapse";
   return [
     `You judge the output of one AI reading tool, ${rubric.tool}, against what a valuable output is. Be strict and concrete: a reader's time is the cost.`,
     "",
@@ -512,9 +405,9 @@ function judgePrompt(c: EvalCase, f: Fixture, input: string, output: string): st
     "",
     fixturePrefix(f),
     "",
-    ...(collapse
-      ? [`Collapse reads no reader context: the cores are the document's, written once for every reader, in the document's language (${language}).`]
-      : [`The reader context the tool was given:\n${profile}`, "", `The reader's UI language: ${language}.`]),
+    `The reader context the tool was given:\n${profile}`,
+    "",
+    `The reader's UI language: ${language}.`,
     "",
     `The input the tool ran on:\n${input}`,
     ...(c.expect ? ["", `What a good output must contain (from the case's author):\n${c.expect}`] : []),
@@ -523,9 +416,6 @@ function judgePrompt(c: EvalCase, f: Fixture, input: string, output: string): st
     "",
     output || "(empty)",
     "",
-    ...(collapse
-      ? ["Read every core against its block and the whole document. A criterion scores by the worst core it asks about: one core that twists its block's meaning makes faithful 1 or 2.", ""]
-      : []),
     "Score each criterion 1 to 5: 5 = fully holds, 3 = holds with one real fault, 1 = fails. Then overall, 1 to 5, as the reader would rate it. worst: the key of the lowest criterion. evidence: the exact words of the output that show the worst fault, or the absence they show. fix: one concrete change to the tool's prompt template that would raise the worst criterion, in one sentence — a rule to add, a rule to drop, or a wording to change, never 'improve' or 'be more careful'.",
     "",
     "Criteria:",
@@ -590,7 +480,7 @@ async function main() {
   }
 
   // The models the tools ran on: Kimi K3, and a feature's own model where
-  // the route calls one (Collapse on Claude Opus 5.5).
+  // the route calls one.
   const models = [...new Set(run.results.map((r) => r.model).filter((m): m is string => Boolean(m)))];
   run.model = `${models.join(", ") || "kimi-k3"}${process.env.MOONSHOT_BASE_URL?.includes("localhost") ? " (mock server)" : ""}`;
   writeFileSync(join(outDir, "results.json"), JSON.stringify(run, null, 2));

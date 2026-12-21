@@ -1067,6 +1067,15 @@ mark[data-held] {
   animation: anchor-flash 1.8s ease-out;
 }
 
+/* A link's quote with no mark in the text flashes as a CSS highlight
+   (lib/links/quote-flash.ts): the same two colors as anchor-flash. */
+::highlight(quote-flash) {
+  background-color: color-mix(in srgb, var(--clay-400) 85%, transparent);
+}
+::highlight(quote-flash-fade) {
+  background-color: color-mix(in srgb, var(--clay-400) 35%, transparent);
+}
+
 /* Source chip click on a video anchor: flash the circle on the overlay (SPEC.md §11). */
 @keyframes video-flash {
   0%, 60% {
@@ -3019,6 +3028,35 @@ li[data-checked] > .note-box::before {
   border-radius: 3px;
   padding: 0 1px;
 }
+/* An end of an open link (SPEC.md §13): a card with an edge and a label in
+   the color of what the end is made of — a document, an annotation, a note. */
+.link-end-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--end) 26%, transparent);
+  border-left: 4px solid var(--end);
+  background: color-mix(in srgb, var(--end) 6%, var(--sand-100));
+  padding: 9px 10px 10px;
+}
+.link-end-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--end) 16%, var(--card));
+  color: var(--end);
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.link-end-label-small {
+  padding: 1px 6px;
+  font-size: 10px;
+}
 .search-hit {
   border-radius: 3px;
   padding: 0 1px;
@@ -3548,44 +3586,6 @@ li[data-checked] > .note-box::before {
 }
 
 
-/* Collapse (SPEC.md §28): a block shown as its core (core-block.tsx). A sage
-   rule at the left says the text is the core, not the block, and a clay dot
-   at the end says the block's whole text has annotations. */
-.reader-core {
-  padding-left: 12px;
-  border-left: 2px solid var(--sage-500, #5f8f6a);
-}
-.reader-core:hover {
-  border-left-color: var(--sage-700, #3f6b4a);
-}
-.reader-core-kind {
-  margin-right: 8px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--sand-600);
-}
-.core-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  margin-left: 6px;
-  border-radius: 999px;
-  vertical-align: -0.22em;
-  background: var(--sage-100, #e6efe6);
-  color: var(--sage-700, #3f6b4a);
-  box-shadow: 0 0 0 1.5px var(--paper);
-}
-.core-chip-annotated {
-  width: 9px;
-  height: 9px;
-  margin-left: 8px;
-  background: var(--clay-400);
-}
-
 /* Kind colors on the marks (SPEC.md §6, block-view.tsx): a comment's mark
    fills in the comment color; a tool's mark underlines in its tool's color,
    fills in it on hover and while its card is open; the chip at the end of a
@@ -3944,7 +3944,7 @@ button.kind-box-name:hover {
 [data-document-actions="band"] .doc-action-label {
   display: none;
 }
-/* On the reader's band, after Contents: round, on the card, as Contents is. */
+/* On the reader's band, beside the Contents button: round, on the card, as Contents is. */
 [data-document-actions="band"] .doc-action {
   height: 34px;
   background: var(--card);

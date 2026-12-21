@@ -280,7 +280,6 @@ export const en = {
   featLog: "Conversation log",
   featGlossary: "Glossary",
   featContents: "Contents",
-  featCollapse: "Collapse",
   featSkeleton: "Skeleton",
   featConnect: "Recommended links",
   featParse: "Parse passes: URL core, structure, layout",

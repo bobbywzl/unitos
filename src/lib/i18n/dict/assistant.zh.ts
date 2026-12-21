@@ -138,7 +138,6 @@ export const zh: Record<keyof typeof en, string> = {
   noteAssistantUndo: "撤销",
   noteAssistantChange: "提议的修改",
   noteAssistantQuotesLost: "这项修改会删去笔记中的 {n} 处引用，以及它们指回文档的链接。",
-  noteAssistantEmpty: "询问这条笔记，或请求修改：「按主题归类要点」「缩短评论，保留引用」「补充文档对此的说法」。",
   suggestWriting: "正在写建议…",
   suggestReview: "审阅",
   suggestReviewTitle: "审阅",

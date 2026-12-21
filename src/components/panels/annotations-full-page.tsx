@@ -36,7 +36,6 @@ import { ToolSymbol } from "@/components/reader/block-view";
 import { ConversationView } from "@/components/reader/conversation-view";
 import { PostedUndoPill } from "@/components/outline/merge-undo";
 import type { CollapsedViewModel } from "@/components/use-collapsed-view";
-import { inLayer, LayerSwitch, type AnnotationLayer } from "@/components/panels/layer-switch";
 
 // The annotations full page (SPEC.md §6). Every annotation is a tile; the
 // tiles stand in boxes. The switch at the top right says what a box is: a
@@ -116,8 +115,6 @@ export function AnnotationsFullPage({
   const [openId, setOpenId] = useState<string | null>(null);
   // The annotation read as a full conversation over the page (SPEC.md §21).
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  // The whole text and the collapsed view keep their own annotations (SPEC.md §28).
-  const [layer, setLayer] = useState<AnnotationLayer>("whole");
   // What a box is: a document or a type. The reader's own choice is kept in
   // this browser; by document until there is one, so the tiles read in the
   // document's order. A browser that kept By section (annotation sections
@@ -156,11 +153,7 @@ export function AnnotationsFullPage({
       ),
     ),
   );
-  const counts = {
-    whole: every.filter((x) => inLayer(x.item, "whole")).length,
-    core: every.filter((x) => inLayer(x.item, "core")).length,
-  };
-  const tiles = every.filter((x) => inLayer(x.item, layer));
+  const tiles = every;
   const several = projects.length > 1;
 
   let boxes: Box[];
@@ -320,7 +313,6 @@ export function AnnotationsFullPage({
         <h1 className="text-[38px]">{t("panels.annotationsPageTitle")}</h1>
         <span className="text-[13px] text-sand-600">{tiles.length || ""}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {counts.core > 0 && <LayerSwitch layer={layer} onChange={setLayer} counts={counts} />}
           <div className="flex items-center rounded-full bg-sand-100 p-1 shadow-soft" data-annotation-scope={scope}>
             {scopes.map((s) => (
               <Link

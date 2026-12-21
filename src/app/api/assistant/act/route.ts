@@ -2,7 +2,6 @@ import { isStepCount, type ModelMessage } from "ai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolvedThinking, thinkingEffort, thinkingSchema } from "@/lib/assistant/thinking";
-import { coreBlocks, layerSchema } from "@/lib/anchors/layer";
 import { annotationKind } from "@/lib/annotations/kind";
 import { passageSources, resolvePassage, segmentsSchema } from "@/lib/anchors/passage";
 import { bumpNotebook, notebookAccess } from "@/lib/collab";
@@ -84,8 +83,6 @@ const requestSchema = z.object({
       quotedText: z.string().max(10_000).optional(),
       prefix: z.string().max(64).optional(),
       suffix: z.string().max(64).optional(),
-      // "core": the words are a block's core in the collapsed view (SPEC.md §28).
-      layer: layerSchema,
     })
     .optional(),
   // A selection over several blocks (lib/anchors/passage.ts): one anchor per
@@ -241,7 +238,7 @@ async function handle(req: Request, t: TFunc) {
       blocks: { orderBy: { order: "asc" }, select: { id: true, type: true, text: true, html: true, startTime: true, endTime: true, speaker: true, cell: true, page: true } },
     },
     // An import's rich text runs to megabytes, and so does a PDF's file:
-    // only a core anchor and the assistant's suggestions read the rich text
+    // only the assistant's suggestions read the rich text
     // (storedRichText); a figure's picture reads the file itself.
     omit: { richText: true, fileData: true },
   });
@@ -339,12 +336,18 @@ async function handle(req: Request, t: TFunc) {
   // then the quote inside the block, then the quote across the document. A
   // re-parse gives every block a new id while an open reader still sends the
   // old ones; the quote carries the selection across.
-  const anchorInput = pageSource ? null : toolNote ? toolNote.sources[0] : data.anchor;
-  const segmentsInput = toolNote ? toolNote.sources : data.segments;
-  // A core anchor (SPEC.md §28) resolves against the cores, its context the
-  // cores around it.
-  const layer = (toolNote ? toolNote.sources[0]?.layer : data.anchor?.layer) === "core" ? ("core" as const) : null;
-  const anchorBlocks = layer === "core" ? coreBlocks(document.collapse, document.blocks, await storedRichText()) : document.blocks;
+  // A tool note made on a block's core stands on its whole block
+  // (lib/anchors/passage.ts wholeBlockSource): its sources are read as the
+  // block's words.
+  const toolSources = toolNote
+    ? toolNote.sources.map((source) => {
+        const block = source.layer === "core" ? document.blocks.find((b) => b.id === source.blockId) : null;
+        return block ? { blockId: block.id, startOffset: 0, endOffset: block.text.length, quotedText: block.text } : source;
+      })
+    : null;
+  const anchorInput = pageSource ? null : toolSources ? toolSources[0] : data.anchor;
+  const segmentsInput = toolSources ?? data.segments;
+  const anchorBlocks = document.blocks;
   const passage = anchorInput ? resolvePassage(anchorBlocks, anchorInput, segmentsInput) : [];
   const anchor = passage[0] ?? null;
   const anchored = anchor ? passageContext(anchorBlocks, passage) : null;
@@ -405,9 +408,7 @@ async function handle(req: Request, t: TFunc) {
     nearbyImages.push(...near.images);
     return [text, "", ...near.lines].join("\n");
   };
-  if (anchor && anchored && layer === "core") {
-    selectionBlock = await withNearbyFigures(textSelectionBlock(anchor.blockId, anchored.anchoredText, true));
-  } else if (anchor && anchored) {
+  if (anchor && anchored) {
     if (!(await selectFigure(anchor.blockId))) {
       selectionBlock = await withNearbyFigures(textSelectionBlock(anchor.blockId, anchored.anchoredText));
     }
@@ -924,7 +925,7 @@ async function handle(req: Request, t: TFunc) {
             createdById: user.id,
             order: count,
             // One source per segment: the marks cover the whole passage.
-            sources: { create: passageSources(data.documentId, passage, layer) },
+            sources: { create: passageSources(data.documentId, passage) },
           },
         });
         conversationNoteId = note.id;

@@ -33,8 +33,6 @@ import { FigurePlace, type FigureRenderInfo } from "@/components/reader/figure-c
 import { Reveal, inactiveReveal, useReveal, type RevealContext } from "@/components/reader/reveal";
 import { TranslationLine } from "@/components/reader/translation-bar";
 import { FigureSuggestionCard } from "@/components/reader/figure-suggestion";
-import { CoreBlock, CoreToggle } from "@/components/reader/core-block";
-import { coreKey } from "@/lib/anchors/core-key";
 import { useLang } from "@/components/lang-provider";
 import { CircleGlow } from "@/components/reader/circle-glow";
 import type { TKey } from "@/lib/i18n/dictionaries";
@@ -494,8 +492,8 @@ function BlockBookmark({
 // The left-off mark (SPEC.md §6): a small ribbon above the block where the
 // reader left off, and a faint line across the column, so the place still
 // shows once the reader scrolls on or away. It sits in the gap above the
-// block, clear of the grip at the block's first line and the core toggle at
-// its right; it takes no room and is no part of the block's text.
+// block, clear of the grip at the block's first line; it takes no room and
+// is no part of the block's text.
 function LeftOffMark() {
   const t = useT();
   const label = t("reader.leftOffHere");
@@ -702,7 +700,6 @@ export function Reader({
   flushRef,
   banner,
   translations,
-  collapse,
   transcript,
   embedded,
   band = false,
@@ -738,7 +735,7 @@ export function Reader({
   accountPositionAtOpen?: boolean;
   /** The article card in the video pane (SPEC.md §11): no column padding, no block count. */
   embedded?: boolean;
-  /** The pane's band (Contents, Collapse, Extract, Done) stands over the
+  /** The pane's band (Contents, Extract, Done) stands over the
       article: the edit bar sits under it, so it covers none of them. */
   band?: boolean;
   /** Above the title: the Translate offer (SPEC.md §19). */
@@ -747,17 +744,6 @@ export function Reader({
   transcript?: TranscriptVariant;
   /** Translation text per block id, shown under each block in reading mode. */
   translations?: Record<string, string> | null;
-  /** Collapse (SPEC.md §28): every collapsible block's core, whether the
-      article is collapsed, the blocks shown the other way by their own
-      button, and that button's action; null while the document has no cores. */
-  collapse?: {
-    cores: Record<string, string>;
-    on: boolean;
-    flipped: ReadonlySet<string>;
-    flip: (blockId: string) => void;
-    /** Collapse off: the page editor's Editing needs the words. */
-    off?: () => void;
-  } | null;
   highlightsByBlock: Record<string, Highlight[]>;
   mode: "read" | "edit";
   font: string | null;
@@ -798,15 +784,14 @@ export function Reader({
   // The rows' actions, the same functions for the article's life: a row is
   // drawn again only when what it shows changes (BlockRow), and the reader
   // passes new callbacks on every draw.
-  const latest = useRef({ onSaveText, onInsertBlock, flip: collapse?.flip });
+  const latest = useRef({ onSaveText, onInsertBlock });
   useLayoutEffect(() => {
-    latest.current = { onSaveText, onInsertBlock, flip: collapse?.flip };
+    latest.current = { onSaveText, onInsertBlock };
   });
   const rowActions = useMemo<RowActions>(
     () => ({
       save: (blockId, text) => latest.current.onSaveText(blockId, text),
       insert: (afterBlockId) => latest.current.onInsertBlock(afterBlockId),
-      flip: (blockId) => latest.current.flip?.(blockId),
       focus: setFocusedBlockId,
     }),
     [],
@@ -1305,10 +1290,6 @@ export function Reader({
         leftOff={read && block.id === leftOffBlockId}
         highlights={read ? highlightsByBlock[block.id] : undefined}
         translation={read ? translations?.[block.id] : undefined}
-        core={read && collapse ? collapse.cores[block.id] : undefined}
-        showsCore={read && collapse ? collapse.on !== collapse.flipped.has(block.id) : false}
-        coreQuiet={!collapse?.on}
-        coreHighlights={read && collapse ? highlightsByBlock[coreKey(block.id)] : undefined}
         text={edit ? effectiveText(block) : ""}
         kind={edit ? effectiveKind(block) : "paragraph"}
         spans={edit ? effectiveStyles(block) : NO_SPANS}
@@ -1359,7 +1340,6 @@ export function Reader({
           footer={richText.footer}
           banner={banner}
           translations={translations ?? null}
-          collapse={collapse ?? null}
           leftOffBlockId={leftOffBlockId ?? null}
           split={richText.split ?? false}
         />
@@ -1709,7 +1689,6 @@ function rowsInView(article: HTMLElement | null, count: number): [number, number
 type RowActions = {
   save: (blockId: string, text: string) => Promise<void>;
   insert: (afterBlockId: string) => Promise<string | null>;
-  flip: (blockId: string) => void;
   focus: (blockId: string) => void;
 };
 
@@ -1750,11 +1729,6 @@ type BlockRowProps = {
   leftOff: boolean;
   highlights: Highlight[] | undefined;
   translation: string | undefined;
-  core: string | undefined;
-  showsCore: boolean;
-  /** Collapse is off: the block's core button shows only under the pointer. */
-  coreQuiet: boolean;
-  coreHighlights: Highlight[] | undefined;
   /** Editing: the text, the kind, and the styles the editable shows. */
   text: string;
   kind: Kind;
@@ -1784,7 +1758,7 @@ function sameHighlights(a: Highlight[] | undefined, b: Highlight[] | undefined):
     unchanged. */
 function sameRow(a: BlockRowProps, b: BlockRowProps): boolean {
   for (const key of Object.keys(a) as (keyof BlockRowProps)[]) {
-    if (key === "highlights" || key === "coreHighlights") {
+    if (key === "highlights") {
       if (!sameHighlights(a[key], b[key])) return false;
     } else if (key === "block") {
       if (a.block !== b.block && !sameFields(a.block, b.block)) return false;
@@ -1814,10 +1788,6 @@ const BlockRow = memo(function BlockRow({
   leftOff,
   highlights,
   translation,
-  core,
-  showsCore,
-  coreQuiet,
-  coreHighlights,
   text,
   kind,
   spans,
@@ -1895,34 +1865,7 @@ const BlockRow = memo(function BlockRow({
       </div>
     );
   } else {
-    // Collapse (SPEC.md §28): a block with a core shows the core in its place
-    // until the reader opens it; a block read whole shows as it is, with the
-    // chip that folds it again under it. Reading mode only, like translations.
-    // A block shows its core when the article is collapsed, unless its own
-    // button flipped it — and the other way round.
-    const view = <BlockView block={block} highlights={highlights} documentId={documentId} />;
-    const toggle = core !== undefined && (
-      <CoreToggle showsCore={showsCore} quiet={coreQuiet && !showsCore} onToggle={() => actions.flip(block.id)} />
-    );
-    const body =
-      core === undefined ? (
-        view
-      ) : showsCore ? (
-        <>
-          <CoreBlock
-            block={block}
-            core={core}
-            highlights={coreHighlights ?? NO_HIGHLIGHTS}
-            annotated={(highlights ?? NO_HIGHLIGHTS).some((h) => h.kind === "anchor" && !h.leaving)}
-          />
-          {toggle}
-        </>
-      ) : (
-        <>
-          {view}
-          {toggle}
-        </>
-      );
+    const body = <BlockView block={block} highlights={highlights} documentId={documentId} />;
     // The wrapper holds the bookmark beside the block, and carries the clear
     // when the block does not flow around the card; the block keeps its own
     // margins, which collapse through it, so spacing does not change.

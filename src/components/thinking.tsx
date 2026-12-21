@@ -65,8 +65,8 @@ export function ThinkingIndicator({
   );
 }
 
-/** The Stop pill inside a button whose run is on its way (Collapse,
-    Generate contents, Translate, …): the button reads what runs, the pill
+/** The Stop pill inside a button whose run is on its way (Generate
+    contents, Translate, …): the button reads what runs, the pill
     reads Stop, and a press on the button ends the run (SPEC.md §6). It
     takes the button's own color, so it reads on a light button and a
     filled one alike. */

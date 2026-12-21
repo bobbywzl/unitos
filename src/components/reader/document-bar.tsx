@@ -40,7 +40,7 @@ import {
   type DocumentFolderView,
   FolderNameInput,
 } from "@/components/reader/document-folders";
-import { DocumentsSort, useDocumentSort } from "@/components/reader/document-organize";
+import { DocumentsSort, useDocumentSort, useSortReversed } from "@/components/reader/document-organize";
 import {
   DocumentDeleteConfirm,
   useDocumentReach,
@@ -285,6 +285,7 @@ export function DocumentBar({
   // It orders every list, folders among the documents, and every sort but
   // Added puts them in categories.
   const [documentSort, setDocumentSort] = useDocumentSort(notebookId);
+  const [sortReversed, reverseSort] = useSortReversed(notebookId, documentSort);
   const [phase, setPhase] = useState<IngestPhase | null>(null);
   const [dialog, setDialog] = useState(false);
   // The folder the add-document dialog adds to (SPEC.md §6): the + of a
@@ -1795,6 +1796,8 @@ export function DocumentBar({
                   <DocumentsSort
                     sort={documentSort}
                     onSort={setDocumentSort}
+                    reversed={sortReversed}
+                    onReverse={reverseSort}
                     end={canEdit ? <SelectButton selecting={selecting} onToggle={toggleSelect} /> : undefined}
                   />
                 }
@@ -1802,6 +1805,7 @@ export function DocumentBar({
                 folders={folders}
                 documents={documents}
                 sort={documentSort}
+                reversed={sortReversed}
                 activeId={activeId}
                 canEdit={canEdit}
                 panelEl={listEl}

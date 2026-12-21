@@ -16,7 +16,7 @@ if (!process.env.DATABASE_URL) {
 }
 
 // A dry run (MOONSHOT_API_KEY=mock, scripts/qa/mock-kimi.mjs) answers the
-// Claude calls too — Collapse runs on Claude Opus 5.5 — from the same mock,
+// Claude calls too, from the same mock,
 // which speaks Anthropic's Messages API, unless an Anthropic key is set.
 if (process.env.MOONSHOT_API_KEY === "mock" && !process.env.ANTHROPIC_API_KEY && process.env.MOONSHOT_BASE_URL) {
   process.env.ANTHROPIC_API_KEY = "mock";

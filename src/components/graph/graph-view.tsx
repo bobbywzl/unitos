@@ -7,6 +7,7 @@ import ReactFlow, {
   Handle,
   Position,
   ReactFlowProvider,
+  getViewportForBounds,
   useNodesState,
   useReactFlow,
   type Edge as FlowEdge,
@@ -49,6 +50,8 @@ const CLOUD_WIDTH = 264;
 const CLOUD_HEIGHT = 145;
 const CLOUD_PATH = "M 60 122 a 36 36 0 0 1 -10 -70 a 46 46 0 0 1 84 -22 a 38 38 0 0 1 64 24 a 34 34 0 0 1 -12 68 Z";
 const FIT = { padding: 0.08, maxZoom: 1.25, minZoom: 0.2 };
+// How long Arrange takes to slide the nodes back to the grid.
+const ARRANGE_MS = 520;
 
 // What the nodes and curves read: the hovered neighborhood and the panel's
 // selection. It rides a context, never node or edge data: rebuilding the
@@ -406,11 +409,14 @@ function GraphCanvas({
   selectedIds,
   picking = false,
   onToggleSelect,
+  onOpenNode,
 }: {
   notebookId: string;
   activeDocumentId: string | null;
   nodes: GraphNode[];
   edges: GraphEdge[];
+  /** A double-click on a node opens its document. */
+  onOpenNode?: (documentId: string) => void;
   /** What the links panel shows; null = the panel is closed. */
   selection: LinkSelection | null;
   onSelect: (selection: LinkSelection | null) => void;
@@ -605,19 +611,73 @@ function GraphCanvas({
     [notebookId, flow],
   );
 
-  // Arrange: the kept places are dropped and the grid arranges itself again.
+  // Arrange: the kept places are dropped and every node slides back to its
+  // place on the grid, the view following, as a desktop's Clean Up does.
+  const arranging = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(arranging.current), []);
   const arrange = useCallback(() => {
+    if (arranging.current) return;
     placed.set(notebookId, null);
     clearPlaces(notebookId);
-    setMoved(false);
-    window.setTimeout(() => {
-      try {
-        flow.fitView({ ...FIT, duration: 300 });
-      } catch {
-        /* non-critical */
+    const from = new Map(flow.getNodes().map((n) => [n.id, n.position] as const));
+    const el = wrapRef.current;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!layout || !el || still) {
+      setMoved(false);
+      window.setTimeout(() => {
+        try {
+          flow.fitView({ ...FIT, duration: still ? 0 : 300 });
+        } catch {
+          /* non-critical */
+        }
+      }, 60);
+      return;
+    }
+    // The view the grid will fill, reached over the same time as the nodes.
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const n of flow.getNodes()) {
+      const to = layout.get(n.id) ?? n.position;
+      x0 = Math.min(x0, to.x);
+      y0 = Math.min(y0, to.y);
+      x1 = Math.max(x1, to.x + (n.width ?? TILE_WIDTH));
+      y1 = Math.max(y1, to.y + (n.height ?? TILE_HEIGHT));
+    }
+    if (x1 > x0) {
+      const view = getViewportForBounds(
+        { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+        el.clientWidth,
+        el.clientHeight,
+        FIT.minZoom,
+        FIT.maxZoom,
+        FIT.padding,
+      );
+      flow.setViewport(view, { duration: ARRANGE_MS });
+    }
+    const start = performance.now();
+    const step = (now: number) => {
+      const p = Math.min(1, (now - start) / ARRANGE_MS);
+      // Ease in and out: a node starts slow, travels, and settles.
+      const k = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+      setFlowNodes((current) =>
+        current.map((n) => {
+          const a = from.get(n.id);
+          const b = layout.get(n.id);
+          if (!a || !b) return n;
+          return { ...n, position: { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k } };
+        }),
+      );
+      if (p < 1) {
+        arranging.current = requestAnimationFrame(step);
+        return;
       }
-    }, 60);
-  }, [notebookId, flow]);
+      arranging.current = 0;
+      setMoved(false);
+    };
+    arranging.current = requestAnimationFrame(step);
+  }, [notebookId, flow, layout, setFlowNodes]);
 
   return (
     <div ref={wrapRef} className="corpus-graph relative h-full w-full">
@@ -639,6 +699,12 @@ function GraphCanvas({
               return;
             }
             onSelect({ nodeId: node.id });
+          }}
+          // A double-click opens the document. Not while a click has another
+          // job: the other end of a new link, or a pick.
+          onNodeDoubleClick={(e, node) => {
+            if (linkFromId || picking || e.shiftKey || e.metaKey || e.ctrlKey) return;
+            onOpenNode?.(node.id);
           }}
           onEdgeClick={(_, edge) => onSelect({ a: edge.source, b: edge.target })}
           onNodeMouseEnter={(_, node) => setHoverId(node.id)}
@@ -697,6 +763,7 @@ export default function GraphView(props: {
   selectedIds?: Set<string>;
   picking?: boolean;
   onToggleSelect?: (documentId: string) => void;
+  onOpenNode?: (documentId: string) => void;
 }) {
   return (
     <ReactFlowProvider>

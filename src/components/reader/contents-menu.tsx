@@ -188,7 +188,6 @@ export function ContentsMenu({
   // Escape closes the list as one layer (lib/escape-layers.ts).
   useEscapeLayer(open, () => onOpenChange(false));
 
-  // A part lands on the core of a collapsed block (SPEC.md §28).
   function jump(blockId: string) {
     onOpenChange(false);
     window.dispatchEvent(new CustomEvent("dissect:flash-block", { detail: { blockId, part: true } }));
@@ -245,7 +244,7 @@ export function ContentsMenu({
           <nav
             data-contents
             aria-label={t("reader.contents")}
-            className="pop-in pointer-events-auto flex w-full max-w-[400px] origin-top-left flex-col gap-2 rounded-[24px] bg-card py-3 shadow-float"
+            className="pop-in pointer-events-auto order-last flex w-full max-w-[400px] origin-top-left flex-col gap-2 rounded-[24px] bg-card py-3 shadow-float"
           >
             {reading && (
               <p className={`flex items-center gap-2 ${note}`}>

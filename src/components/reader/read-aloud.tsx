@@ -23,8 +23,8 @@ import {
   type SpeakerVoices,
 } from "@/lib/voice/speakers";
 
-// Read aloud for the whole document (SPEC.md §6, Voice): the button beside
-// Collapse reads the document from the block at the reading position to the
+// Read aloud for the whole document (SPEC.md §6, Voice): the button at the
+// article's top right reads the document from the block at the reading position to the
 // end, block by block, in the voice the selection's Read aloud uses
 // (POST /api/speech: the voice model, Gemini 4 Live, then the free Edge
 // voice, then OpenAI TTS when its key is set; the browser voice when the route answers 503, and for the rest of the
