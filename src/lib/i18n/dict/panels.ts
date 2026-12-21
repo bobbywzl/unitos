@@ -72,11 +72,6 @@ export const en = {
   quoteCountOne: "{n} quote",
   quoteCountMany: "{n} quotes",
   // Edits tab
-  layerWhole: "Whole text",
-  layerCore: "Collapsed",
-  layerTitle: "Which annotations to list",
-  layerWholeTitle: "On whole text",
-  layerCoreTitle: "On cores",
   // An edit's row in History (history-control.tsx): a line's voice, a move's
   // place, a re-parse, and the open document's Revert and Restore.
   speakerNone: "No speaker",

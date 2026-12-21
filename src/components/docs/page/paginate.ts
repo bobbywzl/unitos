@@ -1,6 +1,5 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
-import { coreSlotOf } from "@/components/docs/layer/core-slot";
 
 // Pagination (SPEC.md §29), Google Docs' way: line by line. A spacer at each
 // page's end pushes what follows to the next page's text top. This module
@@ -14,7 +13,6 @@ import { coreSlotOf } from "@/components/docs/layer/core-slot";
 // - a table row, an image, and a line move whole ("row" and "block"
 //   spacers); a table's pinned header rows stay with the row after them and
 //   start every page the table continues on;
-// - a core the collapsed view draws in a node's place moves whole;
 // - a page break sends what follows to the next page;
 // - a footnote sits at the foot of the page that holds its number: the
 //   line with the number moves on when the two do not fit.
@@ -123,12 +121,6 @@ function collectUnits(view: EditorView): { units: Unit[]; footnotes: Map<string,
   };
   const whole = { together: true, widow: false, breakBefore: false };
   const visit = (node: PMNode, pos: number, spacerPos: number, spacerKind: "block" | "row") => {
-    // A node the collapsed view draws as its core: the core takes its room.
-    const core = coreSlotOf(dom(pos));
-    if (core) {
-      units.push({ type: "atom", pos, node, dom: core, spacerPos, spacerKind, refs: [], header: null, keepNext: false, ...whole });
-      return;
-    }
     const name = node.type.name;
     if (name === "table") {
       const header: Header = { table: pos, rows: [] };
@@ -389,7 +381,7 @@ export function paginate(view: EditorView, config: PaginationConfig): PaginateRe
     const target = areaOf(to).top + headerHeight(header);
     out.push(header ? { kind, pos, target, header: header.table } : { kind, pos, target });
     const at = view.nodeDOM(pos);
-    const after = at instanceof HTMLElement ? (coreSlotOf(at) ?? at) : at;
+    const after = at;
     if (after instanceof HTMLElement && !after.hasAttribute("data-docs-spacer")) {
       offset = target + (kind === "row" ? 0 : m.marginTop(after)) - m.box(after).top;
     } else if (next < units.length) {

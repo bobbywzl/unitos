@@ -6,8 +6,7 @@ import { z } from "zod";
 import { bumpNotebook, sectionAccess } from "@/lib/collab";
 import { db } from "@/lib/db";
 import { sourceInputSchema } from "@/lib/anchors/input";
-import { MAX_SEGMENTS, passageSources, resolvePassage } from "@/lib/anchors/passage";
-import { layerBlocks } from "@/lib/anchors/layer";
+import { documentBlocks, MAX_SEGMENTS, passageSources, resolvePassage } from "@/lib/anchors/passage";
 import type { ResolvedAnchor } from "@/lib/anchors/resolve";
 import { serverT } from "@/lib/i18n/server";
 import { sectionAfterRemoval } from "@/lib/notes/gone";
@@ -120,16 +119,14 @@ export async function POST(req: Request) {
   // then the quote inside the block, then the quote across the document — a
   // re-parse gives every block a new id while an open reader still sends the
   // old ones.
-  let sources: (ResolvedAnchor & { documentId: string; layer: string | null })[] = [];
+  let sources: (ResolvedAnchor & { documentId: string })[] = [];
   let sourceDropped = false;
   if (data.source) {
     if (data.source.endOffset <= data.source.startOffset) {
       return NextResponse.json({ error: t("api.anchorOffsetsInvalid") }, { status: 400 });
     }
-    // A core anchor (SPEC.md §28) resolves against the cores.
-    const layer = data.source.layer ?? null;
-    const passage = resolvePassage(await layerBlocks(data.source.documentId, layer), data.source, data.segments);
-    if (passage.length > 0) sources = passageSources(data.source.documentId, passage, layer);
+    const passage = resolvePassage(await documentBlocks(data.source.documentId), data.source, data.segments);
+    if (passage.length > 0) sources = passageSources(data.source.documentId, passage);
     else if (data.onSourceLost === "keep") sourceDropped = true;
     else {
       return NextResponse.json({ error: t("api.anchorNotResolvedInDocument"), code: "sourceLost" }, { status: 400 });

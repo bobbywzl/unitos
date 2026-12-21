@@ -16,6 +16,7 @@ import { conversionIsStale } from "@/lib/handwritten/convert";
 import { pageSizesFor } from "@/lib/handwritten/page-images";
 import { captionGaps } from "@/lib/parse/figure-audit";
 import { documentReferences } from "@/lib/parse/types";
+import { wholeBlockSource } from "@/lib/anchors/passage";
 import { resolveDocumentSources } from "@/lib/anchors/resolve";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -74,10 +75,6 @@ import { billingLinks } from "@/lib/billing/switch";
 import { accountTier, holdsUltra } from "@/lib/tiers";
 import { linkScanRunsLeft } from "@/lib/connect";
 import { isTextStyle, type TextStyle } from "@/lib/text-style";
-import { coreBlocks } from "@/lib/anchors/layer";
-import { currentCores, readCollapse } from "@/lib/collapse";
-import { COLLAPSE_COOKIE, collapsedDocuments } from "@/lib/collapse-memory";
-import { cookies } from "next/headers";
 import { READING_LINE_PX, type BlockPosition } from "@/lib/reading-position";
 import { storedPdfPages } from "@/lib/pdf-pages";
 import { documentEditedAt, type DocumentKind } from "@/lib/document-order";
@@ -153,7 +150,6 @@ export default async function NotebookPage(props: {
     billing,
     linkScansLeft,
     lang,
-    cookieStore,
     t,
   ] = await Promise.all([
     db.notebook.findUnique({ where: { id: notebookId }, include: { collaborators: true } }),
@@ -207,7 +203,6 @@ export default async function NotebookPage(props: {
     linkScanRunsLeft(user.id),
     // The reader's language: glossary definitions read in it (SPEC.md §8 Phase 7).
     currentLang(),
-    cookies(),
     serverT(),
   ]);
   if (!notebookCore) notFound();
@@ -513,18 +508,12 @@ export default async function NotebookPage(props: {
         noteId: string;
       }[]
     > = {};
-    // The collapsed view's anchors (SPEC.md §28) heal against the cores the
-    // reader sees now, and paint on the cores alone. The two layers resolve
-    // side by side; neither touches the other's anchors.
-    const [resolved, resolvedCore] = await Promise.all([
-      resolveDocumentSources(document.id, document.blocks, null, textSources),
-      resolveDocumentSources(
-        document.id,
-        coreBlocks(document.collapse, document.blocks, document.richText),
-        "core",
-        coreSources,
-      ),
-    ]);
+    // A source made on a block's core stands on its whole block
+    // (wholeBlockSource): it paints and lists with the rest.
+    const resolved = [
+      ...(await resolveDocumentSources(document.id, document.blocks, textSources)),
+      ...coreSources.map((source) => wholeBlockSource(source, blockById)),
+    ];
 
     // Annotated figure, table, and equation blocks carry sequential labels
     // ("A1", "A2", …) in document order. The label renders at the block and on
@@ -548,26 +537,6 @@ export default async function NotebookPage(props: {
         list.sort((x, y) => x.start - y.start || x.id.localeCompare(y.id));
         for (const r of list) figureLabelBySource.set(r.id, `A${++counter}`);
       }
-    }
-
-    const coreHighlights: typeof anchorHighlights = {};
-    for (const r of resolvedCore) {
-      resolutionById.set(r.id, { orphaned: r.orphaned });
-      if (r.orphaned || !noteById.has(r.noteId)) continue;
-      const note = noteById.get(r.noteId);
-      const list = coreHighlights[r.blockId] ?? [];
-      list.push({
-        sourceId: r.id,
-        start: r.start,
-        end: r.end,
-        color: note?.color ?? null,
-        annotation: annotationNoteIds.has(r.noteId),
-        comment:
-          annotationNoteIds.has(r.noteId) && note?.derivationType == null && note?.color == null,
-        figureLabel: null,
-        noteId: r.noteId,
-      });
-      coreHighlights[r.blockId] = list;
     }
 
     for (const r of resolved) {
@@ -698,7 +667,6 @@ export default async function NotebookPage(props: {
             quotedText: null,
             orphaned: false,
             figureLabel: null,
-            layer: null,
             createdById: n.createdById,
             resolved: false,
             pinned: n.pinned,
@@ -725,7 +693,6 @@ export default async function NotebookPage(props: {
             source.quotedText,
           orphaned: resolutionById.get(source.id)?.orphaned ?? source.orphaned,
           figureLabel: figureLabelBySource.get(source.id) ?? null,
-          layer: source.layer === "core" ? "core" : null,
           createdById: n.createdById,
           resolved: n.resolvedById !== null,
           pinned: n.pinned,
@@ -1273,7 +1240,6 @@ export default async function NotebookPage(props: {
       distillations,
       extractions,
       anchorHighlights,
-      coreHighlights,
       annotations,
       annotationBubbles,
       annotationsBySource,
@@ -1531,7 +1497,6 @@ export default async function NotebookPage(props: {
   const textLayer = (pane: NonNullable<typeof paneOne>) => ({
     attachedDocuments: attached,
     anchorHighlights: pane.anchorHighlights,
-    coreHighlights: pane.coreHighlights,
     annotationsBySource: pane.annotationsBySource,
     annotationBubbles: pane.annotationBubbles,
     distillations: pane.distillations,
@@ -1558,14 +1523,6 @@ export default async function NotebookPage(props: {
       browser: browserConfigured(),
     },
   });
-  // A document this browser reads collapsed (SPEC.md §28) comes with its
-  // cores, so the article is drawn collapsed on the first paint.
-  const collapsedIds = collapsedDocuments(cookieStore.get(COLLAPSE_COOKIE)?.value);
-  const collapsedCoresOf = (document: NonNullable<typeof paneOne>["document"]): Record<string, string> | null => {
-    if (!collapsedIds.has(document.id)) return null;
-    const { cores } = currentCores(readCollapse(document.collapse), document.blocks, document.richText);
-    return Object.keys(cores).length > 0 ? cores : null;
-  };
   // A split view (SPEC.md §6): each pane's header carries the pane's
   // document, and the pane's tool cards stay collapsed to their symbols until
   // the reader clicks one.
@@ -1646,7 +1603,6 @@ export default async function NotebookPage(props: {
           }))}
           translationAvailable={deeplConfigured()}
           accountPosition={accountPositionOf(pane.document.id)}
-          collapsedCores={collapsedCoresOf(pane.document)}
           {...textLayer(pane)}
         />
       )}

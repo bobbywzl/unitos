@@ -73,7 +73,6 @@ import { reportError } from "@/lib/error-log";
 import { isOffline, refreshWhenOnline } from "@/lib/offline/queue";
 import { REPLICA_NOTICE_EVENT, REPLICA_SAVE_EVENT, type ReplicaNotice, type ReplicaSave } from "@/components/reader/replica-edit";
 import { addEscapeSource, nextLayerSeq } from "@/lib/escape-layers";
-import { rememberCollapsedDocument } from "@/lib/collapse-memory";
 import { parseYouTubeId, youtubeWatchUrl } from "@/lib/video/youtube";
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
 import {
@@ -102,7 +101,6 @@ import { useCardDropOpen } from "@/components/outline/use-card-drop";
 import {
   ChevronDownIcon,
   CheckIcon,
-  CollapseIcon,
   ContentsIcon,
   CommentIcon,
   DefineIcon,
@@ -129,7 +127,7 @@ import {
 import { Markdown } from "@/components/markdown";
 import { RatingButtons } from "@/components/rating-buttons";
 import { Collapse, Presence } from "@/components/presence";
-import { StopPill, ThinkingIndicator } from "@/components/thinking";
+import { ThinkingIndicator } from "@/components/thinking";
 import { type BlockData, type Highlight, ToolSymbol } from "@/components/reader/block-view";
 import { useUnderDocsHeader } from "@/components/reader/under-docs-header";
 import { FingerSelect } from "@/components/reader/finger-select";
@@ -161,12 +159,7 @@ import { Reader, type TranscriptVariant } from "@/components/reader/reader";
 import { readOpenCards, readOpenExtract, writeOpenCards, writeOpenExtract, type OpenCardKind, type OpenCards } from "@/lib/open-cards";
 import { focusQuietly } from "@/lib/quiet-focus";
 import { quoteMarkdown, setQuoteDragImage, writeQuoteDrag, type QuoteDrag } from "@/lib/quote-drag";
-import { blockIdOfKey, coreKey, isCoreKey } from "@/lib/anchors/core-key";
 import { MAX_SEGMENTS } from "@/lib/anchors/passage-limit";
-import { collapseUnits } from "@/lib/collapse-units";
-import { deriveBlocks } from "@/lib/docs/blocks";
-import { coreHiding } from "@/components/docs/layer/core-slot";
-import { announceCollapseView } from "@/components/panels/layer-switch";
 import { startCardDrag } from "@/lib/card-drag";
 import { ReplyThread } from "@/components/collab/reply-thread";
 import { HOLD_TOLERANCE_PX, TOUCH_HOLD_MS, pointsAtText, skipsDrag, stopClickAfterDrag, watchHold } from "@/lib/hold-drag";
@@ -192,7 +185,7 @@ import { CardColumn, CommentCard } from "@/components/docs/layer/comment-card";
 import { resolveCommentWithUndo } from "@/lib/annotations/resolve";
 import { COMMENTS_EVENT, flashInPage, PAGE_EDITED_EVENT, type CommentsView } from "@/components/docs/layer/events";
 import { registerDocumentFlush } from "@/components/docs/layer/flush";
-import { CLOSE_TOOLBAR_EVENT, DOCS_EVENT, fireDocs, type ModeRequest } from "@/components/docs/typing/events";
+import { CLOSE_TOOLBAR_EVENT, DOCS_EVENT } from "@/components/docs/typing/events";
 import { matchesCombo } from "@/components/docs/keys";
 import {
   assistantAuthor,
@@ -269,20 +262,16 @@ function sameAnchor(a: Anchor, b: Anchor): boolean {
       (s, i) =>
         s.blockId === y[i].blockId &&
         s.startOffset === y[i].startOffset &&
-        s.endOffset === y[i].endOffset &&
-        s.layer === y[i].layer,
+        s.endOffset === y[i].endOffset,
     )
   );
 }
 
-/** The element that draws a block's words: a core key's core (SPEC.md §28),
-    else the block's whole text. Null when those words are not drawn. */
+/** The element that draws a block's words. Null when they are not drawn. */
 function drawnBlock(container: HTMLElement, blockId: string): HTMLElement | null {
-  const el = isCoreKey(blockId)
-    ? container.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockIdOfKey(blockId))}"][data-collapsed]`)
-    : container.querySelector<HTMLElement>(
-        `[data-block-id="${CSS.escape(blockId)}"]:not([data-collapsed]), [data-edit-block="${CSS.escape(blockId)}"]`,
-      );
+  const el = container.querySelector<HTMLElement>(
+    `[data-block-id="${CSS.escape(blockId)}"], [data-edit-block="${CSS.escape(blockId)}"]`,
+  );
   return el && el.getClientRects().length > 0 ? el : null;
 }
 
@@ -494,43 +483,10 @@ function flashElement(el: HTMLElement) {
   setTimeout(() => el.classList.remove("anchor-flash"), 2000);
 }
 
-// A jump to words in a collapsed unit (SPEC.md §28) reads the unit whole
-// first, as the unit's own button does; the rest of the article stays as it
-// is. True while the words of any of the blocks are hidden: the jump looks
-// again once they are drawn.
-function wordsHidden(pane: Element, blockIds: string[], readWhole: (unitId: string) => void): boolean {
-  let hidden = false;
-  for (const blockId of blockIds) {
-    const unitId = coreHiding(pane, blockId)?.dataset.blockId;
-    if (!unitId) continue;
-    readWhole(unitId);
-    hidden = true;
-  }
-  return hidden;
-}
-
-// A block's words in the pane, never the core drawn in their place.
+// A block's words in the pane.
 function wordsOf(pane: Element, blockId: string): HTMLElement | null {
   const id = CSS.escape(blockId);
-  return pane.querySelector<HTMLElement>(`[data-block-id="${id}"]:not([data-collapsed]), [data-edit-block="${id}"]`);
-}
-
-// The rows of a unit (lib/collapse-units.ts): a block document's unit is its
-// block; the page's is read from its text, null until the page stands.
-function unitRows(pane: Element | null, unitId: string, richText: boolean): string[] | null {
-  if (!richText) return [unitId];
-  const doc = pageEditorIn(pane)?.state.doc.toJSON() as RichNode | undefined;
-  if (!doc) return null;
-  return collapseUnits(deriveBlocks(doc), doc).find((u) => u.id === unitId)?.rows ?? [unitId];
-}
-
-// Collapse is remembered per document in this browser (SPEC.md §28).
-function collapseRemembered(storeKey: string): boolean {
-  try {
-    return localStorage.getItem(storeKey) === "on";
-  } catch {
-    return false;
-  }
+  return pane.querySelector<HTMLElement>(`[data-block-id="${id}"], [data-edit-block="${id}"]`);
 }
 
 // The layer the reader's tools sit on, over the article: the toolbar a
@@ -1285,7 +1241,7 @@ function ExtractRow({
   );
 }
 
-// The anchors that paint, by block id (by core key for a core, lib/anchors/core-key.ts).
+// The anchors that paint, by block id.
 type AnchorHighlightMap = Record<
   string,
   {
@@ -1333,8 +1289,7 @@ export function ReaderInteractions({
   attachedDocuments,
   title,
   blocks,
-  anchorHighlights: wholeAnchorHighlights,
-  coreHighlights,
+  anchorHighlights,
   annotationsBySource,
   annotationBubbles,
   split = false,
@@ -1361,14 +1316,9 @@ export function ReaderInteractions({
   transcript,
   richText = null,
   accountPosition,
-  collapsedCores = null,
 }: {
   documentId: string;
   notebookId: string;
-  /** The document's cores when this browser reads it collapsed (SPEC.md
-      §28, lib/collapse-memory.ts), sent with the page so the article comes
-      up collapsed on the first paint; null = whole. */
-  collapsedCores?: Record<string, string> | null;
   /** The account's copy of the reading position in this document (SPEC.md
       §6), as the page read it; null = none yet. The reader opens there when
       it is newer than the tab's copy. */
@@ -1387,9 +1337,6 @@ export function ReaderInteractions({
   title: string;
   blocks: BlockData[];
   anchorHighlights: AnchorHighlightMap;
-  // The collapsed view's anchors (SPEC.md §28), by block id: they paint on
-  // the block's core. Merged with the rest under the "core:" key.
-  coreHighlights?: AnchorHighlightMap;
   // Highlights and comments by source id: their marks open on-page edit
   // controls — recolor, comment text, delete.
   annotationsBySource: Record<
@@ -1492,15 +1439,6 @@ export function ReaderInteractions({
       of this layer works on its text. */
   richText?: { doc: RichNode; rev: number; pageSetup: PageSetup; imported?: Imported | null; media?: DocsMedia | null } | null;
 }) {
-  // The whole text's anchors and the collapsed view's, one map: a core's
-  // anchors under its core key, so marks, local marks, and cards find them
-  // like any block's (SPEC.md §28).
-  const anchorHighlights = useMemo<AnchorHighlightMap>(() => {
-    if (!coreHighlights || Object.keys(coreHighlights).length === 0) return wholeAnchorHighlights;
-    const merged: AnchorHighlightMap = { ...wholeAnchorHighlights };
-    for (const [blockId, list] of Object.entries(coreHighlights)) merged[coreKey(blockId)] = list;
-    return merged;
-  }, [wholeAnchorHighlights, coreHighlights]);
   const router = useRouter();
   const searchParams = useSearchParams();
   // Stable translator: mount-time closures (effects, async handlers) keep this
@@ -2385,8 +2323,6 @@ export function ReaderInteractions({
   const transcriptModeRef = useRef(false);
   transcriptModeRef.current = transcript !== undefined;
   const blocksRef = useRef(blocks);
-  // The cores the reader has (SPEC.md §28), for mount-time closures.
-  const coresRef = useRef<Record<string, string> | null>(null);
   blocksRef.current = blocks;
   const annotationBubblesRef = useRef(annotationBubbles);
   annotationBubblesRef.current = annotationBubbles;
@@ -2875,15 +2811,10 @@ export function ReaderInteractions({
     const selection = window.getSelection();
     const selected =
       given ?? (selection && !selection.isCollapsed && selection.rangeCount > 0 ? selection.getRangeAt(0) : null);
-    // A selection that starts in a core (SPEC.md §28) is the collapsed view's
-    // words, drawn over the page's text: it is read as the block reader
-    // reads it.
-    const start = selected?.startContainer;
-    const inCore = Boolean((start instanceof Element ? start : start?.parentElement)?.closest("[data-collapsed]"));
-    const cells = pageEditor && !inCore && !given ? pageCellSelection(pageEditor) : null;
+    const cells = pageEditor && !given ? pageCellSelection(pageEditor) : null;
     const range = cells?.range ?? selected;
     if (!range || !container.contains(range.commonAncestorContainer)) return null;
-    const pageSelection = cells ?? (pageEditor && !inCore ? pageSelectionOfRange(pageEditor, range) : null);
+    const pageSelection = cells ?? (pageEditor ? pageSelectionOfRange(pageEditor, range) : null);
     const pageSegments = pageSelection?.segments ?? null;
 
     const blockOf = (node: Node): HTMLElement | null => {
@@ -2917,22 +2848,11 @@ export function ReaderInteractions({
     const segments: Segment[] = pageSegments ?? [];
     const segmentEls: HTMLElement[] = [];
     let truncated = pageSelection?.truncated ?? false;
-    // A core's words (SPEC.md §28) take the core key: their anchor is in the
-    // collapsed view's layer. A passage stays in one layer — the first
-    // block's — and a block of the other layer is left out.
-    const firstCore = startBlock?.hasAttribute("data-collapsed") ?? false;
     for (const el of pageSegments ? [] : blockEls) {
-      const blockId = el.dataset.blockId ?? el.dataset.editBlock;
-      // A block the page editor's collapsed view does not draw is no part
-      // of what the reader sees between two cores.
-      if (!blockId || el.getClientRects().length === 0) continue;
-      const core = el.hasAttribute("data-collapsed");
-      if (core !== firstCore) {
-        truncated = true;
-        continue;
-      }
-      const id = core ? coreKey(blockId) : blockId;
-      const type = core ? undefined : blocksRef.current.find((b) => b.id === id)?.type;
+      const id = el.dataset.blockId ?? el.dataset.editBlock;
+      // A block that is not drawn is no part of what the reader sees.
+      if (!id || el.getClientRects().length === 0) continue;
+      const type = blocksRef.current.find((b) => b.id === id)?.type;
       if (el.hasAttribute("data-math-block") || type === "PAGE" || type === "EQUATION") {
         truncated = true;
         continue;
@@ -3016,7 +2936,7 @@ export function ReaderInteractions({
     const pageTop = headerBottom !== undefined ? Math.max(lineTop, headerBottom + 56) : lineTop;
     // Near the pane's top edge on screen — the document's first lines, or
     // the line at the top after a scroll — the toolbox moves down clear of
-    // the Collapse and Extract chips, which stick to the pane's top
+    // the Read aloud and Extract chips, which stick to the pane's top
     // (reader.tsx), so both stay in reach.
     const readerBelow = !pageGeo && side === "below";
     const nearTop = !pageGeo && (readerBelow || firstLine.top - containerRect.top < 100);
@@ -3461,13 +3381,6 @@ export function ReaderInteractions({
       )
         return;
       if (window.getSelection()?.isCollapsed === false) return;
-      // A click on a core reads its block whole (SPEC.md §28); the button
-      // beside it folds it again.
-      const core = target.closest<HTMLElement>("[data-collapsed]");
-      if (core?.dataset.blockId) {
-        readWholeRef.current(core.dataset.blockId);
-        return;
-      }
       closeIdleCardsRef.current();
     };
     window.addEventListener("pointerdown", onPress, true);
@@ -4258,8 +4171,8 @@ export function ReaderInteractions({
     const el = container.querySelector<HTMLElement>(`[data-side-card="${grown}"]`);
     if (!el || el.closest(".presence-exit")) return;
     const top = parseFloat(el.style.top) || el.offsetTop;
-    // The article's band holds Contents, Collapse and Extract, and the page
-    // editor's header and its row of chips (Read aloud, Collapse) stand over
+    // The article's band holds Contents, Read aloud and Extract, and the page
+    // editor's header and its Read aloud chip stand over
     // the pane's top: a lifted card stops under them, so it never covers them.
     const paneTop = container.getBoundingClientRect().top;
     let cover = container.querySelector<HTMLElement>("[data-article-band]")?.offsetHeight ?? 0;
@@ -4710,35 +4623,15 @@ export function ReaderInteractions({
   // The mark may not be painted yet — the document is still rendering, the
   // page editor's code is still loading, or the reader arrived here from a
   // note in another document — so the look-up retries for PAGE_WAIT_MS at
-  // most, reading the container fresh each time. A core anchor paints only
-  // while its unit shows its core (SPEC.md §28): the jump shows the core,
-  // or, where no core can be drawn (Editing, edit mode, or no cores in
-  // hand), lands on the unit's words and flashes the unit. A mark in the
-  // words of a collapsed unit reads the unit whole first. While the cores
-  // the article opens with are on their way, the jump waits for them.
+  // most, reading the container fresh each time.
   const flashSource = useCallback((sourceId: string) => {
     let attempts = 0;
-    let rows: string[] | null = null;
     const tryScroll = () => {
       const pane = containerRef.current;
-      let found: HTMLElement[] = [];
-      if (pane && !coresComingRef.current()) {
-        const keys = Object.entries(anchorHighlightsRef.current).flatMap(([key, list]) =>
-          list.some((h) => h.sourceId === sourceId) ? [key] : [],
-        );
-        let unit: string | null = null;
-        for (const key of keys) if (isCoreKey(key) && !showCoreRef.current(blockIdOfKey(key))) unit = blockIdOfKey(key);
-        if (unit) {
-          rows ??= unitRows(pane, unit, richTextRef.current !== null);
-          found = (rows ?? []).flatMap((row) => wordsOf(pane, row) ?? []);
-        } else if (!wordsHidden(pane, keys.filter((key) => !isCoreKey(key)), readWholeRef.current)) {
-          const el = markOfSource(pane, sourceId);
-          if (el) found = [el];
-        }
-      }
-      if (found.length > 0) {
-        found[0].scrollIntoView({ behavior: "smooth", block: "center" });
-        for (const el of found) flashElement(el);
+      const el = pane ? markOfSource(pane, sourceId) : null;
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        flashElement(el);
       } else if (attempts++ < PAGE_WAIT_MS / 200) {
         setTimeout(tryScroll, 200);
       }
@@ -4747,14 +4640,12 @@ export function ReaderInteractions({
   }, []);
 
   // Scroll to a block's words and flash them: a search result, a ¶ chip, an
-  // extraction's quote, a match. Words in a collapsed unit are read whole
-  // first; the look retries every 200 ms, `tries` times, until they are
-  // drawn, and waits for the cores the article opens with.
+  // extraction's quote, a match. The look retries every 200 ms, `tries`
+  // times, until they are drawn.
   const jumpToWords = useCallback((blockId: string, tries: number) => {
     const look = (left: number) => {
       const pane = containerRef.current;
-      const ready = pane && !coresComingRef.current() && !wordsHidden(pane, [blockId], readWholeRef.current);
-      const el = ready ? wordsOf(pane, blockId) : null;
+      const el = pane ? wordsOf(pane, blockId) : null;
       if (el) {
         el.scrollIntoView({ behavior: "smooth", block: "center" });
         flashElement(el);
@@ -4786,7 +4677,6 @@ export function ReaderInteractions({
     let timer: ReturnType<typeof setTimeout> | null = null;
     const tryOpen = () => {
       const el = containerRef.current ? markOfSource(containerRef.current, src) : null;
-      // Drawn: a mark in a collapsed unit waits for the unit read whole.
       if (el && el.getClientRects().length > 0) {
         window.dispatchEvent(new CustomEvent("dissect:open-annotation", { detail: { sourceId: src } }));
       } else if (attempts++ < PAGE_WAIT_MS / 200) {
@@ -4799,8 +4689,7 @@ export function ReaderInteractions({
     };
   }, [src, annotationParam, flashSource]);
 
-  // Arriving through a link's other end: ?link=<id> flashes the mark here;
-  // a mark in a collapsed unit reads the unit whole first.
+  // Arriving through a link's other end: ?link=<id> flashes the mark here.
   const linkParam = searchParams.get("link");
   const linksRef = useRef(linksByBlock);
   linksRef.current = linksByBlock;
@@ -4859,8 +4748,7 @@ export function ReaderInteractions({
       // words flash, in the block that holds them.
       const arrival = arrivalsRef.current[linkParam]?.[0];
       if (arrival) {
-        const hidden = coresComingRef.current() || wordsHidden(container, [arrival.blockId], readWholeRef.current);
-        const words = hidden ? null : wordsOf(container, arrival.blockId);
+        const words = wordsOf(container, arrival.blockId);
         if (words) {
           const range = quoteRange(words, arrival.quote, arrival.start);
           if (range && flashQuote(range)) scrollToRange(range, words);
@@ -4876,13 +4764,12 @@ export function ReaderInteractions({
       const blocks = Object.entries(linksRef.current).flatMap(([blockId, list]) =>
         list.some((l) => l.linkId === linkParam) ? [blockId] : [],
       );
-      const hidden = coresComingRef.current() || wordsHidden(container, blocks, readWholeRef.current);
-      const el = hidden ? null : container.querySelector<HTMLElement>(`[data-link-id="${linkParam}"]`);
+      const el = container.querySelector<HTMLElement>(`[data-link-id="${linkParam}"]`);
       // Two links on the same words draw one mark, the first link's: after
       // a moment the block of this link's end stands in for its mark.
       const stand =
-        !el && !hidden && attempts > 8 && blocks.length > 0
-          ? container.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockIdOfKey(blocks[0]))}"]`)
+        !el && attempts > 8 && blocks.length > 0
+          ? container.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blocks[0])}"]`)
           : null;
       const at = el ?? stand;
       if (at) {
@@ -4966,10 +4853,7 @@ export function ReaderInteractions({
     for (const [blockId, list] of Object.entries(anchorHighlightsRef.current)) {
       const hit = list.find((h) => h.sourceId === sourceId);
       if (!hit) continue;
-      // A core anchor's words are the core's (SPEC.md §28).
-      const text = isCoreKey(blockId)
-        ? coresRef.current?.[blockIdOfKey(blockId)]
-        : blocksRef.current.find((b) => b.id === blockId)?.text;
+      const text = blocksRef.current.find((b) => b.id === blockId)?.text;
       if (text === undefined) return null;
       return {
         blockId,
@@ -5582,43 +5466,8 @@ export function ReaderInteractions({
   // The contents list (SPEC.md §26), opened from the Contents button at the
   // top left of the article.
   const [contentsOpen, setContentsOpen] = useState(false);
-  // Collapse (SPEC.md §28): the article's blocks shown as their cores. The
-  // choice is remembered per document in this browser; the cores come from
-  // the document on open (GET), or are written on the press (POST). Each
-  // block also has its own button beside it: `flippedBlocks` holds the blocks
-  // shown the other way from the article (whole in a collapsed article, as
-  // their core in a whole one); it is cleared when Collapse is pressed.
-  // A remembered Collapse comes with the page (collapsedCores): the first
-  // render is already collapsed.
-  const sentCores = collapsedCores && Object.keys(collapsedCores).length > 0 ? collapsedCores : null;
-  const [collapseOn, setCollapseOn] = useState(sentCores !== null);
-  const [cores, setCores] = useState<Record<string, string> | null>(sentCores);
-  // Another document opened in this pane, sent with its cores: it opens
-  // collapsed too (adjust-during-render).
-  const [coresSentFor, setCoresSentFor] = useState(documentId);
-  if (coresSentFor !== documentId) {
-    setCoresSentFor(documentId);
-    if (sentCores) {
-      setCores(sentCores);
-      setCollapseOn(true);
-    }
-  }
-  coresRef.current = cores;
-  const [collapseBusy, setCollapseBusy] = useState(false);
-  // The Collapse run on its way: the button's Stop ends it, and so does
-  // leaving the document. The route passes the abort to the model calls.
-  const collapseAbortRef = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
-      collapseAbortRef.current?.abort();
-      collapseAbortRef.current = null;
-    },
-    [documentId],
-  );
-  // The New glow (SPEC.md §18) on the Collapse button until it is pressed.
-  const collapseNew = useNewFeature("collapse");
   // Read aloud for the whole document (read-aloud.tsx, SPEC.md §6 Voice):
-  // the button before Collapse, its glow, and the reading.
+  // the button, its glow, and the reading.
   const readAloudNew = useNewFeature("readAloud");
   const readable = !transcript && !embedded && hasReadableBlocks(blocks);
   const readAloud = useReadAloud({
@@ -5635,219 +5484,6 @@ export function ReaderInteractions({
   const [readPickDoc, setReadPickDoc] = useState<string | null>(null);
   const readPick = readPickDoc === documentId;
   const setReadPick = (on: boolean) => setReadPickDoc(on ? documentId : null);
-  const [flippedBlocks, setFlippedBlocks] = useState<ReadonlySet<string>>(() => new Set());
-  // Collapse on or off, or one block read whole or folded, draws other
-  // words: a card about words no longer drawn closes, and its mark reopens
-  // it on the layer it was made on (SPEC.md §28). A card with a run in
-  // flight or typed words stays.
-  const collapseView = `${collapseOn}:${[...flippedBlocks].join(",")}:${cores !== null}`;
-  const collapseViewRef = useRef(collapseView);
-  useEffect(() => {
-    if (collapseViewRef.current === collapseView) return;
-    collapseViewRef.current = collapseView;
-    const container = containerRef.current;
-    if (!container) return;
-    const drawn = (anchor: Anchor | null | undefined) =>
-      !anchor || segmentsOf(anchor).some((segment) => drawnBlock(container, segment.blockId) !== null);
-    const idle = (c: { streaming?: boolean; busy: boolean; input?: string }) =>
-      !c.streaming && !c.busy && !(c.input ?? "").trim();
-    setBubble((b) => (b && !drawn(b.anchor) && idle(b) ? null : b));
-    setSimplifyCard((c) => (c && !drawn(c.anchor) && idle(c) ? null : c));
-    setAssistantChat((c) => (c && !drawn(c.anchor) && idle(c) ? null : c));
-    setCommentCard((c) => (c && !drawn(c.anchor) && !c.busy && c.draft === c.saved ? null : c));
-    setLinkCard((c) => (c && !drawn(c.anchor) && !c.busy && !c.draft.trim() ? null : c));
-    setAnnotationCard((c) => (c && !drawn(c.anchor) && !c.busy && c.draft === c.saved ? null : c));
-  }, [collapseView]);
-  // Collapse on or off keeps the reader's place: the block at the reading
-  // line stays there, cut at the same share (lib/reading-position.ts), read
-  // just before the article changes view and put back once it has. A
-  // collapsed article too short to bring the block to the line gets that
-  // much room under its end, so the block still lands there, and Collapse
-  // off reads the same block back; the room goes with the collapsed view.
-  const collapsePlaceRef = useRef<ReturnType<typeof readReadingPosition> | null>(null);
-  function keepCollapsePlace() {
-    const container = containerRef.current;
-    collapsePlaceRef.current = container ? readReadingPosition(container, Date.now()) : null;
-  }
-  useLayoutEffect(() => {
-    const place = collapsePlaceRef.current;
-    const container = containerRef.current;
-    collapsePlaceRef.current = null;
-    if (!container) return;
-    if (!collapseOn) container.style.paddingBottom = "";
-    if (!place) return;
-    applyReadingPosition(container, place, false);
-    const want = collapseOn ? readingPositionScroll(container, place, false) : null;
-    if (want !== null && want > container.scrollTop + 1) {
-      const base = parseFloat(getComputedStyle(container).paddingBottom) || 0;
-      // The hint row under the pane goes in a while, and the pane grows by
-      // its height: the room covers that too.
-      const under = container.parentElement ? container.parentElement.clientHeight - container.offsetHeight : 0;
-      container.style.paddingBottom = `${base + want - container.scrollTop + Math.max(0, under)}px`;
-      container.scrollTop = want;
-    }
-  }, [collapseView, collapseOn]);
-  useLayoutEffect(() => {
-    const container = containerRef.current;
-    return () => {
-      if (container) container.style.paddingBottom = "";
-    };
-  }, [documentId]);
-  const collapseStoreKey = `unitos-collapse-${documentId}`;
-  // Whether the cores the article opens with have been read (a jump waits
-  // for them: coresComingRef).
-  const coresReadRef = useRef(false);
-  useEffect(() => {
-    coresReadRef.current = false;
-    if (embedded || transcript) return;
-    if (sentCores) {
-      coresReadRef.current = true;
-      return;
-    }
-    if (!collapseRemembered(collapseStoreKey)) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetch(`/api/documents/${documentId}/collapse`);
-        const body = (await res.json().catch(() => null)) as { cores?: Record<string, string> } | null;
-        if (cancelled || !res.ok || !body?.cores || Object.keys(body.cores).length === 0) return;
-        setCores(body.cores);
-        setCollapseOn(true);
-        // Remembered before the page could send the cores: from the next
-        // open on, it does.
-        rememberCollapsedDocument(documentId, true);
-      } catch {
-        // The article shows whole; the button collapses it again.
-      } finally {
-        if (!cancelled) coresReadRef.current = true;
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // Once per document: the memory is read on open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentId]);
-  function rememberCollapse(on: boolean) {
-    rememberCollapsedDocument(documentId, on);
-    try {
-      if (on) localStorage.setItem(collapseStoreKey, "on");
-      else localStorage.removeItem(collapseStoreKey);
-    } catch {
-      // A blocked store only loses the memory of the choice.
-    }
-  }
-  async function toggleCollapse() {
-    // While the cores are being written, the press is Stop: the run ends,
-    // nothing is saved, and the article stays as it was (SPEC.md §28).
-    if (collapseBusy) {
-      collapseAbortRef.current?.abort();
-      return;
-    }
-    setFlippedBlocks(new Set());
-    // The toolbar's words go as the article changes view: the toolbar
-    // closes with them, and so does the browser's selection under the tint.
-    setPopover(null);
-    setSubmenu(null);
-    if (!richTextRef.current) window.getSelection()?.removeAllRanges();
-    if (collapseOn) {
-      keepCollapsePlace();
-      setCollapseOn(false);
-      rememberCollapse(false);
-      return;
-    }
-    if (cores) {
-      keepCollapsePlace();
-      setCollapseOn(true);
-      rememberCollapse(true);
-      return;
-    }
-    setCollapseBusy(true);
-    const controller = new AbortController();
-    collapseAbortRef.current = controller;
-    try {
-      // An editor writes the cores the document lacks; a viewer reads what
-      // is stored. A dropped connection or a server failure reads as the
-      // assistant's plain line, the technical text to the console (failure.ts).
-      const res = await modelFetch(
-        `/api/documents/${documentId}/collapse`,
-        { method: canEdit ? "POST" : "GET", signal: controller.signal },
-        t,
-      );
-      const body = (await res.json().catch(() => null)) as
-        | { cores?: Record<string, string>; complete?: boolean; error?: string }
-        | null;
-      if (!res.ok || !body?.cores) {
-        throw new Error(body?.error ?? noReason(res, t));
-      }
-      if (Object.keys(body.cores).length === 0) {
-        showToast(t("reader.collapseViewer"));
-        return;
-      }
-      keepCollapsePlace();
-      setCores(body.cores);
-      setCollapseOn(true);
-      rememberCollapse(true);
-      // Some blocks got no core — no model, or a failed call: they read
-      // whole, and the toast says why.
-      if (body.error) showToast(body.error);
-    } catch (err) {
-      // Stopped, not failed: no toast.
-      if (controller.signal.aborted) return;
-      showToast(failureLine(err, t));
-    } finally {
-      if (collapseAbortRef.current === controller) collapseAbortRef.current = null;
-      setCollapseBusy(false);
-    }
-  }
-  // The Annotations tab lists the view the article shows (SPEC.md §28).
-  useEffect(() => {
-    if (embedded || transcript) return;
-    announceCollapseView(documentId, collapseOn);
-  }, [documentId, collapseOn, embedded, transcript]);
-  // A jump shows the unit it lands in the way it needs, and no other unit
-  // changes: a jump to a core annotation shows the unit's core — false when
-  // no core can be drawn, in Editing, in edit mode, or with no cores in
-  // hand — and a jump to words reads the unit whole (wordsHidden). A jump
-  // waits while the cores the article opens with are on their way, and
-  // until the first render's effects have set these.
-  const coresComingRef = useRef<() => boolean>(() => true);
-  const showCoreRef = useRef<(unitId: string) => boolean>(() => false);
-  const readWholeRef = useRef<(unitId: string) => void>(() => {});
-  useEffect(() => {
-    coresComingRef.current = () =>
-      !cores && !embedded && !transcript && !coresReadRef.current && collapseRemembered(collapseStoreKey);
-    showCoreRef.current = (unitId: string) => {
-      if (editMode || pageEditorIn(containerRef.current)?.isEditable || !cores?.[unitId]) return false;
-      showUnit(unitId, true);
-      return true;
-    };
-    readWholeRef.current = (unitId: string) => showUnit(unitId, false);
-  });
-  // Flipped: shown the other way from the article.
-  function showUnit(unitId: string, core: boolean) {
-    setFlippedBlocks((prev) => {
-      const flipped = core !== collapseOn;
-      if (prev.has(unitId) === flipped) return prev;
-      const next = new Set(prev);
-      if (flipped) next.add(unitId);
-      else next.delete(unitId);
-      return next;
-    });
-  }
-  function flipBlock(blockId: string) {
-    setFlippedBlocks((prev) => {
-      const next = new Set(prev);
-      if (next.has(blockId)) next.delete(blockId);
-      else next.add(blockId);
-      return next;
-    });
-  }
-  // The page editor's Editing and Suggesting need the words: they turn
-  // Collapse off (components/docs/layer/collapse.tsx).
-  function collapseOff() {
-    if (collapseOn) void toggleCollapse();
-  }
 
   // The lead tool (SPEC.md §6): when the popover opens on a selection, Jev
   // predicts which tool the reader reaches for, from the selection and the
@@ -5881,13 +5517,9 @@ export function ReaderInteractions({
     const kind = contentKindOf(blockType);
     if (kind === "figure") return;
     const key = popoverAnchorKey;
-    // Only the tools the popover shows: a core selection has no Link (SPEC.md
-    // §28), and Define shows on one word alone.
-    const core = isCoreKey(popover.anchor.blockId);
+    // Only the tools the popover shows: Define shows on one word alone.
     const define = offersDefine(popover);
-    const tools = TOOLBARS[kind].filter(
-      (tool) => !(core && tool === "link") && (tool !== "define" || define),
-    );
+    const tools = TOOLBARS[kind].filter((tool) => tool !== "define" || define);
     const controller = new AbortController();
     fetch("/api/jev/lead-tool", {
       method: "POST",
@@ -6182,8 +5814,8 @@ export function ReaderInteractions({
   }, [extractCard]);
 
   // ¶ chips in AI text (Markdown) jump to the block they cite. A part of the
-  // contents lands on the core of a collapsed block (SPEC.md §28); every
-  // other jump lands on the block's words. A chip for blocks named together
+  // contents lands with its heading at the reading line; every other jump
+  // lands on the block's words. A chip for blocks named together
   // (blockIds) lands on the first and flashes each of the others too.
   useEffect(() => {
     const onFlashBlock = (e: Event) => {
@@ -6545,18 +6177,14 @@ export function ReaderInteractions({
   // The anchor travels whole (SPEC.md §5): the block id and offsets, plus the
   // quote selectors, so the server re-finds the selection when the blocks
   // changed under the reader (a re-parse, an edit).
-  // A core's anchor (its core key, lib/anchors/core-key.ts) travels as the
-  // block id and layer "core" (SPEC.md §28).
   function anchorBody(anchor: Segment) {
-    const core = isCoreKey(anchor.blockId);
     return {
-      blockId: blockIdOfKey(anchor.blockId),
+      blockId: anchor.blockId,
       startOffset: anchor.startOffset,
       endOffset: anchor.endOffset,
       quotedText: anchor.quotedText,
       prefix: anchor.prefix,
       suffix: anchor.suffix,
-      ...(core ? { layer: "core" as const } : {}),
     };
   }
 
@@ -7760,7 +7388,7 @@ export function ReaderInteractions({
       const sources = [...(note?.sources ?? [])];
       const ids = new Map<object, string | undefined>(
         optimistic.map(({ blockId, mark }) => {
-          const i = sources.findIndex((src) => src.blockId === blockIdOfKey(blockId));
+          const i = sources.findIndex((src) => src.blockId === blockId);
           return [mark, i >= 0 ? sources.splice(i, 1)[0].id : undefined] as const;
         }),
       );
@@ -7899,7 +7527,7 @@ export function ReaderInteractions({
     try {
       await flushLiveBlock(to.blockId);
       const body = {
-        blockId: blockIdOfKey(to.blockId),
+        blockId: to.blockId,
         startOffset: to.startOffset,
         endOffset: to.endOffset,
         quotedText: to.quotedText,
@@ -10241,15 +9869,14 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   // Link here chip's highlight keeps it the same way. The page editor keeps
   // its own selection drawn, blue or gray (SPEC.md §29): no tint, so opening
   // the toolbar never repaints the page, and a repaint cannot put back a
-  // selection the keys have just moved. A core's words (SPEC.md §28) are
-  // drawn over the page, not its text: they keep the tint. From the moment
+  // selection the keys have just moved. From the moment
   // the toolbar's command box sends to the assistant (aiBusy), the passage
   // keeps the assistant's thin mark in place of the tint: the toolbar stays
   // open with its thinking indicator until the answer lands, and the reader
   // asked for the passage to be worked on, not to look at it tinted. A
   // figure keeps the tint: its tint is the ring around it, not a fill.
   const toolbarAnchor = popover?.anchor ?? null;
-  const underToolbar = richText && !(toolbarAnchor && isCoreKey(toolbarAnchor.blockId)) ? null : toolbarAnchor;
+  const underToolbar = richText ? null : toolbarAnchor;
   if (underToolbar) {
     const running = aiBusy && popover !== null && underToolbar === aiSent?.from && !popover.figure;
     for (const s of segmentsOf(underToolbar)) {
@@ -10272,7 +9899,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   // passage keeps the mark while the toolbar is open too.
   const toolbarAway = popover?.anchor !== aiSent?.from;
   const toolbarRun =
-    aiBusy && aiSent && !aiSent.toolbar.figure && (toolbarAway || (richText && !isCoreKey(aiSent.from.blockId)))
+    aiBusy && aiSent && !aiSent.toolbar.figure && (toolbarAway || richText)
       ? aiSent.from
       : null;
   const barRun = bar?.busy && !bar.figure ? bar.anchor : null;
@@ -10386,10 +10013,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   const popoverKind: ContentKind = contentKindOf(
     popover ? blocks.find((b) => b.id === popover.anchor.blockId)?.type : undefined,
   );
-  // A selection in a core (SPEC.md §28) takes every tool but Link: a link
-  // joins the texts themselves. With a link pending, Link here takes Link's
-  // place.
-  const inCore = popover ? isCoreKey(popover.anchor.blockId) : false;
+  // With a link pending, Link here takes Link's place.
   // The passage spans more blocks than a save takes (lib/anchors/passage.ts).
   const passageTooLong = popover !== null && (popover.anchor.segments?.length ?? 1) > MAX_SEGMENTS;
   // Define shows on one word alone (offersDefine).
@@ -10399,7 +10023,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     // A figure with no words (an image) has nothing to anchor a mark to: the
     // assistant, which reads the picture, is its one tool.
     !(popover?.figure && !popover.anchor.quotedText && tool !== "assistant") &&
-    !((inCore || pendingLink || pickHere) && tool === "link") &&
+    !((pendingLink || pickHere) && tool === "link") &&
     (tool !== "define" || (popover !== null && offersDefine(popover)));
   // The definition under the Define row: the open popover's own.
   const shownDefinition = definition && definition.key === popoverAnchorKey ? definition : null;
@@ -11072,10 +10696,8 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         )}
       </Presence>
   );
-  // Below md, outside a split view, Contents and Collapse are rows of the
-  // top menu (top-menu.tsx), so a phone's band holds Read aloud alone. The
-  // Collapse button still draws while the article collapses or is collapsed:
-  // the run's Stop and the way back stay one press away.
+  // Below md, outside a split view, Contents is a row of the top menu
+  // (top-menu.tsx), so a phone's band holds Read aloud alone.
   const inTopMenu = !split && !transcript && !embedded;
   // The article menu: the Contents button (SPEC.md §26) and the list it
   // opens — the article's parts, each a jump to its block. In Normal view it
@@ -11111,8 +10733,8 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   // bar shows under its button. Top right of
   // the page in Normal view; the end of the pane header in a split view. A
   // transcript has none: the video pane has its own tools (SPEC.md §11).
-  // On a narrow screen Extract and Collapse draw tighter, so Extract (n) and
-  // Collapse NEW keep one row beside Contents on a 390 screen.
+  // On a narrow screen Extract draws tighter, so Extract (n) keeps one row
+  // beside Contents on a 390 screen.
   const distillButton = (
         <>
         <div className="relative">
@@ -11135,20 +10757,9 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         </>
   );
 
-  // Collapse (SPEC.md §28): the button at the top right, beside Extract.
-  // Pressed, every block shows its core and the button reads Collapsed;
-  // pressed again, the article shows whole.
-  function pressCollapse() {
-    collapseNew.seen();
-    // A page editor collapses in Viewing: Editing needs the words.
-    const page = richText && !collapseOn ? pageEditorIn(containerRef.current) : null;
-    // Collapse off goes back to the mode it left.
-    if (page?.isEditable) fireDocs(page, DOCS_EVENT.mode, { mode: "viewing", collapse: true } satisfies ModeRequest);
-    void toggleCollapse();
-  }
-  const topMenuRows = inTopMenu ? (
-    <TopMenuRows>
-      {!richText && (
+  const topMenuRows =
+    inTopMenu && !richText ? (
+      <TopMenuRows>
         <button
           data-top-row
           role="menuitem"
@@ -11159,49 +10770,10 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           <ContentsIcon size={16} />
           {t("reader.contents")}
         </button>
-      )}
-      <button
-        data-top-row
-        role="menuitem"
-        onClick={pressCollapse}
-        data-track={collapseBusy ? "top-menu:collapse-stop" : collapseOn ? "top-menu:collapse-off" : "top-menu:collapse"}
-        aria-pressed={collapseOn}
-        className={TOP_ROW}
-      >
-        {collapseBusy ? <SpinnerIcon size={16} className="motion-safe:animate-spin" /> : <CollapseIcon size={16} />}
-        {t(collapseBusy ? "reader.collapsing" : collapseOn ? "reader.collapsed" : "reader.collapse")}
-      </button>
-    </TopMenuRows>
-  ) : null;
-  const collapseButton = (
-    <button
-      onClick={pressCollapse}
-      data-track={collapseBusy ? "collapse-stop" : collapseOn ? "collapse-off" : "collapse"}
-      aria-pressed={collapseOn}
-      data-tip={t(
-        collapseBusy ? "reader.collapseStopTitle" : collapseOn ? "reader.collapseOffTitle" : "reader.collapseTitle",
-      )}
-      className={`flex items-center gap-1.5 rounded-full px-3.5 max-sm:gap-1 max-sm:px-3 py-1.5 text-xs font-semibold shadow-soft disabled:opacity-60 ${
-        inTopMenu && !collapseOn && !collapseBusy ? "max-md:hidden " : ""
-      }${
-        collapseOn ? "bg-ink text-paper" : "bg-sand-100 text-sand-600 hover:text-clay-800"
-      }${collapseNew.isNew ? ` ${NEW_GLOW_CLASS}` : ""}`}
-    >
-      {collapseBusy ? <SpinnerIcon size={13} className="motion-safe:animate-spin" /> : <CollapseIcon size={13} />}
-      {/* On a narrow screen the running button is the spinner and Stop, so
-          it keeps its place in the row beside Extract; under 380 px the
-          button at rest is its icon, the label for screen readers, so the
-          band keeps one row. */}
-      <span className={collapseBusy ? "max-sm:sr-only" : "max-[380px]:sr-only"}>
-        {t(collapseBusy ? "reader.collapsing" : collapseOn ? "reader.collapsed" : "reader.collapse")}
-      </span>
-      {collapseBusy && <StopPill />}
-      {collapseNew.isNew && <NewPill />}
-    </button>
-  );
-  // Read aloud (read-aloud.tsx): the button at the top right, before
-  // Collapse. With text highlighted, a press reads the highlighted text and
-  // nothing else, as the toolbar's Read aloud does. With none, a press turns
+      </TopMenuRows>
+    ) : null;
+  // Read aloud (read-aloud.tsx): the button at the top right. With text
+  // highlighted, a press reads the highlighted text and nothing else, as the toolbar's Read aloud does. With none, a press turns
   // the pick on (read-aloud-pick.tsx): the pointer becomes the pick cursor,
   // and a click on a word reads from that word to the document's end. A
   // second press or Escape turns the pick off. While it reads, the button
@@ -11598,7 +11170,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           Extract — stands over the scroller's top, in the place and height
           of the page editor's title row (docs-editor.tsx) or of the block
           article's top padding, so a view switch moves nothing (SPEC.md
-          §6). The page editor keeps Collapse under its toolbar. */}
+          §6). */}
       {split && !transcript && (
         <div
           className={`${PANE_HEADER}${richText ? "" : " bg-paper"}`}
@@ -11609,7 +11181,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           {!richText && articleMenu}
           <div className="relative ml-auto flex shrink-0 items-center gap-2">
             {readAloudButton}
-            {!richText && collapseButton}
             {distillButton}
             {/* The article's errors: under the buttons, over the text. */}
             <div className="absolute top-full right-0 mt-2">
@@ -11684,7 +11255,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         )}
         {/* Extract is in the side bar (workspace.tsx). */}
         {!split && !transcript && !embedded && !richText && readAloudButton}
-        {!split && !transcript && !embedded && !richText && collapseButton}
       </div>
       {/* A pending link's banner: under the controls, beside the toast, so
           it covers no control; in the block reader it stands in the band,
@@ -11714,8 +11284,8 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
       </div>
       </div>
 
-      {/* The article's band (SPEC.md §6): Contents at the left and Collapse
-          and Extract at the right stand on it, and the text scrolls under
+      {/* The article's band (SPEC.md §6): Contents at the left and Read
+          aloud and Extract at the right stand on it, and the text scrolls under
           it, so they never sit on a word. It takes no room: the article
           starts where it did, its first line just under the band. On a
           coarse pointer the buttons are taller (34 px): the band reaches
@@ -11771,16 +11341,11 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             ? {
                 ...richText,
                 canEdit,
-                // Read aloud and Collapse: under the toolbar's right end, as
-                // at the article's top right; Extract is in the side bar
+                // Read aloud: under the toolbar's right end, as at the
+                // article's top right; Extract is in the side bar
                 // (workspace.tsx). In a split view each pane keeps its Read
                 // aloud and Extract in the pane header.
-                aiControls: !embedded ? (
-                  <>
-                    {!split && readAloudButton}
-                    {collapseButton}
-                  </>
-                ) : null,
+                aiControls: !embedded && !split ? readAloudButton : null,
                 notebookId,
                 documents: attachedDocuments,
                 // An import's References section stands under its pages,
@@ -11802,7 +11367,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           />
         }
         translations={translations}
-        collapse={cores ? { cores, on: collapseOn, flipped: flippedBlocks, flip: flipBlock, off: collapseOff } : null}
         leftOffBlockId={leftOffBlockId}
         accountPositionAtOpen={accountAtOpen !== null}
       />
@@ -12204,7 +11768,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           )}
           {/* With a link pending, Link here is the toolbox's first row: the
               selection is the link's other end once it is pressed. */}
-          {(pendingLink || pickHere) && !inCore && (
+          {(pendingLink || pickHere) && (
             <button
               disabled={busy}
               onClick={() => void completeLink()}

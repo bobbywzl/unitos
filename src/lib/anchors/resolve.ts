@@ -1,7 +1,6 @@
 import type { Source } from "@prisma/client";
 import { db } from "@/lib/db";
 import { matchInText } from "@/lib/anchors/match";
-import type { Layer } from "@/lib/anchors/layer";
 
 export type ResolvedSource = {
   id: string;
@@ -107,22 +106,22 @@ export function coversWholeBlock(anchor: { startOffset: number; prefix: string; 
 // Rebinds and orphan flags are written back so resolution self-heals.
 // A caller that already holds the document's blocks in reading order passes
 // them; the blocks table is the largest, and one read of it per pane is enough.
-// `layer` "core" resolves the collapsed view's anchors against the cores
-// (lib/anchors/layer.ts, passed as the blocks); the default resolves the
-// anchors on the blocks' text. Neither touches the other's anchors.
+// A source made on a block's core (Source.layer "core", the Collapse view
+// Unitos had until 2026-12) is never read or written here: its words are the
+// core's, and it stands on its whole block (lib/anchors/passage.ts
+// wholeBlockSource).
 export async function resolveDocumentSources(
   documentId: string,
   loadedBlocks?: { id: string; type: string; text: string }[],
-  layer: Layer | null = null,
-  // The layer's sources, when the caller read them already (the reader page
-  // reads them beside the document, in one round trip).
+  // The sources, when the caller read them already (the reader page reads
+  // them beside the document, in one round trip).
   loadedSources?: Source[],
 ): Promise<ResolvedSource[]> {
   const [sources, blocks] = await Promise.all([
     // By id: ids are made in time order, so sources on the same words come
     // back in the order they were made, on every read (block-view.tsx paints
     // and lists stacked words in this order).
-    loadedSources ?? db.source.findMany({ where: { documentId, layer }, orderBy: { id: "asc" } }),
+    loadedSources ?? db.source.findMany({ where: { documentId, layer: null }, orderBy: { id: "asc" } }),
     loadedBlocks ??
       db.block.findMany({
         where: { documentId },

@@ -1049,8 +1049,8 @@ export function Workspace({
         <OfflineStatus />
         <SaveIndicator />
         <ShareControl notebookId={notebook.id} presence={presence} />
-        {/* Below md: the top menu. The reader's rows (Contents, Collapse)
-            come first, in its slot; Add and Share follow. */}
+        {/* Below md: the top menu. The reader's row (Contents)
+            comes first, in its slot; Add and Share follow. */}
         <TopMenu nudge={documents.length > 0 && canEdit ? "document" : undefined}>
           {canEdit && (
             <button

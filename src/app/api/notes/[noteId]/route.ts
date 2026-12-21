@@ -2,8 +2,7 @@ import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { sourceInputSchema } from "@/lib/anchors/input";
-import { MAX_SEGMENTS, passageSources, resolvePassage } from "@/lib/anchors/passage";
-import { layerBlocks } from "@/lib/anchors/layer";
+import { documentBlocks, MAX_SEGMENTS, passageSources, resolvePassage } from "@/lib/anchors/passage";
 import { bumpNotebook, noteAccess, notebookAccess } from "@/lib/collab";
 import { db } from "@/lib/db";
 import { pinnedFirst } from "@/lib/notes/pinned";
@@ -116,10 +115,9 @@ async function writeGoneNote(noteId: string, data: PatchData, t: T): Promise<Nex
   let sources: Prisma.SourceCreateManyInput[] = [];
   if (data.addSource) {
     const { source, segments } = data.addSource;
-    const layer = source.layer ?? null;
     if (source.endOffset > source.startOffset) {
-      const passage = resolvePassage(await layerBlocks(source.documentId, layer), source, segments);
-      sources = passageSources(source.documentId, passage, layer).map((row) => ({ ...row, noteId: "" }));
+      const passage = resolvePassage(await documentBlocks(source.documentId), source, segments);
+      sources = passageSources(source.documentId, passage).map((row) => ({ ...row, noteId: "" }));
     }
   }
   const keptAs = await keepGoneWords(noteId, words, access.user.id || null, sources, data.content !== undefined);
@@ -157,15 +155,14 @@ async function writeNote(noteId: string, data: PatchData, t: T, keptAs?: string)
     if (source.endOffset <= source.startOffset) {
       return NextResponse.json({ error: t("api.anchorOffsetsInvalid") }, { status: 400 });
     }
-    const layer = source.layer ?? null;
-    const passage = resolvePassage(await layerBlocks(source.documentId, layer), source, segments);
+    const passage = resolvePassage(await documentBlocks(source.documentId), source, segments);
     if (passage.length === 0) {
       if (data.onSourceLost !== "keep") {
         return NextResponse.json({ error: t("api.anchorNotResolvedInDocument"), code: "sourceLost" }, { status: 400 });
       }
       sourceDropped = true;
     } else {
-      sourceRows = passageSources(source.documentId, passage, layer).map((row) => ({ ...row, noteId }));
+      sourceRows = passageSources(source.documentId, passage).map((row) => ({ ...row, noteId }));
     }
   }
 
