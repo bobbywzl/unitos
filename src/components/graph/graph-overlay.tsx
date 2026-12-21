@@ -308,6 +308,10 @@ export function GraphOverlay({
               selectedIds={selectedIds}
               picking={picking}
               onToggleSelect={canEdit ? toggleSelect : undefined}
+              onOpenNode={(id) => {
+                graphNavigate(router, `/n/${notebookId}?doc=${id}`);
+                onClose();
+              }}
             />
             </div>
           )}
