@@ -29,9 +29,8 @@ export const zh: Record<keyof typeof en, string> = {
 
   // The beta notice: opens once per tab when the page loads.
   betaTitle: "Unitos 正处于测试阶段",
-  betaThanks: "感谢你这么早就来到这里。你建立的每个项目、发来的每条反馈，都在塑造 Unitos 的未来。",
-  betaFree:
-    "作为感谢，目前每个测试账户都可以免费、不限量地使用 Unitos：整个笔记本，以及它所使用的 GLM、Kimi、Claude、Gemini 和 Groq 的 token，全部免费。",
+  betaThanks: "感谢你这么早就来到这里。你的项目和反馈塑造着 Unitos。",
+  betaFree: "作为感谢，每个测试账户都可以免费使用 Unitos，token 用量不设上限。",
   betaSigned: "——Unitos 团队",
   betaContinue: "继续",
 

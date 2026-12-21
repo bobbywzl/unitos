@@ -39,12 +39,12 @@ export const en = {
   noCard: "Enter your email. Start your work now.",
   noCardSub: "Two months of Unitos Ultra, free. Then you choose a tier. We never ask for a card to begin.",
 
-  // The beta notice: opens once per tab when the page loads, a bowing figure above it.
+  // The beta notice: opens once per tab when the page loads, a bowing figure
+  // above it. Few words, set large; no model is named. The signature stands
+  // at the bottom right.
   betaTitle: "Unitos is in beta",
-  betaThanks:
-    "Thank you for being here this early. Every project you build and every piece of feedback you send shapes what Unitos becomes.",
-  betaFree:
-    "As our thanks, every beta account gets Unitos free and without limits for now: the whole notebook, and the GLM, Kimi, Claude, Gemini, and Groq tokens it uses, at no cost to you.",
+  betaThanks: "Thank you for being here early. Your projects and your feedback shape Unitos.",
+  betaFree: "As our thanks, every beta account gets Unitos free and without limits on token usage.",
   betaSigned: "— The Unitos team",
   betaContinue: "Continue",
 
