@@ -2,15 +2,17 @@
 
 import { useState } from "react";
 import { AnnotationKindIcon } from "@/components/annotation-kind-icon";
-import { NotesIcon } from "@/components/icons";
+import { NotesIcon, PageIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { ANNOTATION_KIND_KEY, annotationKindColor } from "@/lib/annotations/kind";
 import type { LinkNote } from "@/lib/types";
 
-// An expanded link (SPEC.md §13): what the link is about, then each end —
-// the document's title, the passage the quote sits in with the quote lit
-// (Whole document when the end is the document), the annotations and notes
-// at the end, and a button that opens the reader there. For an editor in
+// An expanded link (SPEC.md §13): what the link is about, then each end as a
+// card — a label that says what the end is made of (Document, Annotation,
+// or Note), the document's title, the annotation's or the note's own words
+// when the end is one, the passage the quote sits in with the quote lit
+// (Whole document when the end is the document), the other annotations and
+// notes on the quote, and a button that opens the reader there. For an editor in
 // the links panel an end also moves: Specific quote opens the document so
 // the reader selects the words, and Whole document makes the end the
 // document again. The links panel and the Recommended links list both
@@ -33,6 +35,69 @@ export type LinkDetailLink = {
 };
 
 export type LinkEndName = "from" | "to";
+
+/** What an end of a link is made of (SPEC.md §13): the document's own
+    words, an annotation, or a note. The end is an annotation or a note when
+    the link was made with one there. */
+export type LinkEndSource = "document" | "annotation" | "note";
+
+/** The annotation or the note the link was made with at an end. */
+function linkedNote(notes: LinkNote[]): LinkNote | undefined {
+  return notes.find((n) => n.linked);
+}
+
+export function linkEndSource(notes: LinkNote[]): LinkEndSource {
+  const linked = linkedNote(notes);
+  return !linked ? "document" : linked.kind === "note" ? "note" : "annotation";
+}
+
+const SOURCE_KEY = {
+  document: "panes.linkEndDocument",
+  annotation: "panes.linkEndAnnotation",
+  note: "panes.linkEndNote",
+} as const;
+
+/** The color an end's label and edge carry: a document clay, an annotation
+    its kind color, a note sage. */
+export function linkEndColor(source: LinkEndSource, note?: Pick<LinkNote, "kind" | "color">): string {
+  if (source === "document") return "var(--clay-600)";
+  if (source === "note" || !note || note.kind === "note") return "var(--sage-600)";
+  return annotationKindColor(note.kind, note.color);
+}
+
+/** The label that says what an end is made of: its icon and Document,
+    Annotation, or Note, in the end's color. */
+export function LinkEndLabel({
+  source,
+  color,
+  kind,
+  small,
+}: {
+  source: LinkEndSource;
+  color: string;
+  /** The annotation's kind: its icon. */
+  kind?: LinkNote["kind"];
+  small?: boolean;
+}) {
+  const t = useT();
+  const size = small ? 10 : 11;
+  return (
+    <span
+      data-link-end-source={source}
+      className={`link-end-label${small ? " link-end-label-small" : ""}`}
+      style={{ "--end": color } as React.CSSProperties}
+    >
+      {source === "document" ? (
+        <PageIcon size={size} />
+      ) : source === "note" || !kind || kind === "note" ? (
+        <NotesIcon size={size} />
+      ) : (
+        <AnnotationKindIcon kind={kind} size={size} />
+      )}
+      {t(SOURCE_KEY[source])}
+    </span>
+  );
+}
 
 // How much of the block shows on each side of the quote.
 const CONTEXT_CHARS = 260;
@@ -123,11 +188,18 @@ function LinkEnd({
   busy: boolean;
 }) {
   const t = useT();
-  const linked = notes.some((n) => n.linked);
+  // The end's card: a label that says what the end is made of — the
+  // document, an annotation, or a note — then the content from it. An
+  // annotation's or a note's own words come first, the passage it quotes
+  // under them.
+  const linked = linkedNote(notes);
+  const source = linkEndSource(notes);
+  const color = linkEndColor(source, linked);
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl bg-sand-100 p-2.5">
-      <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1 text-[12px] leading-snug font-semibold break-words text-ink">{title}</span>
+    <div data-link-end={source} className="link-end-card" style={{ "--end": color } as React.CSSProperties}>
+      <div className="flex items-center gap-2">
+        <LinkEndLabel source={source} color={color} kind={linked?.kind} />
+        <span className="flex-1" />
         <button
           onClick={onOpen}
           data-track="graph-link-open"
@@ -137,14 +209,22 @@ function LinkEnd({
           {t("panes.linkOpenDocument")}
         </button>
       </div>
+      <span className="text-[12px] leading-snug font-semibold break-words text-ink">{title}</span>
+      {linked && (
+        <p data-link-note={linked.id} className="text-[13px] leading-snug break-words text-ink">
+          {linked.text}
+        </p>
+      )}
       {quote ? (
         <Passage quote={quote} blockText={blockText} />
       ) : (
         !linked && <p className="text-[12px] text-sand-500">{t("panes.linkEndWholeDocument")}</p>
       )}
-      {notes.map((note) => (
-        <EndNote key={note.id} note={note} />
-      ))}
+      {notes
+        .filter((note) => note !== linked)
+        .map((note) => (
+          <EndNote key={note.id} note={note} />
+        ))}
       {(onPick || onWhole) && (
         <div className="flex items-center gap-1.5">
           {onPick && (
