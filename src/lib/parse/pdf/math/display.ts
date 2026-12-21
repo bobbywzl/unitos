@@ -2149,5 +2149,56 @@ export function displayEquations(
     }
     k = m;
   }
+  return joinDiagramRows(out, ctx, pageWidth, pageHeight);
+}
+
+// A diagram of arrows between formulas (a commutative diagram: TikZ-cd,
+// xy-pic) reads as one display per row, and each row became a crop of its
+// own, so the import drew one diagram as two or three pictures, its down
+// arrows cut at each seam. Two crops one over the other, with no room for
+// a line of text between them, are one diagram's rows where something drawn
+// crosses the seam between them: a down arrow's shaft (a path, a rule, or
+// a glyph of the diagram's font). Two displays that only stand close have
+// white paper at the seam and stay two.
+function joinDiagramRows(segments: Segment[], ctx: PageContext, pageWidth: number, pageHeight: number): Segment[] {
+  const out: Segment[] = [];
+  for (const s of segments) {
+    const prev = out[out.length - 1];
+    if (prev && isCrop(prev) && isCrop(s) && prev.page === s.page && seamCrossed(prev.box!, s.box!, s.lineSize ?? ctx.bodySize, ctx, pageWidth)) {
+      const box = unionBox(prev.box!, s.box!);
+      out[out.length - 1] = { ...prev, text: `${prev.text} ${s.text}`.trim(), box, region: regionOf(box, pageWidth, pageHeight) };
+      continue;
+    }
+    out.push(s);
+  }
   return out;
+}
+
+function isCrop(s: Segment): boolean {
+  return s.type === "FIGURE" && s.mathCrop === true && s.box !== undefined;
+}
+
+// Whether something drawn runs from the crop above into the crop below.
+// y grows up the page: `upper`'s foot (y1) meets `lower`'s top (y2).
+function seamCrossed(upper: Box, lower: Box, em: number, ctx: PageContext, pageWidth: number): boolean {
+  if (upper.y1 < lower.y1) return false; // not one over the other, in reading order
+  if (upper.y1 - lower.y2 > em * 0.6 || lower.y2 - upper.y1 > em * 0.6) return false;
+  const across = Math.min(upper.x2, lower.x2) - Math.max(upper.x1, lower.x1);
+  if (across < Math.min(upper.x2 - upper.x1, lower.x2 - lower.x1) * 0.5) return false;
+  const x1 = Math.min(upper.x1, lower.x1);
+  const x2 = Math.max(upper.x2, lower.x2);
+  // A down arrow starts under the upper row's formulas and stops short of
+  // the lower row's: it crosses the seam, or is a line as tall as the text
+  // that ends within a third of an em of it.
+  const seamTop = Math.max(upper.y1, lower.y2);
+  const seamFoot = Math.min(upper.y1, lower.y2);
+  const crosses = (b: Box) =>
+    b.x1 >= x1 - em &&
+    b.x2 <= x2 + em &&
+    ((b.y2 > seamTop + 0.5 && b.y1 < seamFoot - 0.5) || (b.y2 - b.y1 >= em && b.y2 > seamTop + em * 0.5 && b.y1 < seamTop + em * 0.3 && b.y2 <= upper.y2 + em));
+  return (
+    ctx.drawing.paths.some((b) => !b.clip && crosses(b)) ||
+    ctx.drawing.rules.some((r) => (r.dir === "h" ? r.x2 - r.x1 : r.y2 - r.y1) < pageWidth * 0.4 && crosses(r)) ||
+    ctx.drawing.glyphs.some((g) => crosses({ x1: g.x, x2: g.x + Math.max(g.w, 0), y1: g.y - 0.2 * g.size, y2: g.y + 0.7 * g.size }))
+  );
 }
