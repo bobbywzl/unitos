@@ -33,7 +33,6 @@ import {
   hasConversation,
 } from "@/components/panels/annotation-card";
 import { useCollapsedView } from "@/components/use-collapsed-view";
-import { inLayer, LayerSwitch, useAnnotationLayer } from "@/components/panels/layer-switch";
 import { stripSimplifyMarkers } from "@/lib/sentences";
 import { useAnnotationPins, withPins } from "@/lib/annotations/pins";
 import { pinnedFirst } from "@/lib/notes/pinned";
@@ -150,9 +149,7 @@ const LIST_BY_STORE = "unitos-annotations-list-by";
 // Annotations tab of the reader side panel. Highlights, comments, explanations,
 // analyses, visualizations, simplified rewrites, then accepted links, each group under its tool's symbol
 // — each annotation card jumps to its anchor and deletes in place. Recommended
-// links list in the graph instead. The whole text and the collapsed view keep
-// their own annotations (SPEC.md §28): the switch lists one or the other, and
-// follows the article's view.
+// links list in the graph instead.
 export function AnnotationsPanel({
   notebookId,
   documentId,
@@ -186,7 +183,6 @@ export function AnnotationsPanel({
   // The annotation read as a full conversation over the page (SPEC.md §21).
   // The id, not the annotation: a refresh replaces the list.
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [layer, setLayer] = useAnnotationLayer(documentId);
   // One list in the document's order, top to bottom (the default), or a
   // group per kind. The reader's own choice is kept in this browser.
   const [listBy, setListBy] = useState<"place" | "type">("place");
@@ -206,24 +202,19 @@ export function AnnotationsPanel({
       // storage unavailable: the choice lasts until the page reloads
     }
   }
-  const counts = {
-    whole: every.filter((a) => inLayer(a, "whole")).length,
-    core: every.filter((a) => inLayer(a, "core")).length,
-  };
-  const inThisLayer = every.filter((a) => inLayer(a, layer));
   // The list arrives in the document's order (lib/annotations/order.ts), and
   // every filter below keeps it: one list, or a group per kind, reads top to
   // bottom as the article does. Annotation sections are gone from the app
   // (their rows stay in the database, unread).
   // Video annotations (SPEC.md §11) list under their own label, in the
   // video's order: a comment or an explanation on a moment of the video.
-  const videoAnnotations = inThisLayer.filter((a) => a.video !== null && !a.resolved);
-  const annotations = inThisLayer.filter((a) => a.video === null || a.resolved);
+  const videoAnnotations = every.filter((a) => a.video !== null && !a.resolved);
+  const annotations = every.filter((a) => a.video === null || a.resolved);
   const highlights = annotations.filter((a) => a.kind === "highlight");
   // Recommended links list in the graph (SPEC.md §13); only accepted ones
   // here, with the whole text's annotations: a link joins the texts.
-  const acceptedOut = layer === "whole" ? linksOut.filter((l) => !l.recommended) : [];
-  const acceptedIn = layer === "whole" ? linksIn.filter((l) => !l.recommended) : [];
+  const acceptedOut = linksOut.filter((l) => !l.recommended);
+  const acceptedIn = linksIn.filter((l) => !l.recommended);
   // Stitch links list apart, folded: a generated document makes many, and
   // they would bury the reader's own links (lib/links/stitch-link.ts).
   const ownOut = acceptedOut.filter((l) => !l.stitch);
@@ -274,7 +265,7 @@ export function AnnotationsPanel({
     await mutate(id, () => api(`/api/links/${id}`, "PATCH", { reason }));
   }
 
-  const empty = inThisLayer.length === 0 && acceptedOut.length === 0 && acceptedIn.length === 0;
+  const empty = every.length === 0 && acceptedOut.length === 0 && acceptedIn.length === 0;
 
   // One link's card: this document's end, the other end under it, what the
   // link is about, and where it goes.
@@ -386,7 +377,7 @@ export function AnnotationsPanel({
 
   // Expand: the annotation's conversation read whole, over the page. A tool's
   // output is its first message; the assistant's own conversation is its turns.
-  const expanded = inThisLayer.find((a) => a.id === expandedId && hasConversation(a)) ?? null;
+  const expanded = every.find((a) => a.id === expandedId && hasConversation(a)) ?? null;
   const expandedTool =
     expanded && (TOOL_KINDS as readonly string[]).includes(expanded.kind)
       ? (expanded.kind as ToolKind)
@@ -423,7 +414,7 @@ export function AnnotationsPanel({
   const kindGroups: Group[] =
     listBy === "place"
       ? [
-          { kind: "comment", labelKey: null, items: inThisLayer.filter((a) => !a.resolved) },
+          { kind: "comment", labelKey: null, items: every.filter((a) => !a.resolved) },
           { kind: "comment", labelKey: "panels.resolved", items: resolved },
         ]
       : [
@@ -464,12 +455,7 @@ export function AnnotationsPanel({
       {conversationOverlay && typeof document !== "undefined" && createPortal(conversationOverlay, document.body)}
       {errorText && <p className="text-[13px] text-red-600">{errorText}</p>}
       <div className="flex items-center justify-end gap-1.5">
-        {(counts.core > 0 || layer === "core") && (
-          <div className="mr-auto">
-            <LayerSwitch layer={layer} onChange={setLayer} counts={counts} />
-          </div>
-        )}
-        {inThisLayer.length > 1 && (
+        {every.length > 1 && (
           <button
             type="button"
             onClick={() => chooseListBy(nextListBy)}
@@ -482,7 +468,7 @@ export function AnnotationsPanel({
             {nextListBy === "type" ? <ByTypeIcon size={15} /> : <InOrderIcon size={15} />}
           </button>
         )}
-        {inThisLayer.length > 0 && (
+        {every.length > 0 && (
           <CollapsedViewToggle view={view.view} onChange={view.setView} track="annotations-view" />
         )}
         {fullPageNew.isNew && <NewPill />}

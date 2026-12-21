@@ -104,7 +104,7 @@ function letters(text: string): { chars: string; at: number[] } {
     word to its block's end. A block the document does not hold yet (typed
     since the last save) or does not read (a table, code) passes the start
     to the next block that is read. A tail not found in the block's text
-    (the block drawn as its core) reads the whole block. */
+    reads the whole block. */
 export function piecesFromWord(
   blocks: { id: string; type: string; text: string }[],
   ids: string[],

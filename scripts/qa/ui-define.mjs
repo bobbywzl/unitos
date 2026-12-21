@@ -1,8 +1,7 @@
 // UI verification for Define (SPEC.md §6): the first row of the AI toolbar
 // on a selection of one word, right under the highlight colors, on every
 // surface the reader draws — an article, a transcript, slides, a sheet, a
-// blank document in the page editor, a core in the collapsed view, a key
-// term — and never on two words, a list, a sentence, or Chinese text, in
+// blank document in the page editor, a key term — and never on two words, a list, a sentence, or Chinese text, in
 // either interface language. The definition streams under the row; a key
 // term's is the glossary's, with no call. The route refuses anything but
 // one word.
@@ -13,7 +12,6 @@
 // (scripts/qa/mock-kimi.mjs; MOONSHOT_API_KEY=mock
 // MOONSHOT_BASE_URL=http://localhost:3399/v1), after scripts/qa/seed.mjs and
 // scripts/qa/seed-ai-tools.mjs. Screenshots land in SHOT_DIR (default .).
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
 import { chromium } from "playwright-core";
@@ -247,28 +245,6 @@ async function run() {
   await page.screenshot({ path: `${SHOT}/define-key-term.png` });
   await page.keyboard.press("Escape");
   await db.document.update({ where: { id: DOC }, data: { glossary: [] } });
-
-  // ── The collapsed view: a core's words ──
-  const cores = docRow.blocks
-    .filter((b) => b.type === "PARAGRAPH" || b.type === "LIST")
-    .map((b) => ({
-      blockId: b.id,
-      hash: createHash("md5").update(b.text).digest("hex").slice(0, 12),
-      text: `Core: the defaults decide the first query, and ${b.text.split(/\s+/).slice(0, 5).join(" ")}.`,
-    }));
-  await db.document.update({ where: { id: DOC }, data: { collapse: { v: 1, cores } } });
-  await page.evaluate((id) => localStorage.setItem(`unitos-collapse-${id}`, "on"), DOC);
-  await page.goto(`${base}/n/${NB}?doc=${DOC}`, { waitUntil: "networkidle" });
-  await page.waitForSelector("[data-collapsed]", { timeout: 20000 });
-  await select(page, "[data-collapsed]", "defaults");
-  check("core: Define shows on a core's word", (await defineRow(page).count()) === 1);
-  await defineRow(page).click();
-  const coreMeaning = await definitionText(page);
-  check("core: the definition lands", coreMeaning.includes("Mock definition of defaults"), coreMeaning.replace(/\s+/g, " ").slice(0, 90));
-  await page.screenshot({ path: `${SHOT}/define-core.png` });
-  await page.keyboard.press("Escape");
-  await page.evaluate((id) => localStorage.removeItem(`unitos-collapse-${id}`), DOC);
-  await db.document.update({ where: { id: DOC }, data: { collapse: null } });
 
   // ── The transcript ──
   await page.goto(`${base}/n/${NB}?doc=${AUDIO}`, { waitUntil: "networkidle" });

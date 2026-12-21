@@ -25,7 +25,7 @@ export const RELEASES: Release[] = [
     date: "2026-09-24",
     titleKey: "works.release20260924Title",
     bodyKey: "works.release20260924Body",
-    features: ["collapse", "annotationsFullPage", "byDocument", "conversations"],
+    features: ["annotationsFullPage", "byDocument", "conversations"],
   },
   {
     id: "2026-09-25",
@@ -43,7 +43,7 @@ export const RELEASES: Release[] = [
     features: [],
   },
   {
-    // Read aloud for the whole document (SPEC.md §6, Voice): the button beside Collapse glows.
+    // Read aloud for the whole document (SPEC.md §6, Voice): the button glows.
     id: "2026-11-03",
     date: "2026-11-03",
     titleKey: "works.release20261103Title",

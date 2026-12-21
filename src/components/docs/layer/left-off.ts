@@ -117,7 +117,7 @@ function placeInView(editor: Editor, blockId: string): Pick<Meta, "blockId" | "i
     if (!node.isTextblock) return true;
     const dom = view.nodeDOM(pos);
     const id: unknown = node.attrs.blockId;
-    // A unit the collapsed view stands in for draws no box.
+    // A block that is not drawn (under a folded heading) has no box.
     if (typeof id !== "string" || !(dom instanceof HTMLElement) || dom.getClientRects().length === 0) return false;
     const blockTop = dom.getBoundingClientRect().top;
     if (blockTop >= shows) next = blockTop < paneRect.bottom - RIBBON_ABOVE_PX ? { blockId: id } : { blockId, inside: Math.round(paneRect.top + readingLine(pane) - top) };
