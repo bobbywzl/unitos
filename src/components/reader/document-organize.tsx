@@ -7,15 +7,17 @@ import { Collapse } from "@/components/presence";
 import { useEscapeLayer } from "@/lib/escape-layers";
 import { focusMenuIfKey, menuButtonKeys, menuKeys } from "@/lib/menu-keys";
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
-import { DOCUMENT_SORTS, type DocumentSort, type RowKind } from "@/lib/document-order";
+import { DOCUMENT_SORTS, REVERSIBLE_SORTS, type DocumentSort, type RowKind } from "@/lib/document-order";
 
 // Sort by, at the top of the document list (SPEC.md §6; lib/document-order.ts),
 // and the row a category draws in each list. One choice per project in this
 // browser, so a drag that turns one list to Custom order leaves the others
 // alone; a project with no choice of its own takes the browser's last
-// choice from before. Which categories are folded is kept too.
+// choice from before. Which categories are folded is kept too. The sorts
+// the reader reversed are kept per project too.
 
 const SORT_STORE = "unitos-documents-sort";
+const REVERSED_STORE = "unitos-documents-sort-reversed";
 const FOLDED_STORE = "unitos-documents-folded";
 const CHANGE_EVENT = "unitos:documents-organize";
 
@@ -58,6 +60,31 @@ export function useDocumentSort(projectId: string): [DocumentSort, (s: DocumentS
         ? (stored as DocumentSort)
         : "edited";
   return [sort, useCallback((s: DocumentSort) => write(own, s), [own])];
+}
+
+function sortList(stored: string | null): DocumentSort[] {
+  try {
+    const list = stored ? (JSON.parse(stored) as unknown) : [];
+    return Array.isArray(list) ? REVERSIBLE_SORTS.filter((s) => list.includes(s)) : [];
+  } catch {
+    // A stored value that is not a list: no sort is reversed.
+    return [];
+  }
+}
+
+/** Whether the project's list draws this sort the other way round, and the
+    switch. Each sort keeps its own way, so Title can run Z to A while Last
+    edited stays newest first. Custom order never reverses. */
+export function useSortReversed(projectId: string, sort: DocumentSort): [boolean, () => void] {
+  const own = `${REVERSED_STORE}:${projectId}`;
+  const stored = useSyncExternalStore(subscribe, () => read(own), () => null);
+  const reversed = useMemo(() => sortList(stored), [stored]);
+  const flip = useCallback(() => {
+    if (!REVERSIBLE_SORTS.includes(sort)) return;
+    const next = reversed.includes(sort) ? reversed.filter((s) => s !== sort) : [...reversed, sort];
+    write(own, JSON.stringify(next));
+  }, [own, reversed, sort]);
+  return [reversed.includes(sort), flip];
 }
 
 /** The folded categories, by key, and the toggle. */
@@ -117,20 +144,50 @@ export function categoryLabels(t: TFunc) {
   };
 }
 
+/** The arrow of a sort's way: down as the sort lists by default (newest
+    first, A to Z), up reversed. */
+function WayArrow({ reversed, className }: { reversed: boolean; className?: string }) {
+  return (
+    <svg
+      width={12}
+      height={12}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={`shrink-0 transition-transform duration-200 ${reversed ? "rotate-180" : ""} ${className ?? ""}`}
+    >
+      <path d="M8 3v10M4 9l4 4 4-4" />
+    </svg>
+  );
+}
+
 /** Sort by, at the top of the document list: a pill that opens the sorts
-    under it, the current one checked. */
+    under it. The current one carries an arrow; a press on it reverses the
+    list. */
 export function DocumentsSort({
   sort,
   onSort,
+  reversed,
+  onReverse,
   end,
 }: {
   sort: DocumentSort;
   onSort: (s: DocumentSort) => void;
+  /** The current sort lists the other way round. */
+  reversed: boolean;
+  onReverse: () => void;
   /** What stands at the row's right end (Select, document-select.tsx). */
   end?: ReactNode;
 }) {
   const t = useT();
   const [picking, setPicking] = useState(false);
+  const reversible = REVERSIBLE_SORTS.includes(sort);
+  const nameOf = (s: DocumentSort) =>
+    s === "title" && s === sort && reversed ? t("panes.documentsSortTitleReversed") : t(SORT_KEY[s]);
   // The sorts are a layer of their own: Escape closes them, not the list.
   useEscapeLayer(picking, () => setPicking(false));
   return (
@@ -151,7 +208,8 @@ export function DocumentsSort({
           }`}
         >
           <span className="shrink-0">{t("panes.documentsSortBy")}</span>
-          <span className="truncate font-semibold">{t(SORT_KEY[sort])}</span>
+          <span className="truncate font-semibold">{nameOf(sort)}</span>
+          {reversible && <WayArrow reversed={reversed} />}
           <ChevronDownIcon
             size={11}
             className={`shrink-0 text-sand-400 transition-transform duration-150 ${picking ? "rotate-180" : ""}`}
@@ -173,16 +231,27 @@ export function DocumentsSort({
                 role="option"
                 aria-selected={s === sort}
                 onClick={() => {
+                  // A press on the current sort reverses it, and the sorts
+                  // stay open so the reader sees the arrow turn.
+                  if (s === sort) {
+                    onReverse();
+                    return;
+                  }
                   onSort(s);
                   setPicking(false);
                 }}
-                data-track={`documents-sort:${s}`}
+                data-track={s === sort ? "documents-sort-reverse" : `documents-sort:${s}`}
+                data-reversed={s === sort && reversible ? reversed : undefined}
+                data-tip={s === sort && reversible ? t("panes.documentsSortReverse") : undefined}
                 className={`flex items-center gap-2 px-4 py-1.5 text-left text-[12.5px] ${
-                  s === sort ? "text-ink" : "text-sand-600 hover:bg-clay-100 hover:text-clay-800"
+                  s === sort
+                    ? `font-semibold text-ink ${reversible ? "hover:bg-clay-100" : ""}`
+                    : "text-sand-600 hover:bg-clay-100 hover:text-clay-800"
                 }`}
               >
-                <span className="flex-1">{t(SORT_KEY[s])}</span>
-                {s === sort && <CheckIcon size={12} className="shrink-0 text-sand-500" />}
+                <span className="flex-1">{nameOf(s)}</span>
+                {s === sort && reversible && <WayArrow reversed={reversed} className="text-clay-700" />}
+                {s === sort && !reversible && <CheckIcon size={12} className="shrink-0 text-sand-500" />}
               </button>
             ))}
           </div>

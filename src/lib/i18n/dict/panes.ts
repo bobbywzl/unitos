@@ -163,6 +163,8 @@ export const en = {
   rowMoved: "Moved",
   documentsSortAdded: "Added",
   documentsSortTitle: "Title, A to Z",
+  documentsSortTitleReversed: "Title, Z to A",
+  documentsSortReverse: "Reverse",
   documentsSortKind: "Kind",
   documentsCategoryUntitled: "No title",
   documentsCategoryWeekOf: "Week of {date}",
