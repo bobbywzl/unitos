@@ -172,6 +172,7 @@ export const zh: Record<keyof typeof en, string> = {
   reparseFailedReason: "重新解析失败。{reason}",
   exportCitation: "{title}，块 {blockId}",
   annotationNotSaved: "未保存。请重试。",
+  answerNotFinished: "回答未完成。请重试。",
   outputBudgetSpent: "输出预算在回答结束前用完。请重试。",
   providerBalance: "无法回答：模型账户余额已用完，需要管理员充值。",
   answerUnreadable: "Unitos 无法读取回答的格式。请重试。",
