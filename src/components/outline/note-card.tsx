@@ -1104,7 +1104,17 @@ const NoteCardBody = memo(function NoteCardBody({
               notebookId={notebookId}
               noteId={note.id}
               draft={draft}
-              onApply={setDraft}
+              onApply={(next, quotes) => {
+                setDraft(next);
+                // The change's new quotes become sources of the note, as a
+                // quote dropped into the open editor does (takeQuote).
+                for (const quote of quotes ?? []) {
+                  void commands
+                    .attachSource(note.id, quote)
+                    .then((ids) => sitting.current.push(...ids))
+                    .catch(() => {});
+                }
+              }}
               className="ml-auto [&.flex-col]:mt-0.5 [&.flex-col]:basis-full"
             />
           )}
