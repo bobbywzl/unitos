@@ -35,7 +35,7 @@ import {
   sectionSkeleton,
 } from "@/lib/derive/context";
 import { comparisonMarkdown } from "@/lib/derive/analysis";
-import { figureContent, figureVisual, renderFigurePage, type FigureImage } from "@/lib/derive/figure";
+import { figureContent, figureVisual, nearbyFigures, renderFigurePage, type FigureImage } from "@/lib/derive/figure";
 import { svgChartCall } from "@/lib/derive/svg-chart";
 import {
   compareOutputSchema,
@@ -1025,6 +1025,16 @@ async function handle(req: Request, t: TFunc) {
     : frameImage
       ? [{ bytes: frameImage, mediaType: "image/jpeg" }]
       : pageImages.map((bytes) => ({ bytes, mediaType: "image/png" }));
+  // EXPLAIN on a text selection carries the figures near it (nearbyFigures):
+  // a passage that says "the following diagram" is explained with that
+  // diagram seen.
+  if (data.type === "EXPLAIN" && attachedImages.length === 0 && !ctx.figure && !ctx.table && passage.length > 0) {
+    const near = await nearbyFigures(document.blocks, passage.map((s) => s.blockId), document.id, document.sourceUrl);
+    if (near) {
+      attachedImages.push(...near.images);
+      ctx.nearbyFigures = near.lines;
+    }
+  }
   // The feature's model (lib/feature-models.ts) at the feature's effort. A
   // call with an image goes to the vision feature's model (SPEC.md §2): the
   // default, GLM 5.3, takes text alone. An SVG chart goes to the svg-chart

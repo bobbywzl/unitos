@@ -17,7 +17,9 @@ const PORT = Number(process.env.MOCK_PORT) || 3399;
 
 function textOf(content) {
   if (typeof content === "string") return content;
-  if (Array.isArray(content)) return content.map((c) => c.text ?? "").join("\n");
+  // A picture part reads as the line [mock image], so a scripted answer can
+  // match on the pictures a call carries (MOCK_ANSWERS).
+  if (Array.isArray(content)) return content.map((c) => c.text ?? (/image|file/.test(c.type ?? "") ? "[mock image]" : "")).join("\n");
   return "";
 }
 

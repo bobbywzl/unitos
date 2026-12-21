@@ -63,6 +63,9 @@ export type PromptCtx = {
   // is attached too, enlarged. question: what the reader typed; absent = explain.
   // original: a page of a PDF import's Original view (§30), not a handwritten page.
   page?: { number: number; hasCrop: boolean; question?: string; original?: boolean };
+  // Set when EXPLAIN targets a text selection with figures near it: the
+  // lines that name each attached image (nearbyFigures, lib/derive/figure.ts).
+  nearbyFigures?: string[];
   // The search, for FIND.
   query?: string;
   // The destination shape, for FORMALIZE: a formal article for publishing, or

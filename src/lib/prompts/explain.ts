@@ -182,6 +182,7 @@ export function explainPrompt(ctx: PromptCtx): string {
     "Context after the selection:",
     ctx.contextAfter || "(end of document)",
     "",
+    ...(ctx.nearbyFigures?.length ? [...ctx.nearbyFigures, ""] : []),
     "Explain the selected passage for this reader.",
     "1. Before you write, read the passage in its context above and say to yourself what it claims and what each term means in this document. A term the document defines elsewhere is explained with that definition, not a general one.",
     "2. Open with the core: what the passage claims or does, in one or two sentences.",

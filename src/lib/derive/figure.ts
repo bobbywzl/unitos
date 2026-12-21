@@ -153,3 +153,121 @@ export async function renderFigurePage(
     return null;
   }
 }
+
+// The figures near a text selection (SPEC.md §7). A reader who selects words
+// and asks about "the diagram that follows" selected no figure, so the
+// selection alone carries no image and the model answers that it cannot see
+// the diagram. A call on a text selection attaches the figures that stand in
+// the selected blocks and around them. A PDF's diagram can also be parsed
+// into words, with no FIGURE block at all: when the words of the call name a
+// visual, the PDF pages the selection stands on are attached.
+const NEAR_BEFORE = 3; // blocks before the selection's first block
+const NEAR_AFTER = 6; // blocks after its last block
+const NEAR_MAX_IMAGES = 4;
+const NEAR_MAX_BYTES = 12_000_000;
+// Words that name a visual, in the command, the selected words, or the
+// selected blocks.
+const VISUAL_WORDS =
+  /\b(diagrams?|figures?|fig\.|pictures?|images?|charts?|graphs?|plots?|illustrations?|drawings?|schematics?|sketch(es)?|photos?|screenshots?)\b|图|圖|插画|示意|照片|截屏/i;
+
+/** The images of the figures near a selection, and the lines that tell the
+    model what each one is. */
+export type NearbyFigures = { images: FigureImage[]; lines: string[] };
+
+/** The figures in the selected blocks and around them, nearest first: an
+    image figure as its image; a PDF's figure as the whole page it sits on,
+    one image per page (an import can cut one diagram into several figures,
+    and the page shows it whole). Then, when `words` (the command and the
+    conversation) or the selected blocks name a visual, the PDF pages the
+    selection stands on. An image that cannot be produced is left out. Null
+    when no image is attached. */
+export async function nearbyFigures(
+  blocks: { id: string; type: string; text: string; page?: number | null }[],
+  selectedBlockIds: string[],
+  documentId: string,
+  pageUrl?: string | null,
+  words = "",
+): Promise<NearbyFigures | null> {
+  const indexes = selectedBlockIds.map((id) => blocks.findIndex((b) => b.id === id)).filter((i) => i >= 0);
+  if (indexes.length === 0) return null;
+  const first = Math.min(...indexes);
+  const last = Math.max(...indexes);
+  const distance = (i: number) => (i < first ? first - i : i > last ? i - last : 0);
+  const near = blocks
+    .map((block, index) => ({ block, index }))
+    .filter(({ block, index }) => block.type === "FIGURE" && index >= first - NEAR_BEFORE && index <= last + NEAR_AFTER)
+    .sort((a, b) => distance(a.index) - distance(b.index) || a.index - b.index);
+  // The PDF pages the selection stands on, and the next page when the
+  // selection ends its page: "the following diagram" can open the next one.
+  const pages: number[] = [];
+  const selectedText = blocks.slice(first, last + 1).map((b) => b.text).join("\n");
+  if (VISUAL_WORDS.test(words) || VISUAL_WORDS.test(selectedText)) {
+    for (let i = first; i <= last; i++) {
+      const page = blocks[i].page;
+      if (typeof page === "number" && !pages.includes(page)) pages.push(page);
+    }
+    const lastPage = blocks[last].page;
+    const after = blocks.slice(last + 1, last + 3).find((b) => typeof b.page === "number" && b.page !== lastPage)?.page;
+    if (typeof lastPage === "number" && typeof after === "number" && !pages.includes(after)) pages.push(after);
+  }
+  if (near.length === 0 && pages.length === 0) return null;
+  const rows =
+    near.length > 0
+      ? await db.block.findMany({
+          where: { documentId, id: { in: near.map((n) => n.block.id) } },
+          select: { id: true, type: true, html: true, text: true, page: true, region: true },
+        })
+      : [];
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const where = (index: number) => (index < first ? "before the selection" : index > last ? "after the selection" : "in the selection");
+
+  const images: FigureImage[] = [];
+  const lines: string[] = [];
+  const pageImage = new Map<number, number>(); // PDF page → its image's number
+  let bytes = 0;
+  const attach = (image: FigureImage | null): boolean => {
+    if (!image || images.length >= NEAR_MAX_IMAGES || bytes + image.bytes.length > NEAR_MAX_BYTES) return false;
+    images.push(image);
+    bytes += image.bytes.length;
+    return true;
+  };
+  for (const { block, index } of near) {
+    const row = rowById.get(block.id);
+    const figure = figureContent(row ?? null);
+    if (!row || !figure || figure.kind === "video") continue;
+    const caption = figure.caption.trim() ? ` Its caption: "${figure.caption.trim().slice(0, 300)}".` : "";
+    const shown = row.page !== null ? pageImage.get(row.page) : undefined;
+    if (shown !== undefined) {
+      lines.push(`- The figure in block ${row.id} (${where(index)}) is on the same page, image ${shown}.${caption}`);
+      continue;
+    }
+    if (images.length >= NEAR_MAX_IMAGES) continue;
+    // A PDF's figure: the whole page first, then its own image.
+    const page = row.page !== null && figure.kind !== "svg" ? await renderFigurePage(documentId, row.page) : null;
+    if (!attach(page ?? (figure.imageUrl ? await fetchFigureImage(figure.imageUrl, pageUrl) : null))) continue;
+    if (page && row.page !== null) {
+      pageImage.set(row.page, images.length);
+      lines.push(`- Image ${images.length}: page ${row.page} of the PDF, whole. The figure in block ${row.id} (${where(index)}) is on it.${caption}`);
+    } else {
+      lines.push(`- Image ${images.length}: the figure in block ${row.id} (${where(index)}).${caption}`);
+    }
+  }
+  const selectionPage = blocks[last].page;
+  for (const page of pages) {
+    if (pageImage.has(page) || images.length >= NEAR_MAX_IMAGES) continue;
+    if (!attach(await renderFigurePage(documentId, page))) continue;
+    pageImage.set(page, images.length);
+    lines.push(
+      `- Image ${images.length}: page ${page} of the PDF, whole. ${typeof selectionPage === "number" && page > selectionPage ? "It is the page after the selection." : "The selected words are on it."}`,
+    );
+  }
+  if (images.length === 0) return null;
+  return {
+    images,
+    lines: [
+      "What stands near the selection is attached as images, so you see it:",
+      ...lines,
+      "Read the images when the command or the selection is about a figure, a diagram, or a picture, and answer from what they show. Never say you cannot see a figure that is in an attached image. On a whole page, find the selected words and read the figure next to them; the page shows a diagram as it is, where the document's blocks may hold only its words.",
+    ],
+  };
+}
