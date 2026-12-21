@@ -125,6 +125,7 @@ export function StitchBox({
   onClearPick,
   onOpenDocument,
   page,
+  top,
   edges,
   onShowDocument,
   onShowLink,
@@ -146,7 +147,11 @@ export function StitchBox({
   onOpenDocument: () => void;
   // The generated document the box stands on; unset in the graph.
   page?: { id: string };
+  // On a page in the page editor: the px from the pane's top to under the
+  // editor's header (under-docs-header.ts); null elsewhere.
+  top?: number | null;
 }) {
+  const under = page && typeof top === "number" ? { top, maxHeight: `min(calc(100% - ${top + 16}px), 560px)` } : undefined;
   const t = useT();
   const router = useRouter();
   const ime = useImeGuard();
@@ -598,6 +603,7 @@ export function StitchBox({
         data-track="stitch-expand"
         aria-label={t("stitch.stitchExpand")}
         data-tip={t("stitch.stitchTitle")}
+        style={under ? { top: under.top } : undefined}
         className={
           page
             ? "absolute top-[64px] right-4 z-20 flex items-center gap-2 rounded-full bg-card px-4 py-2.5 text-[14px] font-semibold text-sand-800 shadow-float hover:bg-clay-100 hover:text-clay-800 max-md:hidden print:hidden"
@@ -616,6 +622,7 @@ export function StitchBox({
   return (
     <div
       data-track-surface="sidebar"
+      style={under}
       className={
         page
           ? "menu-in absolute top-[64px] right-4 z-20 flex max-h-[min(calc(100%-80px),560px)] w-[400px] max-w-[calc(100%-32px)] flex-col rounded-[26px] bg-card shadow-float max-md:hidden print:hidden"

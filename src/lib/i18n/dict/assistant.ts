@@ -160,7 +160,6 @@ export const en = {
   noteAssistantUndo: "Undo",
   noteAssistantChange: "Proposed change",
   noteAssistantQuotesLost: "This change takes out {n} quote{s} of the note, and with it the link back to the document.",
-  noteAssistantEmpty: "Ask about this note, or ask for a change: \"group the points by theme\", \"shorten the commentary, keep the quotes\", \"add what the document says about this\".",
   // The assistant's suggestions (SPEC.md §29): the row under a command's turn
   suggestWriting: "Writing suggestions…",
   suggestReview: "Review",
