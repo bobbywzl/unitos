@@ -201,12 +201,6 @@ export const en = {
   reparseDocumentTitle: "Parse again",
   reparseVideoTitle: "Transcribe again",
   reparseNoSource: "This document has no file or URL to parse again",
-  reparseChoose: "Parse the PDF again as:",
-  reparseAsHandwritten: "Handwritten pages",
-  reparseAsHandwrittenTitle: "Keep as pages",
-  reparseAsArticle: "Computer text",
-  reparseAsArticleTitle: "Read as text",
-  reparseCurrentShape: "current",
   // Re-parse on an import edited since it was imported (SPEC.md §29).
   reparseEditedAsk: "Re-parse replaces the edits since the import. Version history keeps them.",
   reparseReplaceEdits: "Replace the edits",
