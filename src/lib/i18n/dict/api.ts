@@ -372,6 +372,8 @@ export const en = {
   // Feedback
   feedbackLimit: "Feedback limit reached. Try again tomorrow.",
   feedbackNoAccount: "This feedback has no account to notify.",
+  feedbackFileNotFound: "File not found",
+  feedbackFileTooLarge: "File is larger than 64 MB",
 
   // Export
   documentExportFormatInvalid: "format must be docx, html, md, txt, or original",

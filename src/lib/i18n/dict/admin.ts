@@ -30,6 +30,8 @@ export const en = {
   // notification. A reply's state is whether the account dismissed it.
   feedbackFrom: "from {name}",
   feedbackPhoto: "Photo {n}",
+  feedbackAssistant: "Assistant",
+  feedbackSender: "Sender",
   reply: "Reply",
   replyPh: "Write a reply. It reaches the account as a notification. Markdown works.",
   replyNoAccount: "No account to notify.",
@@ -264,6 +266,7 @@ export const en = {
   featStarter: "The assistant bar's starter",
   featConversationTitle: "Conversation title",
   featLinkTitle: "Link title",
+  featFeedback: "Feedback reply",
   featFind: "Find in a video",
   featAsk: "Ask about a time range",
   featFormalize: "Formalize a transcript",
