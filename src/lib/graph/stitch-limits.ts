@@ -8,7 +8,10 @@
 export const STITCH_TURN_MAX = 20_000;
 
 /** The links one command may propose. Few, so each is worth an Accept. */
-export const STITCH_LINKS_MAX = 12;
+export const STITCH_LINKS_MAX = 8;
+/** The links of one command between one pair of documents, when three or
+    more documents are read: the links reach across the documents. */
+export const STITCH_LINKS_PER_PAIR = 3;
 /** The links of one command that may end in the same block. */
 export const STITCH_LINKS_PER_PASSAGE = 2;
 /** The links of one command, between one pair of documents, that may end

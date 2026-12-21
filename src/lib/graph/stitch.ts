@@ -29,14 +29,8 @@ import { ensureSkeleton, type Skeleton } from "@/lib/graph/skeleton";
 import { jevRouteParts, jevSelectLines } from "@/lib/graph/stitch-jev";
 import { jevEnabled, mapLimit } from "@/lib/jev";
 import { rank } from "@/lib/graph/rank";
-import {
-  STITCH_LINK_LIST_MAX,
-  STITCH_LINK_QUOTE_MAX,
-  STITCH_LINKS_MAX,
-  STITCH_LINKS_PER_PART,
-  STITCH_LINKS_PER_PASSAGE,
-  STITCH_SOURCES_PER_PART,
-} from "@/lib/graph/stitch-limits";
+import { linkPicker, partsOfBlocks } from "@/lib/graph/link-pick";
+import { STITCH_LINK_LIST_MAX, STITCH_LINK_QUOTE_MAX, STITCH_SOURCES_PER_PART } from "@/lib/graph/stitch-limits";
 import { stitchPrompt, stitchRoutePrompt, stitchSelectPrompt, type StitchDocumentCtx } from "@/lib/prompts/stitch";
 import type { StitchDocument, StitchRemoval, StitchResult } from "@/lib/types";
 import { transcriptIsStale } from "@/lib/video/types";
@@ -88,7 +82,6 @@ import { transcriptIsStale } from "@/lib/video/types";
 
 const MAX_SELECTED = 400; // blocks the select pass may name
 const MAX_ROUTED = 80; // parts the route pass may name
-const MAX_LINKS = STITCH_LINKS_MAX;
 const MAX_PARTS = 200;
 const MAX_HISTORY = 20;
 // The reply is the answer itself for a command to extract or find (every
@@ -115,7 +108,7 @@ const selectSchema = z.object({
 const routeSchema = z.object({
   parts: z.array(z.string().min(1)).max(MAX_ROUTED * 2).default([]),
 });
-const outputSchema = z.object({
+export const stitchOutputSchema = z.object({
   // What the command asks Stitch to make, decided before anything is
   // written. Absent reads as nothing asked: no link and no page is stored
   // on an answer that does not say the reader asked for one.
@@ -1036,7 +1029,7 @@ export async function stitch(input: {
     ],
     maxOutputTokens: STITCH_MAX_OUTPUT_TOKENS,
     providerOptions: answer.providerOptions,
-    schema: outputSchema,
+    schema: stitchOutputSchema,
     label: "STITCH",
     usage,
     abortSignal: input.signal,
@@ -1064,43 +1057,23 @@ export async function stitch(input: {
   });
   const seen = new Set(existing.map((l) => `${l.fromBlockId}|${l.quotedText}|${l.toBlockId ?? l.toDocumentId}`));
   let linkCount = 0;
-  // A passage takes few links (STITCH_LINKS_PER_PASSAGE): the model lists
-  // the strongest first, and the rest of a passage's links are left out.
-  const perPassage = new Map<string, number>();
-  const kept: LinkEnds[] = [];
-  // A pair's links spread over the parts of each document
-  // (STITCH_LINKS_PER_PART): a part of a document takes one link to one
-  // other document, so a command's links never crowd into one part.
-  const partOf = partsOfBlocks(rendered.map((r) => r.blocks));
-  const perPart = new Map<string, number>();
+  // Which proposed links are stored (lib/graph/link-pick.ts): no copy, no
+  // link the project holds, each a different point, spread over the blocks,
+  // the parts, and the pairs of documents, few in all. The model lists the
+  // strongest first.
+  const picker = linkPicker({
+    partOf: partsOfBlocks(rendered.map((r) => r.blocks)),
+    held: existing.map((l) => ({ fromBlockId: l.fromBlockId, toBlockId: l.toBlockId })),
+    documents: read.length,
+  });
   for (const link of proposed) {
-    if (linkCount >= MAX_LINKS) break;
     const from = resolveQuote(blockByRef, link.fromBlockId, link.fromQuote);
     const to = resolveQuote(blockByRef, link.toBlockId, link.toQuote);
     if (!from || !to || from.documentId === to.documentId) continue;
-    // A link joins two passages by meaning. The same text twice is a copy,
-    // not a link.
-    if (sameText(from.quotedText, to.quotedText)) continue;
     const key = `${from.blockId}|${from.quotedText}|${to.blockId}`;
     if (seen.has(key)) continue;
-    // Every link of a command makes a different point: a link whose two
-    // passages overlap the two passages of a link kept before it is left out.
-    if (kept.some((k) => overlappingLinks(k, { from, to }))) continue;
-    if (
-      (perPassage.get(from.blockId) ?? 0) >= STITCH_LINKS_PER_PASSAGE ||
-      (perPassage.get(to.blockId) ?? 0) >= STITCH_LINKS_PER_PASSAGE
-    )
-      continue;
-    const partKeys = [
-      [partOf.get(from.blockId), to.documentId],
-      [partOf.get(to.blockId), from.documentId],
-    ].flatMap(([part, other]) => (part ? [`${part}|${other}`] : []));
-    if (partKeys.some((k) => (perPart.get(k) ?? 0) >= STITCH_LINKS_PER_PART)) continue;
-    for (const k of partKeys) perPart.set(k, (perPart.get(k) ?? 0) + 1);
-    perPassage.set(from.blockId, (perPassage.get(from.blockId) ?? 0) + 1);
-    perPassage.set(to.blockId, (perPassage.get(to.blockId) ?? 0) + 1);
+    if (picker.take({ from, to })) continue;
     seen.add(key);
-    kept.push({ from, to });
     await db.docLink.create({
       data: {
         recommended: true,
@@ -1362,50 +1335,4 @@ async function materializeGenerated(input: {
   await giveGeneratedRichText(created.id, input.userId).catch(() => false);
   await attachDocument(input.notebookId, created.id);
   return { id: created.id, title: created.title };
-}
-
-/** Two quotes hold the same text: equal once case, punctuation, and spacing
-    are set aside. */
-export function sameText(a: string, b: string): boolean {
-  const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const x = plain(a);
-  return x !== "" && x === plain(b);
-}
-
-type PassageSpan = { blockId: string; startOffset: number; endOffset: number };
-type LinkEnds = { from: PassageSpan; to: PassageSpan };
-
-/** Two passages overlap: the same block, and more than half of the shorter
-    passage lies inside the other. */
-export function overlappingPassages(a: PassageSpan, b: PassageSpan): boolean {
-  if (a.blockId !== b.blockId) return false;
-  const shared = Math.min(a.endOffset, b.endOffset) - Math.max(a.startOffset, b.startOffset);
-  const shorter = Math.min(a.endOffset - a.startOffset, b.endOffset - b.startOffset);
-  return shorter > 0 && shared * 2 > shorter;
-}
-
-/** Two links overlap: each passage of one overlaps a passage of the other,
-    in either direction. */
-export function overlappingLinks(a: LinkEnds, b: LinkEnds): boolean {
-  return (
-    (overlappingPassages(a.from, b.from) && overlappingPassages(a.to, b.to)) ||
-    (overlappingPassages(a.from, b.to) && overlappingPassages(a.to, b.from))
-  );
-}
-
-/** The part each block sits in, for the spread of a command's links: the
-    id of the last heading at or before the block, "start:<first block>"
-    before the first heading. A document with fewer than two headings has no
-    parts, and none of its blocks is in the map. */
-export function partsOfBlocks(documents: { id: string; type: string }[][]): Map<string, string> {
-  const partOf = new Map<string, string>();
-  for (const blocks of documents) {
-    if (blocks.filter((b) => b.type === "HEADING").length < 2) continue;
-    let part = `start:${blocks[0].id}`;
-    for (const block of blocks) {
-      if (block.type === "HEADING") part = block.id;
-      partOf.set(block.id, part);
-    }
-  }
-  return partOf;
 }
