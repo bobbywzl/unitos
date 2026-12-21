@@ -279,7 +279,14 @@ function buildResponse(all) {
     const asked = {
       links: /\b(link|connect)/i.test(command) || command.includes("MOCK-CLAIMS-L"),
       page: revising || /\b(page|document)\b/i.test(command) || command.includes("MOCK-CLAIMS-P"),
+      // A command to remove links: the stand-in names the first two links
+      // listed, and one alias that names no link.
+      remove: /\b(remove|delete)\b/i.test(command),
     };
+    const listed = [...all.matchAll(/^\[link (L\d+)\]/gm)].map((m) => m[1]).slice(0, 2);
+    const removeLinks = asked.remove
+      ? [...listed, "L999"].map((linkId) => ({ linkId, reason: "Mock: the two passages do not bear on the same thing." }))
+      : [];
     const reply = [
       "**Mock document one**",
       `- Mock point one [block ${one?.id ?? "A1"}].`,
@@ -290,7 +297,8 @@ function buildResponse(all) {
     return JSON.stringify({
       ...(command.includes("MOCK-NO-ASKED") ? {} : { asked }),
       reply,
-      links,
+      links: asked.remove ? [] : links,
+      removeLinks,
       document: parts.length > 0 ? { title: revising ? "Mock stitched page, written again" : "Mock stitched page", parts } : null,
     });
   }

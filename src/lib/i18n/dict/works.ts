@@ -118,7 +118,7 @@ export const en = {
   guidePanelAnnotationsBody: "Every highlight, comment, explanation, and link.",
   guidePanelEdits: "History",
   guidePanelEditsBody: "Every edit and deletion in the project.",
-  guidePanelGraphBody: "The project's documents and links. Stitch works across them.",
+  guidePanelGraphBody: "The project's documents and links. The assistant works across them.",
   guidePanelReaderViewBody: "Two documents at once.",
   // Collapse (SPEC.md §28) and Contents (SPEC.md §26): the article's own controls.
   guideCollapseHeader: "Collapse",

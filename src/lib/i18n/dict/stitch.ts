@@ -1,4 +1,4 @@
-// UI strings of Stitch and the generated content, both in the graph
+// UI strings of the graph's assistant (code: stitch) and the generated content, both in the graph
 // (SPEC.md §22). zh glossary: dict/common.ts — stitch 缝合 · generated
 // document 生成文档 · pick(为缝合选中节点) 选取.
 
@@ -12,17 +12,17 @@ export const en = {
   deleteGeneratedTitle: "Delete",
   confirmDeleteGenerated: "Delete this generated document? Its annotations go with it. Notes that quote it keep their quotes.",
 
-  // The Stitch box (stitch-box.tsx)
-  stitch: "Stitch",
-  stitchTitle: "Stitch",
-  stitchPlaceholder: "Ask across the documents",
+  // The assistant's box in the graph and on a generated document (stitch-box.tsx)
+  stitch: "Assistant",
+  stitchTitle: "Assistant",
+  stitchPlaceholder: "Search or ask",
   stitchPageAsk: "How did I do?",
-  stitchThread: "The conversation",
+  stitchThread: "Conversation",
   stitchPagePlaceholder: "What should change?",
   stitchSend: "Send",
   stitchStop: "Stop",
-  stitchExpand: "Expand Stitch",
-  stitchCollapse: "Collapse Stitch",
+  stitchExpand: "Assistant",
+  stitchCollapse: "Close",
   // Which documents the command reads: the nodes picked in the graph, or
   // every document when none is picked.
   stitchScopeAll: "Every document ({n})",
@@ -40,6 +40,7 @@ export const en = {
   stitchSuggestContradict: "Find where these documents contradict each other",
   stitchSuggestConnect: "Link the passages that answer…",
   stitchSuggestSynthesis: "Write one page that combines what they say about…",
+  stitchSuggestRemove: "Remove the weak links",
   stitchLinksMade1: "{n} link proposed, between the documents read. Accept it under Recommended links.",
   stitchLinksMadeN: "{n} links proposed, between the documents read. Accept them under Recommended links.",
   // Added to a reply when the model wanted to make links and the command named none.
@@ -47,12 +48,12 @@ export const en = {
   stitchDocumentMade: "Page written: {title}",
   stitchOpenDocument: "Open",
   stitchNothingStored: "Nothing was stored.",
-  stitchFailed: "Stitch failed. {reason}",
-  stitchViewer: "Viewers can read the documents. Ask an editor to run Stitch.",
+  stitchFailed: "The assistant failed. {reason}",
+  stitchViewer: "Viewers can read the documents. Ask an editor to ask the assistant.",
   // What was read of each document (StitchDocument). A document not read
   // shows why; a transcript that failed shows the stored reason.
   stitchDocumentsRead: "Read {read} of {total} documents",
-  stitchNotEnoughRead: "Stitch did not run. It needs two documents it can read.",
+  stitchNotEnoughRead: "The assistant did not run. It needs two documents it can read.",
   stitchUnitText: "blocks",
   stitchUnitTranscript: "transcript lines",
   stitchUnitConverted: "converted blocks",
@@ -65,4 +66,18 @@ export const en = {
   stitchDocumentConversionFailed: "Not read: conversion to text failed. {detail}",
   stitchDocumentConversionNone: "Not read: handwritten and not converted to text yet",
   stitchDocumentNoText: "Not read: no text",
+
+  // The search panel (assistant-search.tsx)
+  search: "Search",
+  searchAsk: "Ask",
+  searchDocuments: "Documents",
+  searchLinks: "Links",
+  searchText: "Text",
+  searchRecommended: "Recommended",
+  searchNone: "No matches",
+  // A link the assistant proposes to remove
+  removalRemove: "Remove",
+  removalKeep: "Keep",
+  removalRemoved: "Removed",
+  removalKept: "Kept",
 };
