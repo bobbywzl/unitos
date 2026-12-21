@@ -1465,12 +1465,14 @@ export function DocumentBar({
     return (
     // A deleted row folds away.
     <div
-      className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      // One column no wider than the list: a long title is cut with "…",
+      // and the list never scrolls sideways.
+      className={`grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         left ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"
       }`}
       inert={left || undefined}
     >
-    <div className={`flex min-h-0 flex-col ${left ? "overflow-hidden" : ""}`}>
+    <div className={`flex min-h-0 min-w-0 flex-col ${left ? "overflow-hidden" : ""}`}>
       <div className={`flex items-center transition-colors duration-200 ${selecting && picked ? "bg-clay-100/70" : ""}`}>
         {renaming === d.id ? (
           <div className="flex min-w-0 flex-1 flex-col" data-no-drag>
@@ -1515,15 +1517,13 @@ export function DocumentBar({
         >
           {canEdit && <SelectCircle shown={selecting} on={picked} />}
           <DocumentKindIcon kind={d.kind} className="shrink-0" />
-          {/* No min-width: a cut title overflows the button, which tipWhenCut reads. */}
-          <span className="shrink-0">
+          {/* A title wider than the row ends in "…" (tipWhenCut reads data-row-title). */}
+          <span className="min-w-0 truncate" data-row-title>
             {clipWords(d.title, 44)}
-            {isStale(d) && (
-              <span className="ml-1.5 text-[11px] font-normal text-sand-500">
-                {t("panes.reparseStale")}
-              </span>
-            )}
           </span>
+          {isStale(d) && (
+            <span className="shrink-0 text-[11px] font-normal text-sand-500">{t("panes.reparseStale")}</span>
+          )}
         </button>
         )}
         <button
@@ -1739,7 +1739,7 @@ export function DocumentBar({
           {listOpen && (
             <div
               ref={placeList}
-              className="menu-in absolute top-full left-0 z-40 mt-2 flex max-h-[calc(100dvh-160px)] w-80 md:max-h-[calc(100dvh-96px)] max-w-[calc(100vw-96px)] flex-col overflow-y-auto overscroll-contain rounded-2xl bg-card py-1.5 shadow-float"
+              className="menu-in absolute top-full left-0 z-40 mt-2 flex max-h-[calc(100dvh-160px)] w-80 md:max-h-[calc(100dvh-96px)] max-w-[calc(100vw-96px)] flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-card py-1.5 shadow-float"
             >
               <DocumentTree
                 header={
