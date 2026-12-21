@@ -23,6 +23,7 @@ import { historyPage } from "@/lib/history/list";
 import { documentsGraph, listGenerated } from "@/lib/graph/view";
 import { isStitchLink } from "@/lib/links/stitch-link";
 import { LINK_NOTE_PARAM, type LinkEndNote } from "@/lib/links/end-note";
+import type { LinkArrival } from "@/lib/links/quote-flash";
 import {
   corpusDistillationList,
   distillationList,
@@ -826,6 +827,13 @@ export default async function NotebookPage(props: {
         stitch?: "page" | "passage";
       }[]
     > = {};
+    // Where a link with no mark here has its quote (a recommended link
+    // paints nowhere until accepted): arriving through ?link= lands on the
+    // quote's words and flashes them (lib/links/quote-flash.ts).
+    const linkArrivals: Record<string, LinkArrival[]> = {};
+    const arrivesAt = (linkId: string, at: { blockId: string; start: number; end: number }, quote: string) => {
+      (linkArrivals[linkId] ??= []).push({ ...at, quote });
+    };
     const linksOut: LinkOut[] = [];
     const linksIn: LinkIn[] = [];
     // The annotation or the note at a link's end (SPEC.md §13): arriving
@@ -930,6 +938,7 @@ export default async function NotebookPage(props: {
       // A link to a detached document would fall back to the first attached
       // document on click — list it in the panel, do not paint it as a link.
       // A recommended link paints nowhere until accepted (SPEC.md §13).
+      if (link.recommended && !link.fromWhole) arrivesAt(link.id, resolved, link.quotedText);
       if (detached || link.recommended) continue;
       const list = linksByBlock[resolved.blockId] ?? [];
       list.push({
@@ -1019,7 +1028,10 @@ export default async function NotebookPage(props: {
           },
         });
       }
-      if (link.recommended) continue;
+      if (link.recommended) {
+        arrivesAt(link.id, resolved, link.toQuotedText!);
+        continue;
+      }
       const list = linksByBlock[resolved.blockId] ?? [];
       list.push({
         linkId: link.id,
@@ -1256,6 +1268,7 @@ export default async function NotebookPage(props: {
       termsByBlock,
       glossaryLanguage,
       linksByBlock,
+      linkArrivals,
       linksOut,
       linksIn,
       editedByBlock,
@@ -1513,6 +1526,7 @@ export default async function NotebookPage(props: {
     extractions: pane.extractions,
     termsByBlock: pane.termsByBlock,
     linksByBlock: pane.linksByBlock,
+    linkArrivals: pane.linkArrivals,
     editedByBlock: pane.editedByBlock,
     stylesByBlock: pane.stylesByBlock,
     contentsLinksByBlock: pane.contentsLinksByBlock,
