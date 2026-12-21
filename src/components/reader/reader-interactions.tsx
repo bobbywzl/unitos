@@ -4748,8 +4748,7 @@ export function ReaderInteractions({
       // words flash, in the block that holds them.
       const arrival = arrivalsRef.current[linkParam]?.[0];
       if (arrival) {
-        const hidden = coresComingRef.current() || wordsHidden(container, [arrival.blockId], readWholeRef.current);
-        const words = hidden ? null : wordsOf(container, arrival.blockId);
+        const words = wordsOf(container, arrival.blockId);
         if (words) {
           const range = quoteRange(words, arrival.quote, arrival.start);
           if (range && flashQuote(range)) scrollToRange(range, words);
