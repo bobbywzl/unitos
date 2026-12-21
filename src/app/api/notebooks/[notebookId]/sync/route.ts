@@ -5,6 +5,7 @@ import { roleOf } from "@/lib/collab";
 import { db } from "@/lib/db";
 import { serverT } from "@/lib/i18n/server";
 import { personOf, type Person } from "@/lib/person";
+import { stampVisit } from "@/lib/visit";
 
 // The live sync poll. Open workspaces call this every few seconds: the call
 // stamps the caller's presence and answers the corpus's rev plus who else has
@@ -45,7 +46,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ notebookId: str
   // queries. The others-present query excludes the caller, so it need not
   // wait for the stamp.
   const documentId = new URL(req.url).searchParams.get("doc") || null;
-  const [, rows] = await Promise.all([
+  const [, , rows] = await Promise.all([
+    // The visit (lib/visit.ts): kept, so the next visit knows the time away.
+    stampVisit(notebookId, user.id),
     db.notebookPresence.upsert({
       where: { notebookId_userId: { notebookId, userId: user.id } },
       update: { documentId, lastSeenAt: new Date() },

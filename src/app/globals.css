@@ -3847,6 +3847,48 @@ button.kind-box-name:hover {
    per entry, drawn as a kind box. The pill at the head's end says what was
    done: red for what went, sage for what came. In the words, what an edit
    took out is struck on red and what it put in stands on sage. */
+/* The change bars (components/collab/away-bars.tsx): one thin bar in the
+   collaborator's color beside what they changed while the account was away. */
+.away-bars {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  user-select: none;
+}
+.away-bar {
+  position: absolute;
+  width: 3px;
+  border-radius: 2px;
+  pointer-events: auto;
+}
+/* A wider target than the bar, so the name shows without a careful aim. */
+.away-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 -5px;
+}
+@media print {
+  .away-bars {
+    display: none;
+  }
+}
+/* History's hours (components/collab/history-control.tsx). */
+.history-hour {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  border-radius: 14px;
+  padding: 8px 10px;
+  background: var(--card);
+  text-align: left;
+}
+.history-hour:hover {
+  background: var(--clay-100);
+}
 .history-did {
   flex: none;
   border-radius: 999px;

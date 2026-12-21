@@ -17,7 +17,7 @@ import { tellNoteBack } from "@/lib/notes/undo-pill";
 import { ANNOTATION_KIND_KEY, LINK_KIND_VAR, annotationKindColor } from "@/lib/annotations/kind";
 import { editDiff } from "@/lib/history/diff";
 import { AnnotationKindIcon } from "@/components/annotation-kind-icon";
-import { CommentIcon, EditsIcon, FolderIcon, LinkIcon, NotesIcon, PageIcon } from "@/components/icons";
+import { ChevronDownIcon, ChevronRightIcon, CommentIcon, EditsIcon, FolderIcon, LinkIcon, NotesIcon, PageIcon } from "@/components/icons";
 
 // One page of History rows (lib/history/list.ts HISTORY_PAGE): a first page
 // this long may have older rows under it.
@@ -133,31 +133,41 @@ function foldRuns(entries: HistoryEntry[]): HistoryItem[] {
   return items;
 }
 
-/** History's scope: the whole project, or the open document's edits (what
-    the rail's Edits tab listed before it folded into History), remembered
-    per browser. */
-type HistoryScope = "project" | "document";
-const SCOPE_STORE = "unitos-history-scope";
-const scopeListeners = new Set<() => void>();
-function subscribeScope(onChange: () => void) {
-  scopeListeners.add(onChange);
-  return () => scopeListeners.delete(onChange);
-}
-function readScope(): HistoryScope {
-  try {
-    return localStorage.getItem(SCOPE_STORE) === "document" ? "document" : "project";
-  } catch {
-    return "project"; // storage unavailable: the whole project
+/** One hour of the project's changes (SPEC.md §12): the hour's rows, newest
+    first, and the people who made them. */
+type HistoryHour = { key: string; at: Date; entries: HistoryEntry[] };
+
+/** The rows by the hour they were made in, newest hour first. Before the
+    page hydrates the hours are UTC's, so the server's draw and the first
+    draw agree; after it, the reader's own. */
+function byHour(entries: HistoryEntry[], local: boolean): HistoryHour[] {
+  const hours: HistoryHour[] = [];
+  for (const entry of entries) {
+    const at = new Date(entry.createdAt);
+    if (local) at.setMinutes(0, 0, 0);
+    else at.setUTCMinutes(0, 0, 0);
+    const key = at.toISOString();
+    const last = hours[hours.length - 1];
+    if (last && last.key === key) last.entries.push(entry);
+    else hours.push({ key, at, entries: [entry] });
   }
+  return hours;
 }
-function writeScope(next: HistoryScope) {
-  try {
-    localStorage.setItem(SCOPE_STORE, next);
-  } catch {
-    // storage unavailable: the pick does not hold
+
+/** An hour's rows by document, in the order the documents first show; the
+    rows with no document (a note, a section) stand first, unnamed. */
+function byDocument(entries: HistoryEntry[]): { title: string | null; entries: HistoryEntry[] }[] {
+  const groups = new Map<string, { title: string | null; entries: HistoryEntry[] }>();
+  for (const entry of entries) {
+    const key = entry.documentId ?? "";
+    const group = groups.get(key) ?? { title: entry.documentId ? entry.documentTitle : null, entries: [] };
+    group.entries.push(entry);
+    groups.set(key, group);
   }
-  for (const fn of scopeListeners) fn();
+  return [...groups.values()].sort((x, y) => Number(x.title !== null) - Number(y.title !== null));
 }
+
+const noSubscribe = () => () => {};
 
 type OlderPages = {
   rows: HistoryEntry[];
@@ -169,11 +179,12 @@ type OlderPages = {
 const NO_OLDER: OlderPages = { rows: [], people: {}, more: null, loading: false, error: false };
 
 // History (SPEC.md §12), a tab of the tray opened from the header's History
-// button: every edit and deletion in the project, newest first, each row
-// signed by the account that did it; This document narrows it to the open
-// document's edits. A person's badge narrows the rows to their actions. An
-// edit's row locates the edit, keeps its replies, and, in the open
-// document, its Revert or Restore.
+// button: every edit and deletion in the project, by the hour, newest hour
+// first. An hour's row shows the hour, how many changes, and the people who
+// made them; a press opens the hour's rows, by document, each row signed by
+// the account that did it. A person's badge narrows the rows to their
+// actions. An edit's row locates the edit, keeps its replies, and, in the
+// open document, its Revert or Restore.
 export function HistoryPanel({
   history,
   documentHistory,
@@ -193,8 +204,9 @@ export function HistoryPanel({
   const { authOn, people, canEdit } = collab;
   const router = useRouter();
   const { notebookId } = useParams<{ notebookId: string }>();
-  const storedScope = useSyncExternalStore(subscribeScope, readScope, () => "project" as const);
-  const scope: HistoryScope = documentId ? storedScope : "project";
+  const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
+  // The hours the reader opened or folded; the newest hour starts open.
+  const [hourOpen, setHourOpen] = useState<Record<string, boolean>>({});
   const [personFilter, setPersonFilter] = useState<string | null>(null);
   // The folded runs of small edits the reader opened, by their first entry.
   const [openRuns, setOpenRuns] = useState<Set<string>>(new Set());
@@ -204,17 +216,11 @@ export function HistoryPanel({
   const [working, setWorking] = useState<string | null>(null);
   const [doneHere, setDoneHere] = useState<Set<string>>(new Set());
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
-  // Show older (SPEC.md §12): the pages read under the first one, per scope.
-  const [olderByScope, setOlderByScope] = useState<Record<HistoryScope, OlderPages>>({
-    project: NO_OLDER,
-    document: NO_OLDER,
-  });
-  const older = olderByScope[scope];
-  const setOlder = (patch: (prev: OlderPages) => OlderPages) =>
-    setOlderByScope((prev) => ({ ...prev, [scope]: patch(prev[scope]) }));
+  // Show older (SPEC.md §12): the pages read under the first one.
+  const [older, setOlder] = useState<OlderPages>(NO_OLDER);
 
   const live = new Set(liveBlockIds);
-  const first = scope === "document" ? documentHistory : history;
+  const first = history;
   // Every row the panel holds: the first page as the server last drew it,
   // then the older pages, each row once.
   const firstIds = new Set(first.map((e) => e.id));
@@ -303,7 +309,6 @@ export function HistoryPanel({
     setOlder((prev) => ({ ...prev, loading: true, error: false }));
     try {
       const q = new URLSearchParams({ beforeAt: last.createdAt, beforeId: last.id });
-      if (scope === "document" && documentId) q.set("documentId", documentId);
       const res = await fetch(`/api/notebooks/${notebookId}/history?${q}`);
       if (!res.ok) throw new Error(String(res.status));
       const page = (await res.json()) as { entries: HistoryEntry[]; more: boolean; people: Record<string, Person> };
@@ -320,9 +325,27 @@ export function HistoryPanel({
   };
 
   const dateLocale = lang === "zh" ? "zh-CN" : undefined;
-  const when = (iso: string) =>
-    new Date(iso).toLocaleString(dateLocale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  const olderPeople = { ...olderByScope.project.people, ...olderByScope.document.people };
+  // A row says its minute: its hour's row says the day and the hour.
+  const when = (iso: string) => new Date(iso).toLocaleTimeString(dateLocale, { hour: "numeric", minute: "2-digit" });
+  const hourLabel = (at: Date) => {
+    const day = new Date(at);
+    day.setHours(0, 0, 0, 0);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = Math.round((today.getTime() - day.getTime()) / 86_400_000);
+    const date =
+      days === 0
+        ? t("assistant.conversationsToday")
+        : days === 1
+          ? t("assistant.conversationsYesterday")
+          : at.toLocaleDateString(dateLocale, {
+              month: "short",
+              day: "numeric",
+              ...(at.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }),
+            });
+    return `${date} · ${at.toLocaleTimeString(dateLocale, { hour: "numeric" })}`;
+  };
+  const olderPeople = older.people;
   const personOf = (id: string | null): Person | undefined => (id ? (people[id] ?? olderPeople[id]) : undefined);
   const nameOf = (id: string | null) => personOf(id)?.name ?? (authOn ? "?" : t("panes.historyYou"));
   const authors = [...new Set(all.map((e) => e.userId).filter((id): id is string => !!id))]
@@ -553,7 +576,6 @@ export function HistoryPanel({
       <span suppressHydrationWarning className="shrink-0">
         {when(entry.createdAt)}
       </span>
-      {entry.documentTitle && scope === "project" && <span className="min-w-0 truncate">· {entry.documentTitle}</span>}
       {action && <span className="ml-auto flex shrink-0 pl-1">{action}</span>}
     </div>
   );
@@ -631,96 +653,113 @@ export function HistoryPanel({
     );
   };
 
-  // A finger gets a 36 px target (NAV13-12); a mouse the small pill.
-  const pill = "rounded-full px-3 py-1 text-[11.5px] font-semibold pointer-coarse:py-2.5";
   return (
     // Older pages' people sign their rows and their replies too.
     <CollabProvider value={{ ...collab, people: { ...olderPeople, ...people } }}>
       <div data-history-panel className="flex flex-col gap-3">
-        {(documentId || authors.length > 1) && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {documentId && (
-              <div className="flex rounded-full border border-line p-0.5" role="group" aria-label={t("panes.history")}>
-                {(["project", "document"] as const).map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => writeScope(s)}
-                    data-track={`history-scope:${s}`}
-                    aria-pressed={scope === s}
-                    data-tip={t(s === "project" ? "panes.historyScopeProjectTitle" : "panes.historyScopeDocumentTitle")}
-                    className={`${pill} ${scope === s ? "bg-clay-100 text-clay-800" : "text-sand-600 hover:text-clay-800"}`}
-                  >
-                    {t(s === "project" ? "panes.historyScopeProject" : "panes.historyScopeDocument")}
-                  </button>
-                ))}
-              </div>
-            )}
-            {authors.length > 1 && (
-              <span className="ml-auto flex items-center gap-1">
-                {authors.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => setPersonFilter(personFilter === p.id ? null : p.id)}
-                    data-track="history-person"
-                    aria-pressed={personFilter === p.id}
-                    aria-label={p.name}
-                    data-tip={p.name}
-                    className={`rounded-full ${personFilter === p.id ? "ring-2 ring-clay-500" : "opacity-70 hover:opacity-100"}`}
-                  >
-                    <PersonBadge person={p} size={20} />
-                  </button>
-                ))}
-              </span>
-            )}
+        {authors.length > 1 && (
+          <div className="flex flex-wrap items-center justify-end gap-1">
+            {authors.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => setPersonFilter(personFilter === p.id ? null : p.id)}
+                data-track="history-person"
+                aria-pressed={personFilter === p.id}
+                aria-label={p.name}
+                data-tip={p.name}
+                className={`rounded-full ${personFilter === p.id ? "ring-2 ring-clay-500" : "opacity-70 hover:opacity-100"}`}
+              >
+                <PersonBadge person={p} size={20} />
+              </button>
+            ))}
           </div>
         )}
 
         <div className="flex flex-col gap-2.5">
-          {shown.length === 0 && (
-            <p className="text-[13px] text-sand-600">
-              {t(scope === "document" ? "panes.historyDocumentEmpty" : "panes.historyEmpty")}
-            </p>
-          )}
-          {foldRuns(shown).map((item) => {
-            if (item.kind === "entry") return row(item.entry);
-            // A run of small edits by one person in one document, folded
-            // into one row (SPEC.md §12); Show opens it.
-            const head = item.entries[0];
-            const opened = openRuns.has(head.id);
+          {shown.length === 0 && <p className="text-[13px] text-sand-600">{t("panes.historyEmpty")}</p>}
+          {byHour(shown, hydrated).map((hour, n) => {
+            const opened = hourOpen[hour.key] ?? n === 0;
+            const who = [...new Set(hour.entries.map((e) => e.userId))];
             return (
-              <div key={`run-${head.id}`} className="flex flex-col gap-2.5">
-                <div className="kind-box shadow-soft" style={{ "--kind": NEUTRAL } as React.CSSProperties}>
-                  <div className="kind-box-head">
-                    <span className="kind-box-name min-w-0">
-                      <span className="kind-box-icon">
-                        <EditsIcon size={12} />
+              <section key={hour.key} data-history-hour={hour.key} className="flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setHourOpen((prev) => ({ ...prev, [hour.key]: !opened }))}
+                  data-track="history-hour"
+                  aria-expanded={opened}
+                  className="history-hour shadow-soft pointer-coarse:py-2.5"
+                >
+                  <span className="shrink-0 text-sand-500">
+                    {opened ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+                  </span>
+                  <span suppressHydrationWarning className="min-w-0 truncate text-[13px] font-semibold text-sand-900">
+                    {hydrated ? hourLabel(hour.at) : ""}
+                  </span>
+                  <span className="shrink-0 text-[11.5px] text-sand-600">
+                    {t(hour.entries.length === 1 ? "panes.historyChange" : "panes.historyChanges", { n: hour.entries.length })}
+                  </span>
+                  <span className="ml-auto flex shrink-0 items-center -space-x-1.5">
+                    {who.map((id) => (
+                      <span key={id ?? "none"} className="rounded-full ring-2 ring-card">
+                        {badge(id)}
                       </span>
-                      <span className="truncate">{t("panes.historySmallEdits", { n: item.entries.length })}</span>
-                    </span>
-                  </div>
-                  <div className="kind-box-body">
-                    {footLine(
-                      head,
-                      <button
-                        onClick={() =>
-                          setOpenRuns((prev) => {
-                            const next = new Set(prev);
-                            if (opened) next.delete(head.id);
-                            else next.add(head.id);
-                            return next;
-                          })
-                        }
-                        data-track="history-small-edits"
-                        aria-expanded={opened}
-                        className={actionButton}
-                      >
-                        {t(opened ? "panes.historyHideSmall" : "panes.historyShowSmall")}
-                      </button>,
-                    )}
-                  </div>
-                </div>
-                {opened && <div className="flex flex-col gap-2.5 pl-3">{item.entries.map(row)}</div>}
-              </div>
+                    ))}
+                  </span>
+                </button>
+                {opened &&
+                  byDocument(hour.entries).map((group) => (
+                    <div key={group.title ?? ""} className="flex flex-col gap-2.5 pl-3">
+                      {group.title !== null && (
+                        <p className="flex items-center gap-1.5 truncate text-[11.5px] font-semibold text-sand-600">
+                          <PageIcon size={12} />
+                          <span className="truncate">{group.title}</span>
+                        </p>
+                      )}
+                      {foldRuns(group.entries).map((item) => {
+                        if (item.kind === "entry") return row(item.entry);
+                        // A run of small edits by one person in one document, folded
+                        // into one row (SPEC.md §12); Show opens it.
+                        const head = item.entries[0];
+                        const runOpened = openRuns.has(head.id);
+                        return (
+                          <div key={`run-${head.id}`} className="flex flex-col gap-2.5">
+                            <div className="kind-box shadow-soft" style={{ "--kind": NEUTRAL } as React.CSSProperties}>
+                              <div className="kind-box-head">
+                                <span className="kind-box-name min-w-0">
+                                  <span className="kind-box-icon">
+                                    <EditsIcon size={12} />
+                                  </span>
+                                  <span className="truncate">{t("panes.historySmallEdits", { n: item.entries.length })}</span>
+                                </span>
+                              </div>
+                              <div className="kind-box-body">
+                                {footLine(
+                                  head,
+                                  <button
+                                    onClick={() =>
+                                      setOpenRuns((prev) => {
+                                        const next = new Set(prev);
+                                        if (runOpened) next.delete(head.id);
+                                        else next.add(head.id);
+                                        return next;
+                                      })
+                                    }
+                                    data-track="history-small-edits"
+                                    aria-expanded={runOpened}
+                                    className={actionButton}
+                                  >
+                                    {t(runOpened ? "panes.historyHideSmall" : "panes.historyShowSmall")}
+                                  </button>,
+                                )}
+                              </div>
+                            </div>
+                            {runOpened && <div className="flex flex-col gap-2.5 pl-3">{item.entries.map(row)}</div>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+              </section>
             );
           })}
           {more && (

@@ -167,6 +167,7 @@ model Notebook {
   digest        NotebookDigest?
   collaborators NotebookCollaborator[]
   presence      NotebookPresence[]
+  visits        NotebookVisit[]
   events        NotebookEvent[]
   linkScanRuns  LinkScanRun[]
   createdAt     DateTime               @default(now())
@@ -226,6 +227,24 @@ model NotebookPresence {
 
   @@unique([notebookId, userId])
   @@index([lastSeenAt])
+}
+
+// An account's visits to a project (SPEC.md §12, lib/visit.ts): one row per
+// project per account, kept. seenAt is the last stamp (the page's render or
+// the sync poll). A stamp more than ten minutes after seenAt starts a new
+// visit: awayFrom takes the old seenAt and visitAt the new time. The change
+// bars mark what collaborators edited between awayFrom and visitAt. awayFrom
+// null = the first visit.
+model NotebookVisit {
+  id         String    @id @default(cuid())
+  notebookId String
+  notebook   Notebook  @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+  userId     String
+  seenAt     DateTime  @default(now())
+  visitAt    DateTime  @default(now())
+  awayFrom   DateTime?
+
+  @@unique([notebookId, userId])
 }
 
 // The digest: the stored context the assistant reads (SPEC.md §7). One row per
