@@ -1,5 +1,6 @@
 import { bumpNotebook } from "@/lib/collab";
 import { db } from "@/lib/db";
+import { giveGeneratedRichText } from "@/lib/docs/generated";
 import { attachDocument } from "@/lib/parse/attach";
 import { parseMarkdown } from "@/lib/parse/markdown";
 import { PARSER_VERSION } from "@/lib/parse/types";
@@ -117,6 +118,9 @@ export async function writeAssistantDocument(input: {
     }
     return doc;
   });
+  // The new document opens in the page editor (lib/docs/generated.ts). A
+  // failure here leaves the rows; the first open makes the rich text.
+  await giveGeneratedRichText(created.id, input.userId).catch(() => false);
   await attachDocument(input.notebookId, created.id, folder?.folderId ?? null);
   await bumpNotebook(input.notebookId);
   return { id: created.id, title: created.title, blocks: rows.length, links };

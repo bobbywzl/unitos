@@ -3,6 +3,7 @@
 import Link, { useLinkStatus } from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { useUnderDocsHeader } from "@/components/reader/under-docs-header";
 import type {
   CorpusDistillationView,
   GraphEdge,
@@ -228,6 +229,10 @@ export function Workspace({
     () => (graph.nodes.length >= 3 ? (graph.generated.find((g) => g.id === activeDocumentId) ?? null) : null),
     [graph.generated, graph.nodes.length, activeDocumentId],
   );
+  // A generated document opens in the page editor: Stitch stands under its
+  // header and its Unitos row, not on them.
+  const readerScreenRef = useRef<HTMLDivElement>(null);
+  const underDocsHeader = useUnderDocsHeader(readerScreenRef, stitchPage !== null);
   // The tray's notes: every note of the project, or the open document's
   // alone, as the reader picked (note-groups.tsx, SPEC.md §6).
   const [noteScope, setNoteScope] = useNoteScope();
@@ -1139,6 +1144,7 @@ export function Workspace({
           }`}
         >
         <div
+          ref={readerScreenRef}
           className={`relative min-w-0 flex-1 overflow-hidden print:overflow-visible ${
             split ? "reader-screen" : ""
           }`}
@@ -1158,6 +1164,7 @@ export function Workspace({
               onClearPick={noop}
               onOpenDocument={noop}
               page={stitchPage}
+              top={underDocsHeader}
             />
           )}
           <div
