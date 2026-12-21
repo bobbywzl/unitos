@@ -106,7 +106,7 @@ export const zh: Record<keyof typeof en, string> = {
   guidePanelAnnotationsBody: "每条高亮、评论、解释和链接。",
   guidePanelEdits: "历史",
   guidePanelEditsBody: "项目中的每次编辑与删除。",
-  guidePanelGraphBody: "项目的文档和链接。缝合跨文档工作。",
+  guidePanelGraphBody: "项目的文档和链接。助手跨文档工作。",
   guidePanelReaderViewBody: "同时看两个文档。",
   guideCollapseHeader: "折叠",
   guideCollapseBody: "每个块显示它的核心：它真正要说的，用大白话。",

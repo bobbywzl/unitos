@@ -76,8 +76,8 @@ export const en = {
 
   // The reader deck (signin/reader-deck.tsx): five screens, | separated —
   // the tab of each and the caption under it.
-  deckTabs: "Reader|Notes full page|Notes in the reader|Stitch in Graph view|Collaboration",
-  deckCaptions: "Select a passage. Simplify, visualize, comment, or ask.|Compare notes. Hold one over another to merge.|Notes beside the article. Drag a highlight into a note.|Every document and every link, drawn. Stitch answers across them.|Share a project. Every change signed.",
+  deckTabs: "Reader|Notes full page|Notes in the reader|Assistant in Graph view|Collaboration",
+  deckCaptions: "Select a passage. Simplify, visualize, comment, or ask.|Compare notes. Hold one over another to merge.|Notes beside the article. Drag a highlight into a note.|Every document and every link, drawn. The assistant answers across them.|Share a project. Every change signed.",
   deckPrev: "Previous screen",
   deckNext: "Next screen",
 

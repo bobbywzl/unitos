@@ -442,8 +442,8 @@ export function NotesFullPageFrame() {
             </div>
             <p style={rowTitle}>Does the quadratic cost bite?</p>
             <p style={rowBody}>
-              Attention is O(n²) in sequence length — fine at 512 tokens, ask
-              Stitch what Scaling Laws says past that.
+              Attention is O(n²) in sequence length — fine at 512 tokens, ask the
+              assistant what Scaling Laws says past that.
             </p>
           </div>
         </div>

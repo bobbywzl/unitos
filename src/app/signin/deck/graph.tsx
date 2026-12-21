@@ -526,7 +526,7 @@ export function GraphFrame() {
               <path d="M11 4l1.7 4.3L17 10l-4.3 1.7L11 16l-1.7-4.3L5 10l4.3-1.7L11 4Zm7 9 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9L18 13Z" />
             </svg>
             <span style={{ fontFamily: CAPRASIMO, fontSize: "12px" }}>
-              Stitch
+              Assistant
             </span>
             <span
               style={{

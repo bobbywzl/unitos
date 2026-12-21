@@ -18,3 +18,9 @@ export const STITCH_LINKS_PER_PART = 1;
 /** The sources one text part of a generated document keeps. Each is a
     Stitch link (lib/links/stitch-link.ts). */
 export const STITCH_SOURCES_PER_PART = 3;
+/** The links of the project the answer pass is shown, newest first, when a
+    command names links: what it may propose to remove, and what it must not
+    propose again. */
+export const STITCH_LINK_LIST_MAX = 80;
+/** The characters of each passage in a link's line. */
+export const STITCH_LINK_QUOTE_MAX = 90;

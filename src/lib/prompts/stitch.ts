@@ -50,6 +50,10 @@ export type StitchCtx = {
   // box on a page Stitch wrote): the message is feedback on it, and a change
   // it asks for is the page written again.
   page?: StitchPageCtx;
+  // The links the project holds between the documents, one line a link
+  // under its [link L…] alias (lib/graph/stitch.ts linkLines). Empty unless
+  // the command names links.
+  links?: string[];
 };
 
 /** command: the command that made the page; text: the page as it stands,
@@ -154,6 +158,13 @@ export function stitchPrompt(ctx: StitchCtx): string {
           "- A message that only asks a question about the page or the documents is answered in reply, and asked.page is false.",
         ]
       : []),
+    ...(ctx.links && ctx.links.length > 0
+      ? [
+          "",
+          "The links the project holds between these documents, newest first. Each line: the link's alias, its two ends (a block alias, or a document's letter for a whole document), (recommended) when nobody accepted it yet, its description, and the first words of the passage at each end:",
+          ...ctx.links,
+        ]
+      : []),
     "",
     ctx.page ? "The reader's message:" : "The reader's command:",
     ctx.command,
@@ -163,6 +174,7 @@ export function stitchPrompt(ctx: StitchCtx): string {
     "First decide what the command asks you to make. You always answer in reply. You make links or a page only when the reader's own words ask for them:",
     "- asked.links: true only when the command asks, in its own words, for links or connections between passages: to link, connect, relate, cross-reference, or tie passages together. A command to extract, find, gather, list, quote, summarise, compare, or explain, and any question, does not ask for links, however closely the passages relate.",
     "- asked.page: true only when the command asks, in its own words, for something to keep: a page, a document, a write-up, a report, a guide. A command to extract, find, list, or summarise that names no page does not ask for one.",
+    "- asked.remove: true only when the command asks, in its own words, to remove, delete, clean up, or prune links. A question about the links does not ask to remove one.",
     "- A message that only confirms (\"yes\", \"do it\") asks for what the message before it asked for or what the reply before it offered.",
     "- When in doubt, false. The reader can ask for links or a page in one more message; a link or a page nobody asked for clutters the project.",
     "",
@@ -189,7 +201,9 @@ export function stitchPrompt(ctx: StitchCtx): string {
     '   - {"kind": "quote", "blockId": "<alias>"}: one whole block of a document, copied as it is. Add "quote": "…" with a verbatim part of the block to keep that part alone. A quote part never rewrites.',
     `   - {"kind": "text", "markdown": "…", "sources": [{"blockId": "<alias>", "quote": "…"}]}: your own writing, in ${name}, in markdown (paragraphs, lists, bold). sources: the blocks the writing rests on, the strongest first, 1 to ${STITCH_SOURCES_PER_PART}, each with a verbatim quote of 8 to 300 characters. Every text part needs at least one source. Write nothing the documents do not support.`,
     "   Up to 200 parts.",
+    "4. removeLinks: only when asked.remove is true; otherwise an empty list. The links listed above that the command asks to remove: the links it names, or, when it asks to clean up, the links that are weak — two passages that do not bear on the same thing, a link on a shared word alone, a link that says the same thing as a stronger link. linkId: the alias as listed (L3). reason: one plain sentence saying why this link goes, in " + name + ". Never a link the command does not cover, and never a link that is not listed. Nothing is removed by this answer: the reader confirms each link. reply says how many links you propose to remove and why, in one to three sentences.",
+    "When links are listed above and asked.links is true, never propose a link that joins the same two passages as a listed link.",
     "Rules: every blockId is an alias tagged above, copied exactly; never invent one. In reply, cite a block as [block <alias>]. Every quote is real text of the named block, copied exactly. When the command cannot be done with these documents, say so in reply and return empty links and a null document.",
-    'Return ONLY JSON, asked first: {"asked": {"links": false, "page": false}, "reply": "…", "links": [{"fromBlockId": "A3", "fromQuote": "…", "toBlockId": "B12", "toQuote": "…", "reason": "…"}], "document": {"title": "…", "parts": [{"kind": "heading", "level": 2, "text": "…"}, {"kind": "heading", "level": 3, "text": "…"}, {"kind": "text", "markdown": "…", "sources": [{"blockId": "A4", "quote": "…"}]}, {"kind": "quote", "blockId": "A4"}, {"kind": "quote", "blockId": "B7", "quote": "…"}]}}',
+    'Return ONLY JSON, asked first: {"asked": {"links": false, "page": false, "remove": false}, "reply": "…", "links": [{"fromBlockId": "A3", "fromQuote": "…", "toBlockId": "B12", "toQuote": "…", "reason": "…"}], "removeLinks": [{"linkId": "L3", "reason": "…"}], "document": {"title": "…", "parts": [{"kind": "heading", "level": 2, "text": "…"}, {"kind": "heading", "level": 3, "text": "…"}, {"kind": "text", "markdown": "…", "sources": [{"blockId": "A4", "quote": "…"}]}, {"kind": "quote", "blockId": "A4"}, {"kind": "quote", "blockId": "B7", "quote": "…"}]}}',
   ].join("\n");
 }

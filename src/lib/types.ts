@@ -416,6 +416,22 @@ export type StitchResult = {
       the Stitch box opens the document at the block. Absent on a result
       kept before replies carried it. */
   cited?: Record<string, string>;
+  /** The links the assistant proposes to remove (SPEC.md §22). Nothing is
+      removed until the reader presses Remove on a row. Absent on a result
+      kept before the assistant proposed removals. */
+  removals?: StitchRemoval[];
+};
+
+/** One link the assistant proposes to remove: the link as its row names it,
+    its two documents, and the assistant's reason. state: what the reader
+    answered, kept with the conversation. */
+export type StitchRemoval = {
+  id: string; // DocLink id
+  label: string;
+  fromTitle: string;
+  toTitle: string;
+  reason: string;
+  state?: "removed" | "kept";
 };
 
 // ── Graph view (SPEC.md §13): documents as nodes, links as weighted edges ──
