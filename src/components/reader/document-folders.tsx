@@ -26,6 +26,7 @@ import { useLang, useT } from "@/components/lang-provider";
 import { CategoryRow, categoryLabels, useFoldedCategories } from "@/components/reader/document-organize";
 import {
   categorizeRows,
+  sortByAdded,
   sortByEdited,
   sortByPosition,
   spansWeeks,
@@ -1008,6 +1009,7 @@ export function DocumentTree<
   folders: storedFolders,
   documents,
   sort,
+  reversed = false,
   activeId,
   canEdit,
   panelEl,
@@ -1023,6 +1025,8 @@ export function DocumentTree<
   documents: T[];
   /** Sort by (SPEC.md §6): every list's order and categories. */
   sort: DocumentSort;
+  /** The sort lists the other way round (never Custom order). */
+  reversed?: boolean;
   activeId: string | null;
   canEdit: boolean;
   panelEl: HTMLElement | null;
@@ -1231,15 +1235,15 @@ export function DocumentTree<
   ];
   const layout = (parentId: string | null): LevelLayout => {
     const entries = entriesOf(parentId);
-    // Added: the list as it was before sorts existed; added over more than
-    // one week, a category per week (what Week added drew).
+    // Added: newest first; added over more than one week, a category per
+    // week (what Week added drew).
     if (sort === "added") {
-      if (!spansWeeks(entries)) return { flat: entries };
-      return { categories: categorizeRows(entries, "week", lang, categoryLabels(t)), by: "week" };
+      if (!spansWeeks(entries)) return { flat: sortByAdded(entries, reversed) };
+      return { categories: categorizeRows(entries, "week", lang, categoryLabels(t), reversed), by: "week" };
     }
-    if (sort === "edited") return { flat: sortByEdited(entries) };
+    if (sort === "edited") return { flat: sortByEdited(entries, reversed) };
     if (sort === "custom") return { flat: sortByPosition(entries) };
-    return { categories: categorizeRows(entries, sort, lang, categoryLabels(t)), by: sort };
+    return { categories: categorizeRows(entries, sort, lang, categoryLabels(t), reversed), by: sort };
   };
   const levelOrder = (parentId: string | null): TreeItem[] => {
     const l = layout(parentId);

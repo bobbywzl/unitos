@@ -146,6 +146,8 @@ export const zh: Record<keyof typeof en, string> = {
   rowMoved: "已移动",
   documentsSortAdded: "添加时间",
   documentsSortTitle: "标题，A 到 Z",
+  documentsSortTitleReversed: "标题，Z 到 A",
+  documentsSortReverse: "倒序",
   documentsSortKind: "类型",
   documentsCategoryUntitled: "无标题",
   documentsCategoryWeekOf: "{date} 那一周",
