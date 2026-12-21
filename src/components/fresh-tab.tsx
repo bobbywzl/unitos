@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { BUILD } from "@/lib/build";
 import { modelCallRuns, noteServerBuild } from "@/lib/held-router";
+import { refreshFromOwnBuild } from "@/lib/own-build";
 
 // After a deploy, the first refresh in a tab the older build drew is a full
 // page load (lib/held-router.ts): the reader came back to the tab, used an
@@ -125,6 +126,9 @@ function loadedFor(build: string): boolean {
 }
 
 export function FreshTab() {
+  // A refresh in a tab an older build drew is answered by that build, so it
+  // changes the page in place (lib/own-build.ts).
+  useEffect(() => refreshFromOwnBuild(), []);
   useEffect(() => {
     if (!BUILD) return;
     const stopCounting = countWrites();

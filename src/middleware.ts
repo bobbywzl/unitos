@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { appShellOf, PHONE_PATH } from "@/lib/app-shell";
 import { ACCOUNT_COOKIE, ACCOUNT_HEADER, SESSION_COOKIE, VISITOR_COOKIE } from "@/lib/constants";
 import { isLang, LANG_COOKIE, type Lang } from "@/lib/i18n/config";
+import { BUILD_HOST, BUILD_HOST_HEADER, FLIGHT_HEADER, FLIGHT_QUERY, flightHeaders, OWN_BUILD_HEADER, ownBuildOrigin, PASSED_ON_HEADER } from "@/lib/own-build";
 
 // The three error bodies this gate can send, in both languages: the same
 // words as common.unauthorized, common.signInToContinue, and
@@ -59,8 +60,81 @@ function withVisitor(request: NextRequest, response: NextResponse): NextResponse
   return response;
 }
 
-export function middleware(request: NextRequest) {
-  return withVisitor(request, phoneStart(request) ?? gate(request));
+export async function middleware(request: NextRequest) {
+  const response = phoneStart(request) ?? gate(request);
+  // The gate let the request through: a refresh from a tab of another build
+  // is answered by that build.
+  if (response.headers.get("x-middleware-next") === "1") {
+    const own = await fromOwnBuild(request);
+    if (own) return own;
+  }
+  return withVisitor(request, response);
+}
+
+// How long the tab's build has to start its answer. The middleware itself
+// must start one within 25 s on Vercel.
+const OWN_BUILD_WAIT_MS = 15_000;
+const NOT_PASSED_ON = /^(host|connection|content-length|accept-encoding|x-forwarded-.*|x-vercel-.*|x-real-ip|forwarded)$/i;
+const NOT_PASSED_BACK = /^(content-encoding|content-length|transfer-encoding|connection)$/i;
+
+// A refresh from a tab an older build drew (lib/own-build.ts): the page data
+// comes from the tab's build, at the deployment's own address, so the page
+// changes in place. Null when this build answers: the request is not such a
+// refresh, or the tab's build gave no page data. /api/build is answered the
+// same way, so one request with the header says whether this works on the
+// live site.
+async function fromOwnBuild(request: NextRequest): Promise<Response | null> {
+  if (request.method !== "GET") return null;
+  const asked = request.headers.get(BUILD_HOST_HEADER);
+  if (!asked || request.headers.has(PASSED_ON_HEADER)) return null;
+  const { pathname, search } = request.nextUrl;
+  const probe = pathname === "/api/build";
+  // Next keeps the page data headers from the middleware: the tab sent them
+  // a second time (FLIGHT_HEADER).
+  const flight = flightHeaders(request.headers.get(FLIGHT_HEADER));
+  if (!probe && !flight) return null;
+  const origin = ownBuildOrigin(BUILD_HOST, asked, process.env.BUILD_HOST_ALLOW ?? "");
+  if (!origin) return null;
+
+  const headers = new Headers();
+  request.headers.forEach((value, name) => {
+    if (!NOT_PASSED_ON.test(name)) headers.set(name, value);
+  });
+  headers.delete(FLIGHT_HEADER);
+  const query = new URLSearchParams(search);
+  if (!probe && flight) {
+    for (const [name, value] of Object.entries(flight)) {
+      if (name === FLIGHT_QUERY) query.set(FLIGHT_QUERY, value);
+      else headers.set(name, value);
+    }
+  }
+  const asks = query.toString();
+  headers.set(PASSED_ON_HEADER, "1");
+  // Vercel asks for a sign-in at a deployment's own address unless the
+  // project's bypass secret comes with the request.
+  if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
+    headers.set("x-vercel-protection-bypass", process.env.VERCEL_AUTOMATION_BYPASS_SECRET);
+  }
+  const wait = new AbortController();
+  const timer = setTimeout(() => wait.abort(), OWN_BUILD_WAIT_MS);
+  try {
+    const res = await fetch(`${origin}${pathname}${asks ? `?${asks}` : ""}`, { headers, redirect: "manual", cache: "no-store", signal: wait.signal });
+    const type = res.headers.get("content-type") ?? "";
+    if (!res.ok || !res.body || !type.startsWith(probe ? "application/json" : "text/x-component")) {
+      void res.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    const answer = new Headers();
+    res.headers.forEach((value, name) => {
+      if (!NOT_PASSED_BACK.test(name)) answer.append(name, value);
+    });
+    answer.set(OWN_BUILD_HEADER, "1");
+    return new Response(res.body, { status: res.status, headers: answer });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // The iPhone app (SPEC.md §33) opens on the phone page, not the dashboard:

@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   // (lib/build.ts): a tab tells a newer build from its own.
   env: {
     NEXT_PUBLIC_BUILD: process.env.NEXT_PUBLIC_BUILD ?? process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "",
+    // The deployment's own address (lib/own-build.ts): a tab's refresh is
+    // answered by the tab's build.
+    NEXT_PUBLIC_BUILD_HOST: process.env.NEXT_PUBLIC_BUILD_HOST ?? process.env.VERCEL_URL ?? "",
   },
   // jsdom, unpdf, and pdfjs-dist break route modules when bundled; load them from node_modules at runtime.
   // @napi-rs/canvas is a native addon Turbopack cannot place in a chunk.
