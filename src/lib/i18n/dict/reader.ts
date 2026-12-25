@@ -14,6 +14,7 @@ export const en = {
   // The left-off mark above the block where the reader left off (SPEC.md §6).
   leftOffHere: "You left off here",
   // Selection popover
+  copy: "Copy",
   copied: "Copied",
   copyFailed: "Could not copy. Your browser blocked it.",
   define: "Define",
