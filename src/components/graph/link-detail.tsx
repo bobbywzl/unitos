@@ -211,7 +211,7 @@ function LinkEnd({
       </div>
       <span className="text-[12px] leading-snug font-semibold break-words text-ink">{title}</span>
       {linked && (
-        <p data-link-note={linked.id} className="text-[13px] leading-snug break-words text-ink">
+        <p data-link-note={linked.id} className="text-[13px] leading-normal break-words text-ink">
           {linked.text}
         </p>
       )}

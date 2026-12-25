@@ -66,12 +66,12 @@ export const RUBRICS: Record<string, Rubric> = {
   },
   assistant: {
     tool: "Assistant (panel)",
-    what: "An answer to the reader's question whose depth follows the question: a lookup in one to three sentences; any other question as the answer first, then only the reason it rests on and the limit that changes it, in plain sentences with no fixed format. Every claim about the document on a cited block the reader can open.",
+    what: "An answer to the reader's question whose depth follows the question: a lookup in one to three sentences; any other question as two to five short bullets, the answer first, then only the reason it rests on and the limit that changes it; longer only when the message asks for more. Every claim about the document on a cited block the reader can open.",
     criteria: [
-      { key: "answer_first", ask: "Is the answer in the first one or two sentences, before the evidence?" },
+      { key: "answer_first", ask: "Is the answer in the first sentence or the first bullet, before the evidence?" },
       { key: "evidence", ask: "Does every claim about the document rest on a cited [block <id>] that actually says it, with words quoted only when the wording is itself the answer?" },
       { key: "complete", ask: "Does it gather the passages across the document that bear on the question, including one that disagrees, rather than the first it found?" },
-      { key: "depth", ask: "Does the depth follow the question: a lookup in one to three sentences; any other question as the answer first, then only the reason it rests on and the limit that changes it, in 40 to 120 words of plain sentences, with no labels, no fixed format, and no closing line that sums it up?" },
+      { key: "depth", ask: "Does the depth follow the question: a lookup in one to three sentences; any other question as two to five short bullets of at most 80 words in all, the answer first, then only the reason it rests on and the limit that changes it, with no labels and no closing line that sums it up; longer only when the message asks for more?" },
       { key: "core_points", ask: "Does it stop at the answer: nothing the question did not ask for, the document not quoted back to the reader, no tour of the rest of the document, each point said once?" },
       { key: "honest", ask: "Does it say in one sentence what the document does not answer? Is everything from outside the document marked as from outside it, never tagged with a block, specific (the event, the study, the figure, the name, the year), and free of anything invented? And when the question asked for what lies outside the document, is it there?" },
       { key: "fit", ask: "Is it written for the reader context: explains what they are least likely to know, and skips what they know?" },
@@ -82,8 +82,8 @@ export const RUBRICS: Record<string, Rubric> = {
     tool: "Selection chat (act)",
     what: "An answer about the selection from the whole document, with the passages across the document that match the selection's topic, each a verbatim quote the reader can jump to.",
     criteria: [
-      { key: "answer_first", ask: "Does the reply answer the command in its first one or two sentences, with block tags on its claims about the document?" },
-      { key: "depth", ask: "Does the depth follow the question: a lookup in one to three sentences; any other question as the answer first, then only the reason it rests on and the limit that changes it, in 40 to 120 words of plain sentences, with no labels, no fixed format, and no closing line that sums it up?" },
+      { key: "answer_first", ask: "Does the reply answer the command in its first sentence or its first bullet, with block tags on its claims about the document?" },
+      { key: "depth", ask: "Does the depth follow the question: a lookup in one to three sentences; any other question as two to five short bullets of at most 80 words in all, the answer first, then only the reason it rests on and the limit that changes it, with no labels and no closing line that sums it up; longer only when the message asks for more?" },
       { key: "core_points", ask: "Does it stop at the answer: nothing the question did not ask for, the document not quoted back to the reader, no tour of the rest of the document, each point said once?" },
       { key: "matches_revealing", ask: "Are the matches the passages that reveal the most about the selection's topic — claims, definitions, evidence, numbers, counterpoints — and not passages that merely mention it?" },
       { key: "matches_complete", ask: "Are the passages a careful reader would find missing from the matches absent? (3 to 8 expected; the selection itself never.)" },

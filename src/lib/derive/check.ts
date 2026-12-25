@@ -42,9 +42,9 @@ const CRITERIA: Record<CheckTool, Criterion[]> = {
     { key: "honest", holds: "When the quotes do not answer the question, or answer only a facet, the output says so.", fails: "The output pretends the question is answered when the quotes do not answer it." },
   ],
   assistant: [
-    { key: "answer_first", holds: "The answer is in the first one or two sentences, before the evidence.", fails: "The output opens with context, method, or a restatement of the question." },
+    { key: "answer_first", holds: "The answer is in the first sentence or the first bullet, before the evidence.", fails: "The output opens with context, method, or a restatement of the question." },
     { key: "honest", holds: "Where the material does not answer, the output says so, and anything from outside the material stands apart from what the material says, marked as from outside it.", fails: "The output states something from outside the material as if the material said it." },
-    { key: "depth", holds: "The depth follows the question: a question of who, which, when, where, or how many gets one to three sentences; any other question gets the answer first, then only the reason it rests on and the limit that changes it, in plain sentences.", fails: "A question of meaning gets only the passage restated in other words, or the answer carries labels, a closing line that sums it up, the document quoted back, or parts the question did not ask for." },
+    { key: "depth", holds: "The depth follows the question: a question of who, which, when, where, or how many gets one to three sentences; any other question gets two to five short bullets, the answer first, then only the reason it rests on and the limit that changes it; an answer is longer only when the message asks for more.", fails: "A question of meaning gets only the passage restated in other words, or the answer is long paragraphs the message did not ask for, or it carries labels, a closing line that sums it up, the document quoted back, or parts the question did not ask for." },
     { key: "style", holds: "The output answers directly and first, in short sentences and plain words, with no idioms, no preamble, and no point made twice.", fails: "The output has a preamble, an idiom, a point made twice, or long winding sentences." },
   ],
 };
