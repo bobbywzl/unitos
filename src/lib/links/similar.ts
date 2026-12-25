@@ -5,12 +5,12 @@ import { SIMILAR_LINKS_EFFORT, SIMILAR_LINKS_MAX_OUTPUT_TOKENS, STITCH_WHOLE_THR
 import { loadProfile } from "@/lib/derive/context";
 import { callForJson } from "@/lib/derive/json-call";
 import { featureCall, featureConfigured } from "@/lib/feature-models";
+import { copyOf } from "@/lib/graph/link-pick";
 import {
   loadDocuments,
   pickBlocks,
   readingOf,
   resolveQuote,
-  sameText,
   selectedSystem,
   wholeSystem,
 } from "@/lib/graph/stitch";
@@ -225,7 +225,7 @@ async function run(input: {
     if (!to || documentsUsed.has(to.documentId)) continue;
     // A whole-document from end with no words of its own joins by the to end.
     const origin = found.end === "to" && toEnd ? toEnd : fromEnd.whole && toEnd ? toEnd : fromEnd;
-    if (!origin.whole && sameText(origin.quotedText, to.quotedText)) continue;
+    if (!origin.whole && copyOf(origin.quotedText, to.quotedText)) continue;
     const key = `${origin.blockId}|${to.blockId}`;
     if (seen.has(key)) continue;
     seen.add(key);
