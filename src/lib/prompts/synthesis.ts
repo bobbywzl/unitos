@@ -5,6 +5,7 @@ import {
   ANSWER_SHAPE,
   ASSISTANT_GROUNDING,
   ASSISTANT_STYLE,
+  RICH_RULE,
   beyondRule,
   openPartRule,
   CONNECTION_RULE,
@@ -114,6 +115,7 @@ export function synthesisAskPrompt(params: {
         ]
       : []),
     ASSISTANT_STYLE,
+    RICH_RULE,
     ...(params.actions
       ? [
           "",

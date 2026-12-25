@@ -14,9 +14,14 @@ export async function sendEmail(msg: {
   subject: string;
   html: string;
   text: string;
+  // The address a reply goes to, when it is not the sender's.
+  replyTo?: string;
+  // Files sent with the message: each one's name and its bytes in base64.
+  attachments?: { filename: string; content: string }[];
 }): Promise<boolean> {
   if (process.env.EMAIL_ECHO === "1") {
-    console.log(`[email] echo to=${msg.to} subject=${msg.subject}\n${msg.text}`);
+    const sent = msg.attachments?.length ? ` attachments=${msg.attachments.map((a) => a.filename).join(",")}` : "";
+    console.log(`[email] echo to=${msg.to} subject=${msg.subject}${msg.replyTo ? ` reply-to=${msg.replyTo}` : ""}${sent}\n${msg.text}`);
     return true;
   }
   const res = await outboundFetch("https://api.resend.com/emails", {
@@ -31,6 +36,8 @@ export async function sendEmail(msg: {
       subject: msg.subject,
       html: msg.html,
       text: msg.text,
+      ...(msg.replyTo ? { reply_to: msg.replyTo } : {}),
+      ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
     }),
     signal: AbortSignal.timeout(30_000),
   });
