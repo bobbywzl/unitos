@@ -1,8 +1,9 @@
 import type { Lang } from "@/lib/i18n/config";
 import {
-  ANSWER_LENGTH,
+  ANSWER_SHAPE,
+  ASSISTANT_CORE,
   typedLanguage,
-  CORE_RULE,
+  NO_HTML_RULE,
   profileLines,
   readerNotesText,
   SPECIFICITY_RULE,
@@ -76,8 +77,9 @@ export function noteAssistantPrompt(ctx: NoteAssistantCtx): string {
     "5. Never add a fact, a number, a name, or a claim that neither the note, the document, the reader's notes, nor a web source you cite states. A web source is named where it is used.",
     "6. Never write an id in the note or in reply: no [block <id>], no [note <id>], no bare ids. Name a passage by its words.",
     "7. The markup: \"# \" for the title line, \"## \" for a heading, \"- \" for a bullet, \"+ \" for a dash, \"1. \" for a numbered item, \"- [ ] \" for a checklist item, \"> \" for a quote, **bold**, *italic*. Keep the markup the note already uses unless the message asks for another shape.",
-    `8. reply is markdown. ${ANSWER_LENGTH}`,
-    CORE_RULE,
+    `8. reply is markdown. ${NO_HTML_RULE}`,
+    ANSWER_SHAPE,
+    ASSISTANT_CORE,
     SPECIFICITY_RULE,
     STYLE_RULE,
     ...(ctx.web ? ["", ...WEB_LINES] : []),

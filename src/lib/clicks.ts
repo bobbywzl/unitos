@@ -14,6 +14,12 @@ export const CLICK_SURFACES = [
   "article-menu", // the floating menu at the top left: the contents
   "reader", // the article itself: distill button, edit toolbar, tool cards, distilled page, pages, video pane
   "tray", // the notes tray: notes, assistant, distill, annotations, and edits tabs
+  "graph-links", // the graph's links panel
+  "link-detail", // an open link in the links panel
+  "recommended-link-card", // the card that asks about a mention's link
+  "assistant-extract", // the assistant's Extract card
+  "edit-notice", // the assistant's changes outside the open document
+  "jot", // the Jot bar
 ] as const;
 
 export type ClickSurface = (typeof CLICK_SURFACES)[number];
@@ -187,7 +193,14 @@ export type ClickRecord = {
   surface: ClickSurface;
   control: string;
   notebookId?: string;
+  // How long before the post the click happened, in ms: the route stamps the
+  // row with the click's own time, so a batch keeps its order (lib/visits.ts).
+  ago?: number;
 };
+
+// A click older than this at the post is stamped this old: an offline batch
+// can wait for hours, and a wrong clock can say anything.
+export const CLICK_AGO_MAX_MS = 24 * 60 * 60_000;
 
 // One POST carries at most this many clicks.
 export const CLICK_BATCH_MAX = 200;

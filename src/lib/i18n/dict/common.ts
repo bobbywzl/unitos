@@ -89,6 +89,8 @@ export const en = {
   appDescription: "Notes-centric app for deep reading",
   works: "Projects",
   back: "Back",
+  more: "More",
+  less: "Less",
   settings: "Settings",
   signOut: "Sign out",
   cancel: "Cancel",

@@ -1,0 +1,14 @@
+[
+ {
+  "match": "Question: expand",
+  "text": "Default deals work in three steps.\n\nFirst, the company pays the device maker a share of revenue. The payment is large enough that no rival can match it.\n\nSecond, most users never change the default. The memo gives a figure of nine in ten.\n\n1. Reach comes from the default.\n2. Revenue comes from reach.\n\n| Step | Effect |\n| --- | --- |\n| Pay | Default |\n| Default | Share |\n\n## A heading\n\nThird, the share falls when the deal ends."
+ },
+ {
+  "match": "Why does the memo",
+  "text": "- The memo says default deals pay for reach, not for quality [block X].\n- A paid default wins users who never compare options.\n- The limit: the deal ends when the contract is not renewed.\n- That is why the memo calls the share fragile."
+ },
+ {
+  "match": "What is the main point",
+  "text": "The memo argues that default deals hold the market share. It says so in its opening lines."
+ }
+]

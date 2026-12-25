@@ -1,14 +1,17 @@
 import { NextResponse } from "next/server";
 import {
+  accountExists,
   appOrigin,
   googleEnabled,
   exchangeCode,
   sessionRedirect,
+  setPendingSignup,
   signIn,
   signOut,
   STATE_COOKIE,
   stateValid,
 } from "@/lib/auth";
+import { emailBlocked } from "@/lib/block";
 import { appChallenge, appReturn, createAppHandoff } from "@/lib/app-handoff";
 import { DRIVE_STATE_COOKIE } from "@/lib/constants";
 import { completeDriveLink, cookieValue } from "@/lib/drive/link";
@@ -44,6 +47,17 @@ export async function GET(req: Request) {
 
   const profile = await exchangeCode(origin, code);
   if (!profile) return fail("Could not verify your Google identity");
+
+  // A new email, on the web: no account yet. The sign-up box opens with the
+  // verified profile kept in a signed cookie, and Start now there creates
+  // the account (POST /api/auth/signup). The app's sheet keeps its one step.
+  if (!app && !(await accountExists(profile.email))) {
+    if (await emailBlocked(profile.email)) return fail("This email is blocked");
+    const res = NextResponse.redirect(new URL("/signin?mode=up&via=google", origin));
+    setPendingSignup(res, profile);
+    res.cookies.set(STATE_COOKIE, "", { path: "/", maxAge: 0 });
+    return res;
+  }
 
   const signed = await signIn(profile);
   if (signed === "blocked") return fail("This email is blocked");

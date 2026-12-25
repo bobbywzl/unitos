@@ -34,6 +34,13 @@ export const CLAUDE_OPUS_5_5 = "claude-opus-5-5";
 // Chinese reader's rule in lib/feature-models.ts, the fallbacks) until this
 // is true again.
 export const KIMI_ROUTING = false;
+// GLM is off: Z.ai's token bundle ran out (Dec 2026), and without it a GLM
+// id resolves to Kimi K3, which is off too. Off, no feature's default is a
+// GLM id: the reader's tools run on Claude Sonnet 5.5 (TOOL_MODEL below),
+// the readings on Claude Haiku 5.5 (READING_MODEL), Stitch's answer on
+// Claude Opus 5.5, and GLM leaves the fallback lists
+// (lib/feature-models.ts). True routes all of it back.
+export const GLM_ROUTING = false;
 // Gemini is off: its API refused every call when the credit ran out (Nov
 // 2026). Off, no call goes to Gemini (geminiConfigured() in
 // lib/video/gemini.ts answers false whatever key is set): the assistant and
@@ -56,6 +63,8 @@ export const CLAUDE_HAIKU_5_5 = "claude-haiku-5-5";
 // off. The search follows the model that answers (lib/kimi.ts): Z.ai's Web
 // Search API under GLM, Moonshot's web-search formula under Kimi K3 — which
 // is what a GLM id resolves to without the gateway.
+// While GLM is off this path is closed: the assistant is a Claude model and
+// searches with Claude's web search (lib/web-search.ts).
 export const WEB_SEARCH_MODEL = GLM_5_3;
 // Claude Sonnet 5.5 ($2 in, $10 out per million tokens, pictures, a 1M
 // context): the assistant while Gemini is off (DERIVATION_MODEL.SYNTHESIS),
@@ -66,6 +75,16 @@ export const CLAUDE_SONNET_5_5 = "claude-sonnet-5-5";
 // frame — goes to the vision model instead, whatever the feature's model:
 // Claude Sonnet 5.5, which reads small print and numbers in a figure at
 // two fifths of Opus 5.5's price (Kimi K3 while KIMI_ROUTING).
+// The reader's tools (Explain, Simplify, Summarize, Ask, Compare, Analyze,
+// Extract, Formalize), the contents, and Merge with AI: GLM 5.3 while
+// GLM_ROUTING, else Claude Sonnet 5.5.
+export const TOOL_MODEL = GLM_ROUTING ? GLM_5_3 : CLAUDE_SONNET_5_5;
+// The readings, which find and copy passages into structure (SALIENCE,
+// EXTRACT, FIND, Define, the glossary, the skeleton, the gist, the
+// recommended-links scan, the grammar check): GLM 5.3 Flash while
+// GLM_ROUTING, else Claude Haiku 5.5, Anthropic's cheapest ($0.10 in, $0.50
+// out per million tokens; $0.50 and $2.50 on a prompt over 100,000 tokens).
+export const READING_MODEL = GLM_ROUTING ? GLM_5_3_FLASH : CLAUDE_HAIKU_5_5;
 export const VISION_MODEL = KIMI_ROUTING ? KIMI_K3 : CLAUDE_SONNET_5_5;
 // Gemini's flash model reads video (SPEC.md §11): transcription and clip
 // descriptions. The client is lib/video/gemini.ts.
@@ -117,21 +136,21 @@ export const SVG_CHART_EFFORT: ClaudeEffort = "high";
 // definition is one sentence, two at most, like the glossary's, and the
 // reader waits for it with the toolbar open.
 export const DERIVATION_MODEL: Record<DerivationType, string> = {
-  EXPLAIN: GLM_5_3,
-  SIMPLIFY: GLM_5_3,
-  SALIENCE: GLM_5_3_FLASH,
-  EXTRACT: GLM_5_3_FLASH,
-  SUMMARIZE: GLM_5_3,
+  EXPLAIN: TOOL_MODEL,
+  SIMPLIFY: TOOL_MODEL,
+  SALIENCE: READING_MODEL,
+  EXTRACT: READING_MODEL,
+  SUMMARIZE: TOOL_MODEL,
   SYNTHESIS: GEMINI_ROUTING ? GEMINI_3_8_FLASH : CLAUDE_SONNET_5_5,
-  FIND: GLM_5_3_FLASH,
-  DISTILL: KIMI_ROUTING ? KIMI_K3 : GLM_5_3, // Extract: the reader's question and the quotes that answer it
-  FORMALIZE: GLM_5_3,
-  ASK: GLM_5_3,
-  COMPARE: GLM_5_3,
-  ANALYZE: GLM_5_3, // an image attached goes to VISION_MODEL, an SVG chart to SVG_CHART_MODEL (api/derive)
+  FIND: READING_MODEL,
+  DISTILL: KIMI_ROUTING ? KIMI_K3 : TOOL_MODEL, // Extract: the reader's question and the quotes that answer it
+  FORMALIZE: TOOL_MODEL,
+  ASK: TOOL_MODEL,
+  COMPARE: TOOL_MODEL,
+  ANALYZE: TOOL_MODEL, // an image attached goes to VISION_MODEL, an SVG chart to SVG_CHART_MODEL (api/derive)
   VOICE: CLAUDE_SONNET_5_5, // the voice command (SPEC.md §6): VOICE_MODEL below, not a chat call
   VISUALIZE: CLAUDE_OPUS_5_5, // the strongest model at drawing: the picture has to be faithful or refused (SPEC.md §20)
-  DEFINE: GLM_5_3_FLASH, // one word in its sentence (SPEC.md §6)
+  DEFINE: READING_MODEL, // one word in its sentence (SPEC.md §6)
 };
 
 export const DERIVATION_EFFORT: Record<DerivationType, KimiEffort> = {
@@ -146,7 +165,7 @@ export const DERIVATION_EFFORT: Record<DerivationType, KimiEffort> = {
   FORMALIZE: DEFAULT_EFFORT,
   ASK: DEFAULT_EFFORT,
   COMPARE: DEFAULT_EFFORT,
-  ANALYZE: "max",
+  ANALYZE: GLM_ROUTING ? "max" : "high", // Claude at "max" can outlive the request (Visualize did)
   VOICE: DEFAULT_EFFORT,
   VISUALIZE: "max", // not a Kimi call: VISUALIZE_EFFORT below is the effort used
   DEFINE: "low", // a word in its sentence needs little reasoning, and the reader is waiting
@@ -238,7 +257,7 @@ export const MAX_OUTPUT_TOKENS: Record<DerivationType, number> = {
 // DerivationType — it runs as a background job, not through /api/derive. Two
 // passes, the scan and the check, both at the reader's effort: the scan
 // reads the whole project, and "max" over that much text outruns the request.
-export const CONNECT_MODEL = GLM_5_3_FLASH;
+export const CONNECT_MODEL = READING_MODEL;
 export const CONNECT_EFFORT: KimiEffort = DEFAULT_EFFORT;
 
 // Stitch (SPEC.md §22): the assistant over the project's documents, from the
@@ -254,8 +273,14 @@ export const CONNECT_EFFORT: KimiEffort = DEFAULT_EFFORT;
 // together skip every pass but the answer: the answer pass reads them
 // whole. Not a DerivationType — it runs through
 // /api/notebooks/[notebookId]/stitch.
-export const STITCH_MODEL = GLM_5_3; // the answer pass
-export const STITCH_SELECT_MODEL = GLM_5_3_FLASH; // the route and select passes: readings of the skeletons
+// While GLM is off (GLM_ROUTING) the answer pass runs on Claude Opus 5.5:
+// the links it recommends, the links it proposes to remove, the page it
+// writes, and the similar links are the judgments the reader acts on. The
+// route and select passes, readings of the skeletons that name ids, run on
+// Claude Sonnet 5.5: a select call reads up to STITCH_SKELETON_BUDGET, and a
+// block it misses the answer pass never sees.
+export const STITCH_MODEL = GLM_ROUTING ? GLM_5_3 : CLAUDE_OPUS_5_5; // the answer pass
+export const STITCH_SELECT_MODEL = GLM_ROUTING ? GLM_5_3_FLASH : CLAUDE_SONNET_5_5; // the route and select passes: readings of the skeletons
 export const STITCH_ROUTE_EFFORT: KimiEffort = "low";
 export const STITCH_SELECT_EFFORT: KimiEffort = "low";
 export const STITCH_SELECT_MAX_OUTPUT_TOKENS = 16384; // a list of ids, with the short reasoning before it
@@ -298,7 +323,7 @@ export const ASSISTANT_WHOLE_TOKENS = 320_000;
 // lines are copied more than composed, so GLM 5.3 Flash. Rebuilt when more than
 // SKELETON_STALE_FRACTION of the document's text has changed since; under
 // that the changed blocks read as their own first words, no model call.
-export const SKELETON_MODEL = GLM_5_3_FLASH;
+export const SKELETON_MODEL = READING_MODEL;
 export const SKELETON_EFFORT: KimiEffort = "low";
 export const SKELETON_MAX_OUTPUT_TOKENS = 32768; // a line per block of the window, with the short reasoning before them
 export const SKELETON_WINDOW_CHARS = 100_000;
@@ -311,7 +336,7 @@ export const SKELETON_STALE_MS = 10 * 60_000; // a build older than this is a de
 // not a problem to reason through, and a long document at "high" outran
 // the request. GLM 5.3, not Flash: a part's title and its start are what
 // the reader navigates by, and Flash cut parts and misnamed them.
-export const CONTENTS_MODEL = GLM_5_3;
+export const CONTENTS_MODEL = TOOL_MODEL;
 export const CONTENTS_EFFORT: KimiEffort = "low";
 export const CONTENTS_MAX_OUTPUT_TOKENS = 16384; // a list of titles and block ids, with the short reasoning before it
 
@@ -343,12 +368,12 @@ export const SUGGEST_DEADLINE_MS = 270_000; // the route allows 300 s; windows n
 // The merge of notes (SPEC.md §6): the reader drops a note on another and
 // picks Merge with AI, and the model writes the one note that replaces both.
 // It rewrites the reader's own words, so it reasons at the reader's effort.
-export const MERGE_MODEL = GLM_5_3;
+export const MERGE_MODEL = TOOL_MODEL;
 export const MERGE_EFFORT: KimiEffort = DEFAULT_EFFORT;
 
 // The gist of a note — the phrase its collapsed row shows (SPEC.md §6): a
 // five-word label from a short text, so the lowest effort.
-export const GIST_MODEL = GLM_5_3_FLASH;
+export const GIST_MODEL = READING_MODEL;
 export const GIST_EFFORT: KimiEffort = "low";
 
 // The starter of the assistant bar (SPEC.md §7): one short question about
@@ -382,6 +407,12 @@ export const LINK_TITLE_MODEL = CLAUDE_HAIKU_5_5;
 export const LINK_TITLE_EFFORT: KimiEffort = "low";
 export const LINK_TITLE_MAX_OUTPUT_TOKENS = 2048;
 
+// The assistant's reply in the Feedback box (SPEC.md §18): a few sentences
+// from a short conversation and the guide. The cheapest Claude writes it.
+export const FEEDBACK_REPLY_MODEL = CLAUDE_HAIKU_5_5;
+export const FEEDBACK_REPLY_EFFORT: KimiEffort = "low";
+export const FEEDBACK_REPLY_MAX_OUTPUT_TOKENS = 2048;
+
 // Speaker voices (SPEC.md §6, Voice): who speaks in a document that is a
 // conversation, found once per document when Read aloud first reads it. The
 // cheapest Claude at the lowest effort: the reader waits for it before the
@@ -398,7 +429,7 @@ export const SPEAKER_VOICES_MAX_LINES = 600;
 // few paragraphs per call, each paragraph's mistakes as the exact wrong
 // words, the replacement, and why. It runs in the background as the reader
 // writes, so the cheapest reader at the lowest effort.
-export const GRAMMAR_MODEL = GLM_5_3_FLASH;
+export const GRAMMAR_MODEL = READING_MODEL;
 export const GRAMMAR_EFFORT: KimiEffort = "low";
 export const GRAMMAR_MAX_OUTPUT_TOKENS = 8192; // the short reasoning and a few issues per paragraph
 
