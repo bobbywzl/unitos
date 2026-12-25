@@ -772,6 +772,9 @@ const usage = () => ({ prompt_tokens: 100, completion_tokens: 50, total_tokens: 
 // whole answer that long, the deadline's case.
 const FAIL = process.env.MOCK_KIMI_FAIL ?? "";
 const DELAY_MS = Number(process.env.MOCK_KIMI_DELAY_MS ?? 0);
+// MOCK_CLAUDE_PAUSE=done|pending: a Claude call with the web search pauses its turn (anthropicMessage).
+const PAUSE = process.env.MOCK_CLAUDE_PAUSE ?? "";
+const PAUSE_LINE = "I'll check the document's proof against standard sources, then write the full explanation.";
 const REASONING = "The mock reasons until the output budget is spent.";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -891,20 +894,70 @@ async function anthropicMessage(body, res) {
         usage,
       },
     });
+    // MOCK_CLAUDE_PAUSE: a call that carries Claude's web search stops as the
+    // API stops a turn whose server tool ran long: an opening line, the
+    // search, and stop_reason "pause_turn". "done" pauses after the search's
+    // result; "pending" pauses before it, and the next call opens with it.
+    // The call that continues the turn (its last message is the assistant's)
+    // answers as usual.
+    const searches = (body.tools ?? []).some((tool) => String(tool.type ?? "").startsWith("web_search"));
+    const last = (body.messages ?? []).filter((m) => m.role !== "system").at(-1);
+    const SEARCH_RESULT = {
+      type: "web_search_tool_result",
+      tool_use_id: "srvtoolu_mock",
+      content: [
+        {
+          type: "web_search_result",
+          url: "https://example.com/cayley",
+          title: "Cayley's theorem",
+          encrypted_content: "mock",
+          page_age: null,
+        },
+      ],
+    };
+    if (PAUSE && searches && last?.role !== "assistant") {
+      const block = (index, content_block, delta) => {
+        send("content_block_start", { type: "content_block_start", index, content_block });
+        if (delta) send("content_block_delta", { type: "content_block_delta", index, delta });
+        send("content_block_stop", { type: "content_block_stop", index });
+      };
+      block(0, { type: "text", text: "" }, { type: "text_delta", text: PAUSE_LINE });
+      block(
+        1,
+        { type: "server_tool_use", id: "srvtoolu_mock", name: "web_search", input: {} },
+        { type: "input_json_delta", partial_json: JSON.stringify({ query: "Cayley's theorem proof" }) },
+      );
+      if (PAUSE !== "pending") block(2, SEARCH_RESULT, null);
+      send("message_delta", {
+        type: "message_delta",
+        delta: { stop_reason: "pause_turn", stop_sequence: null },
+        usage: { output_tokens: 20 },
+      });
+      send("message_stop", { type: "message_stop" });
+      res.end();
+      console.log("[mock claude] paused the turn");
+      return;
+    }
+    let first = 0;
+    if (PAUSE === "pending" && searches && last?.role === "assistant") {
+      send("content_block_start", { type: "content_block_start", index: 0, content_block: SEARCH_RESULT });
+      send("content_block_stop", { type: "content_block_stop", index: 0 });
+      first = 1;
+    }
     send("content_block_start", {
       type: "content_block_start",
-      index: 0,
+      index: first,
       content_block: { type: "text", text: "" },
     });
     if (DELAY_MS) await sleep(DELAY_MS);
     for (let i = 0; i < text.length; i += 40) {
       send("content_block_delta", {
         type: "content_block_delta",
-        index: 0,
+        index: first,
         delta: { type: "text_delta", text: text.slice(i, i + 40) },
       });
     }
-    send("content_block_stop", { type: "content_block_stop", index: 0 });
+    send("content_block_stop", { type: "content_block_stop", index: first });
     send("message_delta", {
       type: "message_delta",
       delta: { stop_reason: "end_turn", stop_sequence: null },

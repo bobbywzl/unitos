@@ -707,6 +707,11 @@ function GraphCanvas({
             onOpenNode?.(node.id);
           }}
           onEdgeClick={(_, edge) => onSelect({ a: edge.source, b: edge.target })}
+          // A click on the empty canvas closes the links panel: every node
+          // and curve shows in full again. A drag of the canvas is no click.
+          onPaneClick={() => {
+            if (selection) onSelect(null);
+          }}
           onNodeMouseEnter={(_, node) => setHoverId(node.id)}
           onNodeMouseLeave={() => setHoverId(null)}
           onEdgeMouseEnter={(_, edge) => setHoverId(edge.id)}

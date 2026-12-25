@@ -47,6 +47,7 @@ import {
 } from "@/lib/derive/json";
 import { callForJson } from "@/lib/derive/json-call";
 import { failureLine } from "@/app/api/assistant/failure-line";
+import { carriedOptions, type Carry } from "@/lib/derive/paused-turn";
 import { streamTextTo } from "@/lib/derive/text-stream";
 import {
   renderVisual,
@@ -1232,19 +1233,22 @@ async function handle(req: Request, t: TFunc) {
     const pages = new WebSources();
     // The stream on one model: the call's own, or the fallback's when the
     // first failed before any text came (below).
-    const startStream = (call: ModelCall, withWeb = true, streamMessages: ModelMessage[] = messages) => {
+    // carry: the call continues a turn the call before left open
+    // (lib/derive/paused-turn.ts).
+    const startStream = (call: ModelCall, withWeb = true, streamMessages: ModelMessage[] = messages, carry?: Carry) => {
       usageMeta.model = call.modelId;
       return streamText({
         model: call.model,
         maxOutputTokens,
-        providerOptions: call.providerOptions,
+        providerOptions: carriedOptions(call.providerOptions, carry),
         headers: gatewayHeaders(usageMeta),
         allowSystemInMessages: true,
-        messages: streamMessages,
+        messages: carry ? [...streamMessages, ...carry.messages] : streamMessages,
         ...(webTurn && withWeb
           ? {
               tools: webTurn.tools,
               stopWhen: isStepCount(WEB_SEARCH_MAX_USES + 1),
+              ...(carry?.answerNow ? { toolChoice: "none" as const } : {}),
             }
           : {}),
         // Stop aborts the model call too (SPEC.md §6), not just the response.
@@ -1328,7 +1332,12 @@ async function handle(req: Request, t: TFunc) {
           send(chunk);
         };
         try {
-          text = await streamTextTo(result, sendCounted, { t, onPart: (part) => pages.read(part) });
+          text = await streamTextTo(result, sendCounted, {
+            t,
+            onPart: (part) => pages.read(part),
+            // A web turn the call left open runs on (lib/derive/paused-turn.ts).
+            ...(webTurn ? { resume: (carry: Carry) => startStream(chat, true, messages, carry) } : {}),
+          });
           // The pages the search read, under the answer, kept with it
           // (lib/web-search.ts).
           const sources = pages.section(text, t("assistant.webSources"), (code) => t("assistant.webSearchError", { code }));

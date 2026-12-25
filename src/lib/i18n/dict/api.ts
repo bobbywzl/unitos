@@ -191,6 +191,7 @@ export const en = {
   reparseFailedReason: "Re-parse failed. {reason}",
   exportCitation: "{title}, block {blockId}",
   annotationNotSaved: "Not saved. Try again.",
+  answerNotFinished: "The answer did not finish. Try again.",
   outputBudgetSpent: "The output budget ran out before the answer ended. Try again.",
   providerBalance: "No answer: the model's account is out of balance. The admin has to recharge it.",
   answerUnreadable: "The answer came back in a form Unitos could not read. Try again.",

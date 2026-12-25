@@ -34,28 +34,6 @@ const PANELS: [TKey, TKey][] = [
   ["panes.readerView", "works.guidePanelReaderViewBody"],
   ["works.guidePanelEdits", "works.guidePanelEditsBody"],
 ];
-// Every key the reader answers to (grep the key handlers before adding one):
-// the keys as pressed, then what they do. ⌘ on a Mac, Ctrl elsewhere.
-const KEYS: [string, TKey][] = [
-  ["Esc", "works.guideKeyEscape"],
-  ["⌘/Ctrl + Z", "works.guideKeyUndo"],
-  ["⇧ + ⌘/Ctrl + Z", "works.guideKeyRedo"],
-  ["⌘/Ctrl + A", "works.guideKeySelectAll"],
-  ["⇧ + ← → ↑ ↓", "works.guideKeyExtend"],
-  ["⌘/Ctrl + C", "works.guideKeyCopy"],
-  ["Enter", "works.guideKeyEnter"],
-  ["⌘/Ctrl + Enter", "works.guideKeySaveNote"],
-  ["Tab · ⇧ + Tab", "works.guideKeyIndent"],
-  ["⇧ + click", "works.guideKeyPick"],
-  ["↑ ↓ · → ← · a–z · Alt + ↑ ↓", "works.guideKeyList"],
-  ["Enter · ⌫", "works.guideKeyQueueDecide"],
-  ["J · K", "works.guideKeyQueueMove"],
-  ["E", "works.guideKeyQueueEdit"],
-  ["G", "works.guideKeyQueueJump"],
-  ["Space · K", "works.guideKeyPlay"],
-  ["← · →", "works.guideKeySeek"],
-  ["F", "works.guideKeyFullscreen"],
-];
 
 export function GuideDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useT();
@@ -159,22 +137,6 @@ export function GuideDialog({ open, onClose }: { open: boolean; onClose: () => v
         <section className="flex flex-col gap-2">
           <span className={h}>{t("works.guidePanelHeader")}</span>
           {PANELS.map(card)}
-        </section>
-
-        <section className="flex flex-col gap-2 rounded-2xl bg-clay-100/70 p-4">
-          <span className={h}>{t("works.guideKeysHeader")}</span>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[13px] leading-snug text-sand-800">
-            {KEYS.map(([keys, body]) => (
-              <div key={body} className="contents">
-                <dt>
-                  <kbd className="rounded-md border border-line bg-card px-1.5 py-0.5 font-sans text-[12px] whitespace-nowrap text-sand-800">
-                    {keys}
-                  </kbd>
-                </dt>
-                <dd>{t(body)}</dd>
-              </div>
-            ))}
-          </dl>
         </section>
       </div>
     </div>
