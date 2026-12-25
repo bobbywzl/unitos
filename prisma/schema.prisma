@@ -738,6 +738,10 @@ model DocLink {
   // Null = the end is the quote, or the document, alone.
   fromNoteId     String?
   toNoteId       String?
+  // The words of the note the link starts on, when the reader started the
+  // link on words selected inside the note (SPEC.md §13). Null = the note as
+  // a whole, and on rows made before the field.
+  fromNoteQuote  String?
   // The from end is the document as a whole (a link drawn in the graph,
   // SPEC.md §13): its anchor sits on the document's first block with words,
   // so the link paints there. False on rows made before the field; the

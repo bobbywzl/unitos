@@ -1,5 +1,6 @@
 "use client";
 
+import { NoteSelectionLink } from "@/components/links/note-link-start";
 import Link, { useLinkStatus } from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -1268,6 +1269,7 @@ export function Workspace({
                 hidden={tab !== "notes"}
                 className={tab === "notes" ? "panel-in min-h-0 flex-1 overflow-y-auto" : undefined}
               >
+                <NoteSelectionLink notebookId={notebook.id} />
                 <NotesTray
                   tree={tree}
                   pending={pending}

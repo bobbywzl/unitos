@@ -22,7 +22,12 @@ export function PendingLinkBar({ notebookId }: { notebookId: string }) {
       <span className="flex shrink-0 text-[color:var(--kind-link)]">
         <LinkIcon size={14} />
       </span>
-      <span className="min-w-0 flex-1 truncate text-[13px] text-sand-800">“{quote}”</span>
+      {pending.fromNote && (
+        <span data-link-activated className="shrink-0 text-[13px] font-semibold text-sand-800">
+          {t("reader.linkActivated")}
+        </span>
+      )}
+      <span className={`min-w-0 flex-1 truncate text-[13px] ${pending.fromNote ? "text-sand-600" : "text-sand-800"}`}>“{quote}”</span>
       <button
         type="button"
         onClick={() => setPendingLink(notebookId, null)}

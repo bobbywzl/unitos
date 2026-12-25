@@ -60,6 +60,7 @@ export async function documentsGraph(
         toEndOffset: true,
         fromNoteId: true,
         toNoteId: true,
+        fromNoteQuote: true,
         fromWhole: true,
         recommended: true,
         acceptedAt: true,
@@ -244,6 +245,8 @@ type EndsRow = {
   toEndOffset: number | null;
   fromNoteId: string | null;
   toNoteId: string | null;
+  /** The words selected inside the from note, when the link started on them. */
+  fromNoteQuote?: string | null;
   fromWhole: boolean;
 };
 
@@ -336,12 +339,17 @@ async function linkEnds(
     const fromWhole =
       link.fromWhole ||
       (legacy.includes(link) && orderOf.get(link.fromBlockId) === firstOrder.get(link.fromDocumentId));
+    // A link started on words selected inside its note shows those words.
+    const quoted = (notes: LinkNote[]) =>
+      link.fromNoteQuote ? notes.map((n) => (n.linked ? { ...n, text: link.fromNoteQuote ?? n.text } : n)) : notes;
     return {
       fromWhole,
       // A whole document's end sits on the title: an annotation there is not
       // the link's. The annotation or the note the link was made with is:
       // one that quotes no words is the end, with the document.
-      fromNotes: fromWhole ? at(null, null, null, link.fromNoteId) : at(link.fromBlockId, link.startOffset, link.endOffset, link.fromNoteId),
+      fromNotes: quoted(
+        fromWhole ? at(null, null, null, link.fromNoteId) : at(link.fromBlockId, link.startOffset, link.endOffset, link.fromNoteId),
+      ),
       toNotes: at(link.toBlockId, link.toStartOffset, link.toEndOffset, link.toNoteId),
     };
   };

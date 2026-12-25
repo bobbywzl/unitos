@@ -24,6 +24,7 @@ import { historyPage } from "@/lib/history/list";
 import { documentsGraph, listGenerated } from "@/lib/graph/view";
 import { isStitchLink } from "@/lib/links/stitch-link";
 import { LINK_NOTE_PARAM, type LinkEndNote } from "@/lib/links/end-note";
+import { noteLinksOf } from "@/lib/links/note-links";
 import type { LinkArrival } from "@/lib/links/quote-flash";
 import {
   corpusDistillationList,
@@ -1343,6 +1344,14 @@ export default async function NotebookPage(props: {
   const articleOne = await articleData(paneOne);
   const articleTwo = paneTwo === paneOne ? articleOne : await articleData(paneTwo);
 
+  // The links each note is an end of (SPEC.md §13).
+  const noteLinks = await noteLinksOf(
+    notebookId,
+    notebook.sections.flatMap((s) =>
+      s.notes.map((n) => ({ id: n.id, content: n.content, documentId: n.documentId, annotation: s.hidden, sources: n.sources })),
+    ),
+    new Map(notebook.documents.map((nd) => [nd.document.id, nd.document.title])),
+  );
   const toView = (s: (typeof notebook.sections)[number]): SectionView => ({
     id: s.id,
     title: s.title,
@@ -1368,6 +1377,7 @@ export default async function NotebookPage(props: {
         orphaned: resolutionById.get(src.id)?.orphaned ?? src.orphaned,
       })),
       replies: toReplyViews(n.replies),
+      ...(noteLinks.has(n.id) ? { links: noteLinks.get(n.id) } : {}),
     })),
     children: [],
   });

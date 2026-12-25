@@ -33,6 +33,7 @@ import { CardDropShown, useCardDropTarget } from "@/components/outline/use-card-
 import { ThinkingIndicator } from "@/components/thinking";
 import { NoteEditor } from "@/components/outline/note-editor";
 import { LinkHere } from "@/components/links/link-here";
+import { NoteLinkButton, NoteLinks } from "@/components/links/note-link-start";
 import { NoteTitleField, focusBodyEditor, useNoteParts } from "@/components/outline/note-title-field";
 import { SaveStateLabel } from "@/components/outline/save-state";
 import { carriedNoteText, useNoteDraft } from "@/components/outline/use-note-draft";
@@ -960,6 +961,13 @@ const NoteCardBody = memo(function NoteCardBody({
     </div>
   );
 
+  // The link button at the card's top left corner, on hover (SPEC.md §13):
+  // the note becomes a pending link's first end.
+  const linkButton =
+    canEdit && !pending && !merging && !pane && !note.queued ? (
+      <NoteLinkButton notebookId={notebookId} noteId={note.id} words={clipWords(line, 80)} />
+    ) : null;
+
   if (floating) {
     return (
       <div
@@ -1019,10 +1027,11 @@ const NoteCardBody = memo(function NoteCardBody({
               ? t("outline.holdToMerge")
               : undefined)
         }
-        className={`group/edit flex flex-col pointer-coarse:has-[[data-note-assistant]]:overflow-y-auto ${pane ? "outline-2 -outline-offset-2" : "rounded-2xl bg-card shadow-soft outline-2"} ${
+        className={`group/edit relative flex flex-col pointer-coarse:has-[[data-note-assistant]]:overflow-y-auto ${pane ? "outline-2 -outline-offset-2" : "rounded-2xl bg-card shadow-soft outline-2"} ${
           cardDrop.over || isMergeTarget ? "outline-sage-500" : "outline-clay-400"
         } ${PADDING[variant]}${dropRing}`}
       >
+        {linkButton}
         {header}
         {dropError && <p className="mt-1 text-[11px] text-red-500">{dropError}</p>}
         {noteDrop.reading && <p className="mt-1 text-[11px] text-sand-600">{t("api.imageReading", { name: noteDrop.reading })}</p>}
@@ -1105,6 +1114,7 @@ const NoteCardBody = memo(function NoteCardBody({
         </div>
         {/* The author and the replies stay under the open note: the editor
             is the open note for an editor. */}
+        <NoteLinks links={note.links} className="mt-2 shrink-0" />
         {opensInEditor && (
           <div data-no-drag className="mt-1.5 shrink-0">
             {author && (
@@ -1217,6 +1227,7 @@ const NoteCardBody = memo(function NoteCardBody({
               : undefined)
       }
     >
+      {linkButton}
       {header}
       {dropError && <p className="mt-1 text-[11px] text-red-500">{dropError}</p>}
       {noteDrop.reading && <p className="mt-1 text-[11px] text-sand-600">{t("api.imageReading", { name: noteDrop.reading })}</p>}
@@ -1266,6 +1277,7 @@ const NoteCardBody = memo(function NoteCardBody({
             </Markdown>
             </LongBody>
           )}
+          <NoteLinks links={note.links} className="mt-1.5" />
           {author && (
             <div className="mt-1.5">
               <span className="inline-flex max-w-40 items-center gap-1 text-[11px] text-sand-600" data-tip={author.name}>

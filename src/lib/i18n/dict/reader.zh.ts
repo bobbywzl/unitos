@@ -241,6 +241,8 @@ export const zh: Record<keyof typeof en, string> = {
   thisDocument: "本文档",
   anotherDocument: "另一文档",
   pickBanner: "选中引文，再按“链接到这里”",
+  linkActivated: "链接已激活",
+  linkActivatedBanner: "链接已激活。选一条笔记。",
   cancelLink: "取消",
 
   // Toasts and errors
