@@ -1,9 +1,9 @@
+import { featureConfigured } from "@/lib/feature-models";
 import { NextResponse } from "next/server";
 import { notebookAccess } from "@/lib/collab";
 import { linkScanHeld, linkScanRunsLeft, LINK_SCAN_RUNS_PER_MONTH, scanProject } from "@/lib/connect";
 import { db } from "@/lib/db";
 import { currentLang, serverT } from "@/lib/i18n/server";
-import { kimiConfigured } from "@/lib/kimi";
 import { ndjsonHeartbeat, ndjsonWriter } from "@/lib/ndjson";
 
 // Two passes over whole documents, for several documents (lib/connect.ts).
@@ -32,7 +32,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ notebookId: st
 // line as each document's scan starts, then the result line (or {error}).
 export async function POST(req: Request, ctx: { params: Promise<{ notebookId: string }> }) {
   const t = await serverT();
-  if (!kimiConfigured()) {
+  if (!(await featureConfigured("connect"))) {
     return NextResponse.json({ error: t("api.deriveNeedsKey") }, { status: 503 });
   }
   const { notebookId } = await ctx.params;

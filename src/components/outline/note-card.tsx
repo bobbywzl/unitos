@@ -16,6 +16,7 @@ import { PinButton } from "@/components/pin-button";
 import { Markdown } from "@/components/markdown";
 import { clipWords, markdownPreview } from "@/lib/markdown-preview";
 import { useWrittenGist } from "@/lib/gist-client";
+import { LongBody } from "@/components/long-body";
 import { useIsMergeTarget, type HandleProps } from "@/components/sortable";
 import { quoteLanded, useNoteDrop } from "@/components/use-note-drop";
 import { referenceMarkdownForDrop } from "@/components/outline/reference-drop";
@@ -26,12 +27,13 @@ import { linkMarkdown } from "@/lib/note-links";
 import { setTaskChecked } from "@/lib/note-markup";
 import { appendToBody, bodyLineOffset, editDraft, gistAsTitle, splitNote } from "@/lib/note-title";
 import { GIST_MAX_CHARS } from "@/lib/prompts/gist";
-import { searchHit } from "@/lib/search-hits";
+import { matchLine, searchHit } from "@/lib/search-hits";
 import type { CardDragEndDetail } from "@/lib/card-drag";
 import { CardDropShown, useCardDropTarget } from "@/components/outline/use-card-drop";
 import { ThinkingIndicator } from "@/components/thinking";
 import { NoteEditor } from "@/components/outline/note-editor";
 import { LinkHere } from "@/components/links/link-here";
+import { NoteLinkButton, NoteLinks } from "@/components/links/note-link-start";
 import { NoteTitleField, focusBodyEditor, useNoteParts } from "@/components/outline/note-title-field";
 import { SaveStateLabel } from "@/components/outline/save-state";
 import { carriedNoteText, useNoteDraft } from "@/components/outline/use-note-draft";
@@ -151,23 +153,6 @@ export const NoteCard = memo(function NoteCard({
     />
   );
 });
-
-/** The note's first line that holds the needle, as words (its line marker
-    and inline marks taken off), started a little before the match when the
-    match sits far into a long line; null when no line holds it. */
-function matchLine(content: string, needle: string): string | null {
-  const wanted = needle.toLowerCase();
-  for (const raw of content.split("\n")) {
-    const text = raw
-      .replace(/^\s*(?:#{1,6}|[-*+](?:\s\[[ xX]\])?|\d{1,3}[.)]|>)\s*/, "")
-      .replace(/[*_~`]+/g, "")
-      .trim();
-    const at = text.toLowerCase().indexOf(wanted);
-    if (at === -1) continue;
-    return at > 40 ? `…${text.slice(at - 20).trimStart()}` : text;
-  }
-  return null;
-}
 
 /** After the frame: the focus on `track` in the note's card (else its first
     button), when the focus fell to the page. */
@@ -976,6 +961,13 @@ const NoteCardBody = memo(function NoteCardBody({
     </div>
   );
 
+  // The link button at the card's top left corner, on hover (SPEC.md §13):
+  // the note becomes a pending link's first end.
+  const linkButton =
+    canEdit && !pending && !merging && !pane && !note.queued ? (
+      <NoteLinkButton notebookId={notebookId} noteId={note.id} words={clipWords(line, 80)} />
+    ) : null;
+
   if (floating) {
     return (
       <div
@@ -1035,10 +1027,11 @@ const NoteCardBody = memo(function NoteCardBody({
               ? t("outline.holdToMerge")
               : undefined)
         }
-        className={`group/edit flex flex-col pointer-coarse:has-[[data-note-assistant]]:overflow-y-auto ${pane ? "outline-2 -outline-offset-2" : "rounded-2xl bg-card shadow-soft outline-2"} ${
+        className={`group/edit relative flex flex-col pointer-coarse:has-[[data-note-assistant]]:overflow-y-auto ${pane ? "outline-2 -outline-offset-2" : "rounded-2xl bg-card shadow-soft outline-2"} ${
           cardDrop.over || isMergeTarget ? "outline-sage-500" : "outline-clay-400"
         } ${PADDING[variant]}${dropRing}`}
       >
+        {linkButton}
         {header}
         {dropError && <p className="mt-1 text-[11px] text-red-500">{dropError}</p>}
         {noteDrop.reading && <p className="mt-1 text-[11px] text-sand-600">{t("api.imageReading", { name: noteDrop.reading })}</p>}
@@ -1104,13 +1097,24 @@ const NoteCardBody = memo(function NoteCardBody({
               notebookId={notebookId}
               noteId={note.id}
               draft={draft}
-              onApply={setDraft}
+              onApply={(next, quotes) => {
+                setDraft(next);
+                // The change's new quotes become sources of the note, as a
+                // quote dropped into the open editor does (takeQuote).
+                for (const quote of quotes ?? []) {
+                  void commands
+                    .attachSource(note.id, quote)
+                    .then((ids) => sitting.current.push(...ids))
+                    .catch(() => {});
+                }
+              }}
               className="ml-auto [&.flex-col]:mt-0.5 [&.flex-col]:basis-full"
             />
           )}
         </div>
         {/* The author and the replies stay under the open note: the editor
             is the open note for an editor. */}
+        <NoteLinks links={note.links} className="mt-2 shrink-0" />
         {opensInEditor && (
           <div data-no-drag className="mt-1.5 shrink-0">
             {author && (
@@ -1223,6 +1227,7 @@ const NoteCardBody = memo(function NoteCardBody({
               : undefined)
       }
     >
+      {linkButton}
       {header}
       {dropError && <p className="mt-1 text-[11px] text-red-500">{dropError}</p>}
       {noteDrop.reading && <p className="mt-1 text-[11px] text-sand-600">{t("api.imageReading", { name: noteDrop.reading })}</p>}
@@ -1240,8 +1245,11 @@ const NoteCardBody = memo(function NoteCardBody({
               <Highlight text={title} needle={hit} />
             </h3>
           )}
-          {/* A checklist item's box ticks without opening the editor. */}
+          {/* A checklist item's box ticks without opening the editor. A long
+              body opens on a preview with More (long-body.tsx); a pending
+              note in the tray keeps its own three lines. */}
           {parts.body.trim() !== "" && (
+            <LongBody whole={Boolean(hit) || clamp}>
             <Markdown
               breaks
               highlight={hit}
@@ -1267,7 +1275,9 @@ const NoteCardBody = memo(function NoteCardBody({
             >
               {parts.body}
             </Markdown>
+            </LongBody>
           )}
+          <NoteLinks links={note.links} className="mt-1.5" />
           {author && (
             <div className="mt-1.5">
               <span className="inline-flex max-w-40 items-center gap-1 text-[11px] text-sand-600" data-tip={author.name}>

@@ -48,6 +48,16 @@ const PAGES: Page[] = [
     ],
   },
   {
+    href: "/admin/visits",
+    label: "admin.visits",
+    sections: [
+      { id: "last", label: "admin.visitsLast" },
+      { id: "back", label: "admin.visitsBack" },
+      { id: "stopped", label: "admin.visitsStopped" },
+      { id: "repeat", label: "admin.visitsRepeat" },
+    ],
+  },
+  {
     href: "/admin/funnel",
     label: "admin.funnel",
     sections: [

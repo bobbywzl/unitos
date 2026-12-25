@@ -1,5 +1,6 @@
 "use client";
 
+import { NoteSelectionLink } from "@/components/links/note-link-start";
 import { TOUCH_HIT } from "@/components/outline/touch-hit";
 import { useEditingNotes } from "@/components/outline/editing-notes";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
@@ -118,6 +119,7 @@ export function Outline({ notebook }: { notebook: NotebookView }) {
 
   return (
     <div className="flex flex-col">
+      <NoteSelectionLink notebookId={notebook.id} />
       <div inert={behind} className="mb-2 flex flex-wrap items-baseline gap-3.5">
         <h1 className="text-[38px]">{notebook.title}</h1>
         {/* The tray's queue head (SPEC.md §6): the count, and Accept all.

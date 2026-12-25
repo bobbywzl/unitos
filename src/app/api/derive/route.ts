@@ -64,6 +64,7 @@ import { currentLang, serverT } from "@/lib/i18n/server";
 import { checkOutput, flagOutput, quotesAsText } from "@/lib/derive/check";
 import { gatewayHeaders } from "@/lib/gateway";
 import { kimiConfigured, WEB_SEARCH_MAX_USES } from "@/lib/kimi";
+import { claudeConfigured } from "@/lib/claude";
 import { NO_WEB_MESSAGE, retryCalls, webCall, WebSources } from "@/lib/web-search";
 import { resolveModelId } from "@/lib/models";
 import { promptTemplates } from "@/lib/prompts";
@@ -294,7 +295,8 @@ export async function POST(req: Request) {
 async function handle(req: Request, t: TFunc) {
   // Visualize's time budget counts from here: the host's maxDuration does.
   const startedAt = Date.now();
-  if (!kimiConfigured()) {
+  // The tools run on Claude while GLM is off; either key turns them on.
+  if (!kimiConfigured() && !claudeConfigured()) {
     return NextResponse.json({ error: t("api.deriveNeedsKey") }, { status: 503 });
   }
 

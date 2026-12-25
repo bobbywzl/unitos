@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { authEnabled, currentUser } from "@/lib/auth";
 import { peopleByIds, roleOf } from "@/lib/collab";
 import { db } from "@/lib/db";
+import { noteLinksOf } from "@/lib/links/note-links";
 import type { NotebookView, SectionView } from "@/lib/types";
 import { BackToReader } from "@/components/back-to-reader";
 import { FeedbackHeaderButton } from "@/components/feedback-button";
@@ -58,6 +59,14 @@ export default async function NotesPage(props: {
   const myRole = authEnabled() ? roleOf(notebook, user) : "owner";
   if (!myRole) notFound();
 
+  // The links each note is an end of (SPEC.md §13).
+  const noteLinks = await noteLinksOf(
+    notebook.id,
+    notebook.sections.flatMap((s) =>
+      s.notes.map((n) => ({ id: n.id, content: n.content, documentId: n.documentId, annotation: s.hidden, sources: n.sources })),
+    ),
+    new Map(notebook.documents.map((nd) => [nd.document.id, nd.document.title])),
+  );
   const toView = (s: (typeof notebook.sections)[number]): SectionView => ({
     id: s.id,
     title: s.title,
@@ -89,6 +98,7 @@ export default async function NotesPage(props: {
         resolvedById: r.resolvedById,
         createdAt: r.createdAt.toISOString(),
       })),
+      ...(noteLinks.has(n.id) ? { links: noteLinks.get(n.id) } : {}),
     })),
     children: [],
   });

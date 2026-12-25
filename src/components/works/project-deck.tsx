@@ -164,7 +164,7 @@ export function ProjectDeck({
   const arrow =
     "absolute top-1/2 z-[1100] hidden size-10 -translate-y-1/2 items-center justify-center rounded-full bg-card text-sand-700 shadow-lift transition-colors hover:bg-clay-100 hover:text-clay-800 sm:flex";
   return (
-    <div ref={boxRef} className="relative mx-[calc(50%-50vw)]" data-project-deck data-deck-fill={fill ? "" : undefined}>
+    <div ref={boxRef} className="relative isolate mx-[calc(50%-50vw)]" data-project-deck data-deck-fill={fill ? "" : undefined}>
       <ul
         ref={rowRef}
         aria-label={label}

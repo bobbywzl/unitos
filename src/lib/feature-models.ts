@@ -9,7 +9,8 @@ import {
   GIST_MODEL,
   GRAMMAR_MODEL,
   GLM_5_3,
-  GLM_5_3_FLASH,
+  GLM_ROUTING,
+  READING_MODEL,
   KIMI_K3,
   MERGE_MODEL,
   PARSE_MODEL,
@@ -29,6 +30,7 @@ import {
   VOICE_CLEAN_MODEL,
   CONVERSATION_TITLE_MODEL,
   LINK_TITLE_MODEL,
+  FEEDBACK_REPLY_MODEL,
   SPEAKER_VOICES_MODEL,
   VOICE_MODEL,
   ORGANIZE_MODEL,
@@ -71,6 +73,7 @@ export type Feature =
   | "starter"
   | "conversation-title"
   | "link-title"
+  | "feedback"
   | "visualize"
   | "assistant"
   | "act"
@@ -114,13 +117,14 @@ export const FEATURE_DEFAULTS: Record<Feature, string> = {
   starter: STARTER_MODEL,
   "conversation-title": CONVERSATION_TITLE_MODEL,
   "link-title": LINK_TITLE_MODEL,
+  feedback: FEEDBACK_REPLY_MODEL,
   visualize: VISUALIZE_MODEL,
   assistant: DERIVATION_MODEL.SYNTHESIS,
   act: DERIVATION_MODEL.SYNTHESIS,
   web: WEB_SEARCH_MODEL,
   vision: VISION_MODEL,
   "svg-chart": SVG_CHART_MODEL,
-  glossary: GLM_5_3_FLASH,
+  glossary: READING_MODEL,
   contents: CONTENTS_MODEL,
   skeleton: SKELETON_MODEL,
   stitch: STITCH_MODEL,
@@ -138,13 +142,15 @@ export const FEATURE_DEFAULTS: Record<Feature, string> = {
 /** The model a feature falls back to when its default's client has no key:
     the assistant ran on GLM 5.3 before Gemini 3.8 Flash, and keeps running
     there on a deploy with no Gemini key rather than turning off. */
-const FEATURE_FALLBACKS: Partial<Record<Feature, string>> = {
-  assistant: GLM_5_3,
-  act: GLM_5_3,
-  // Save as note and the note's assistant are assistant surfaces too.
-  organize: GLM_5_3,
-  "note-assistant": GLM_5_3,
-};
+const FEATURE_FALLBACKS: Partial<Record<Feature, string>> = GLM_ROUTING
+  ? {
+      assistant: GLM_5_3,
+      act: GLM_5_3,
+      // Save as note and the note's assistant are assistant surfaces too.
+      organize: GLM_5_3,
+      "note-assistant": GLM_5_3,
+    }
+  : {};
 
 /** The order the admin page lists the features in: the reader's tools, the
     assistant, the readings, the import. */
@@ -168,6 +174,7 @@ export const FEATURE_ORDER: Feature[] = [
   "starter",
   "conversation-title",
   "link-title",
+  "feedback",
   "find",
   "ask",
   "formalize",
@@ -263,12 +270,22 @@ export async function featureModelId(feature: Feature): Promise<string> {
   // it. A call outside a request (cron) reads English and keeps its model.
   if (KIMI_ROUTING && (await currentLang()) === "zh" && modelConfigured(KIMI_K3)) return KIMI_K3;
   const row = (await rows())[feature];
-  // A row that names a Gemini id while Gemini is off (GEMINI_ROUTING) gives
-  // way to the feature's default: Gemini would refuse the call.
-  if (row && !(isGeminiId(row) && !GEMINI_ROUTING)) return row;
+  // A row that names a Gemini id while Gemini is off (GEMINI_ROUTING), or a
+  // GLM or Kimi id while that one is off (GLM_ROUTING, KIMI_ROUTING), gives
+  // way to the feature's default: the provider would refuse the call.
+  if (row && !routedOff(row)) return row;
   const id = FEATURE_DEFAULTS[feature];
   const fallback = FEATURE_FALLBACKS[feature];
   return fallback && !modelConfigured(id) ? fallback : id;
+}
+
+/** The id's provider is switched off in lib/derive/config.ts. A GLM id
+    needs Kimi too when Z.ai has no key: it resolves to Kimi K3. */
+export function routedOff(id: string): boolean {
+  if (isGeminiId(id)) return !GEMINI_ROUTING;
+  if (isGlmModel(id)) return !GLM_ROUTING;
+  if (id.startsWith("kimi-")) return !KIMI_ROUTING;
+  return false;
 }
 
 /** The feature a call that carries a picture runs as: the feature itself
@@ -281,12 +298,14 @@ export async function pictureFeature(feature: Feature): Promise<Feature> {
 // The models a failed call runs again on, in order: the first with its key
 // that is not the one that failed. A call that carries a picture needs a
 // model that reads pictures (Gemini, Claude, Kimi); a text call takes GLM
-// first, the cheapest.
+// first, the cheapest, while GLM_ROUTING is on. With GLM, Kimi, and Gemini
+// off, a failed Claude call runs again on the other Claude: Haiku 5.5, then
+// Sonnet 5.5.
 // Gemini's ids stay in the lists: while GEMINI_ROUTING is off, they have no
 // key (modelConfigured) and are passed over. Claude Haiku 5.5 reads pictures
 // too, after Sonnet, which reads small print better.
 const PICTURE_FALLBACKS = [GEMINI_FLASH, CLAUDE_SONNET_5_5, CLAUDE_HAIKU_5_5, ...(KIMI_ROUTING ? [KIMI_K3] : [])];
-const TEXT_FALLBACKS = [GLM_5_3, ...(KIMI_ROUTING ? [KIMI_K3] : []), GEMINI_FLASH, CLAUDE_HAIKU_5_5, CLAUDE_SONNET_5_5];
+const TEXT_FALLBACKS = [...(GLM_ROUTING ? [GLM_5_3] : []), ...(KIMI_ROUTING ? [KIMI_K3] : []), GEMINI_FLASH, CLAUDE_HAIKU_5_5, CLAUDE_SONNET_5_5];
 
 /** The model a streamed call runs again on when its model failed before
     any text came (a provider's outage, its balance spent: Moonshot refused

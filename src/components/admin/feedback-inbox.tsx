@@ -3,7 +3,22 @@
 import { useState } from "react";
 import { useLang, useT } from "@/components/lang-provider";
 import { useRouter } from "@/lib/held-router";
+import { feedbackFileUrl, fileSizeLabel } from "@/lib/feedback/limits";
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
+
+// One file on feedback (SPEC.md §18): a file, a PDF, or a screen recording.
+export type FeedbackFileItem = { id: string; name: string; mimeType: string; size: number };
+
+// One entry of the conversation after the first message: a later message of
+// the sender, or a reply of the assistant.
+export type FeedbackTurnItem = {
+  role: "user" | "assistant";
+  text: string;
+  images: string[];
+  files: FeedbackFileItem[];
+  links: string[];
+  at: string;
+};
 
 // One reply the admin sent: a notification of kind "feedback" to the account
 // that sent the feedback (SPEC.md §18). dismissed = the account took it off its
@@ -22,6 +37,10 @@ export type FeedbackItem = {
   // Photos (ImageAsset ids) and links on the feedback (SPEC.md §18).
   images: string[];
   links: string[];
+  // Files on the first message, and the conversation after it. Feedback
+  // from before these existed has none.
+  files: FeedbackFileItem[];
+  thread: FeedbackTurnItem[];
   page: string | null;
   userAgent: string | null;
   status: string;
@@ -48,6 +67,55 @@ const VALUE_LABELS: Record<string, TKey> = {
 function valueLabel(t: TFunc, value: string): string {
   const key = VALUE_LABELS[value];
   return key ? t(key) : value;
+}
+
+/** The photos, the files and the links of one message. A photo opens whole;
+    a screen recording plays in place; any other file opens or downloads. */
+function Attached({ images, files, links, t }: { images: string[]; files: FeedbackFileItem[]; links: string[]; t: TFunc }) {
+  return (
+    <>
+      {images.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {images.map((id, i) => (
+            <a key={id} href={`/api/images/${id}`} target="_blank" rel="noreferrer" data-tip={t("admin.feedbackPhoto", { n: i + 1 })}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/api/images/${id}`} alt={t("admin.feedbackPhoto", { n: i + 1 })} className="max-h-40 rounded-lg border border-line" />
+            </a>
+          ))}
+        </div>
+      )}
+      {files.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-start gap-2" data-feedback-files>
+          {files.map((file) =>
+            file.mimeType.startsWith("video/") ? (
+              <video key={file.id} src={feedbackFileUrl(file.id)} controls preload="metadata" className="max-h-64 max-w-full rounded-lg border border-line" />
+            ) : (
+              <a
+                key={file.id}
+                href={feedbackFileUrl(file.id)}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-clay-700 hover:text-clay-800"
+              >
+                {file.name} · {fileSizeLabel(file.size)}
+              </a>
+            ),
+          )}
+        </div>
+      )}
+      {links.length > 0 && (
+        <ul className="mt-2 space-y-0.5">
+          {links.map((link) => (
+            <li key={link} className="truncate text-xs">
+              <a href={link} target="_blank" rel="noreferrer" className="text-clay-700 underline hover:text-clay-800">
+                {link}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
 }
 
 export function FeedbackInbox({ items }: { items: FeedbackItem[] }) {
@@ -159,23 +227,19 @@ export function FeedbackInbox({ items }: { items: FeedbackItem[] }) {
                 <span className="ml-auto">{valueLabel(t, f.status)}</span>
               </div>
               <p className="mt-2 text-sm whitespace-pre-wrap">{f.message}</p>
-              {f.images.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {f.images.map((id, i) => (
-                    <a key={id} href={`/api/images/${id}`} target="_blank" rel="noreferrer" data-tip={t("admin.feedbackPhoto", { n: i + 1 })}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={`/api/images/${id}`} alt={t("admin.feedbackPhoto", { n: i + 1 })} className="max-h-40 rounded-lg border border-line" />
-                    </a>
-                  ))}
-                </div>
-              )}
-              {f.links.length > 0 && (
-                <ul className="mt-2 space-y-0.5">
-                  {f.links.map((link) => (
-                    <li key={link} className="truncate text-xs">
-                      <a href={link} target="_blank" rel="noreferrer" className="text-clay-700 underline hover:text-clay-800">
-                        {link}
-                      </a>
+              <Attached images={f.images} files={f.files} links={f.links} t={t} />
+              {f.thread.length > 0 && (
+                <ul className="mt-3 space-y-3" data-feedback-thread>
+                  {f.thread.map((turn, i) => (
+                    <li key={i} className={turn.role === "assistant" ? "border-l-2 border-line pl-3" : ""}>
+                      <div className="text-xs text-sand-600">
+                        {turn.role === "assistant" ? t("admin.feedbackAssistant") : (f.account ?? t("admin.feedbackSender"))}
+                        {turn.at && ` · ${new Date(turn.at).toLocaleString(dateLocale)}`}
+                      </div>
+                      {turn.text && (
+                        <p className={`mt-1 text-sm whitespace-pre-wrap ${turn.role === "assistant" ? "text-sand-700" : ""}`}>{turn.text}</p>
+                      )}
+                      <Attached images={turn.images} files={turn.files} links={turn.links} t={t} />
                     </li>
                   ))}
                 </ul>
