@@ -46,6 +46,8 @@ export function synthesisAskPrompt(params: {
   profile: ReaderProfileCtx;
   lang: Lang;
   scopeLabel: string;
+  // Project scope over more than one document: the rule on documents.
+  acrossDocuments?: boolean;
   question: string;
   web?: boolean;
   continued?: boolean;
@@ -107,6 +109,7 @@ export function synthesisAskPrompt(params: {
     ASSISTANT_CORE,
     beyondRule(params.web),
     CONNECTION_RULE,
+    ...(params.acrossDocuments ? [ACROSS_DOCUMENTS_RULE] : []),
     ASSISTANT_GROUNDING,
     SPECIFICITY_RULE,
     ...(files.length > 0 || imageCount > 0
@@ -127,6 +130,19 @@ export function synthesisAskPrompt(params: {
     typedLanguage(params.lang, "message"),
   ].join("\n");
 }
+
+// Project scope (SPEC.md §7): the material holds several documents, and an
+// answer that reads one of them is a wrong answer to a question about all.
+// What makes the answer checkable: each point names its document, cites a
+// block of that document, and a quotation is that block's own words.
+export const ACROSS_DOCUMENTS_RULE = [
+  "Documents: the material holds several documents. The question is about all of them unless it names one.",
+  "(a) Before you write, find what each document says on the question: every document, never only the first ones or the one the reader has open.",
+  "(b) Name the document a point comes from by its title, and cite the block of that document the point rests on. A point two documents make is one point with each document named and a block of each cited.",
+  "(c) A connection between two documents (they agree, they disagree, one explains or extends the other) cites one block of each, and says in a clause what joins them.",
+  "(d) A quotation is copied word for word from the block cited right after it: never from memory, never words of two blocks joined, never words of one document under a block of another.",
+  "(e) A document that says nothing on the question is left out, unless the message asks about every document: then say in a few words that it says nothing on it.",
+].join("\n");
 
 // A surface that takes no actions (the phone page): the message says where a change runs.
 const ACT_ELSEWHERE_LINE =
