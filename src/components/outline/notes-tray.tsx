@@ -7,6 +7,7 @@ import { useEditingNotes } from "@/components/outline/editing-notes";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { dropCardOn, type CardDragEndDetail } from "@/lib/card-drag";
 import { isImeKey } from "@/lib/ime";
+import { useSidebarSearch } from "@/lib/sidebar-search";
 import { hasQuoteDrag, quoteMarkdown, readQuoteDrag, type QuoteDrag } from "@/lib/quote-drag";
 import type { NoteView, SectionView } from "@/lib/types";
 import { ChevronDownIcon, ChevronRightIcon, MaximizeIcon, PlusIcon } from "@/components/icons";
@@ -83,7 +84,9 @@ export function NotesTray({
   useEffect(() => onScreen.set(visible), [onScreen, visible]);
   // The field takes every key at once; the list follows a moment later
   // (useDeferredValue), so typing never waits for the list.
-  const [typed, setQuery] = useState("");
+  // The sidebar's one search: the Annotations tab reads the same words
+  // (lib/sidebar-search.ts).
+  const [typed, setQuery] = useSidebarSearch(actions.notebookId);
   const query = useDeferredValue(typed);
   // An editor opening or closing redraws the search's list (noteMatches).
   useEditingNotes();

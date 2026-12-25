@@ -8,9 +8,16 @@ import { referenceContent, type AnnotationReference } from "@/lib/annotation-ref
 import { ANNOTATION_KIND_KEY, annotationKindColor } from "@/lib/annotations/kind";
 import type { TKey } from "@/lib/i18n/dictionaries";
 import { markdownPreview } from "@/lib/markdown-preview";
+<<<<<<< HEAD
 import { useGist, useWrittenGist } from "@/lib/gist-client";
 import { gistAsTitle } from "@/lib/note-title";
 import { LongBody } from "@/components/long-body";
+=======
+import { useGist } from "@/lib/gist-client";
+import { annotationTexts } from "@/lib/annotations/search";
+import { matchLine, searchHit } from "@/lib/search-hits";
+import { Highlight } from "@/components/highlight";
+>>>>>>> origin/main
 import { stripSimplifyMarkers } from "@/lib/sentences";
 import { requestConversation } from "@/lib/assistant/open-conversation";
 import { useCollab } from "@/components/collab/collab-context";
@@ -68,7 +75,7 @@ export { AnnotationKindIcon };
 // The conversation continued from a tool's output (SPEC.md §21), under the
 // output: the reader's messages as chat bubbles, the assistant's as markdown
 // — the same shapes as the card beside the article. Nothing scrolls inside.
-export function ToolConversation({ turns }: { turns: AnnotationItem["conversation"] }) {
+export function ToolConversation({ turns, search }: { turns: AnnotationItem["conversation"]; search?: string }) {
   const t = useT();
   if (turns.length === 0) return null;
   return (
@@ -77,11 +84,11 @@ export function ToolConversation({ turns }: { turns: AnnotationItem["conversatio
       {turns.map((message, i) =>
         message.role === "user" ? (
           <p key={i} className="ml-6 self-end rounded-2xl bg-clay-100 px-3 py-1.5 text-[12.5px] text-clay-800">
-            {message.content}
+            <Highlight text={message.content} needle={searchHit(search)} />
           </p>
         ) : (
           <div key={i} className="text-[13px]">
-            <Markdown>{message.content}</Markdown>
+            <Markdown highlight={searchHit(search)}>{message.content}</Markdown>
           </div>
         ),
       )}
@@ -174,6 +181,7 @@ export function AnnotationCard({
   showKind = false,
   jumpNotebookId,
   notebookId = jumpNotebookId,
+  search,
   children,
 }: {
   annotation: AnnotationItem;
@@ -191,6 +199,9 @@ export function AnnotationCard({
   jumpNotebookId?: string;
   /** The project: the quote symbol in the head jumps to the anchored words. */
   notebookId?: string;
+  /** The search the annotation was found by: a collapsed row shows the line
+      that holds the first match, the match lit (lib/search-hits.ts). */
+  search?: string;
   children: React.ReactNode;
 }) {
   const t = useT();
@@ -202,6 +213,14 @@ export function AnnotationCard({
   const droppable = useCardDropOpen();
   const collapsed = view.isCollapsed(annotation.id);
   const gist = useGist(annotation.id, annotation.gist, summary, collapsed);
+  const hit = searchHit(search);
+  let found: string | null = null;
+  if (hit && collapsed) {
+    for (const text of annotationTexts(annotation)) {
+      found = matchLine(text, hit, true);
+      if (found) break;
+    }
+  }
   const collapseLabel = collapsed ? t("outline.expandAnnotation") : t("outline.collapseAnnotation");
   const { sourceId } = annotation;
   const toggle = view.toggle;
@@ -288,7 +307,13 @@ export function AnnotationCard({
             }
             className="min-w-0 flex-1 text-left text-[13px] leading-[18px] text-sand-800 hover:text-clay-800"
           >
-            <WordLine text={gist} />
+            {found ? (
+              <span className="block truncate">
+                <Highlight text={found} needle={hit} />
+              </span>
+            ) : (
+              <WordLine text={gist} />
+            )}
           </button>
         )}
         {collapsed && annotation.figureLabel && (
@@ -340,6 +365,7 @@ export function AnnotationCard({
     tool's output, and, once the anchor is gone, what the annotation was
     anchored to. The anchored words themselves are the quote symbol in the
     card's head. */
+<<<<<<< HEAD
 export function AnnotationBody({ annotation: a }: { annotation: AnnotationItem }) {
   // A long body opens on a preview with More (long-body.tsx), under its
   // gist: one line that says what the body says (SPEC.md §6), asked for once
@@ -361,7 +387,11 @@ export function AnnotationBody({ annotation: a }: { annotation: AnnotationItem }
 }
 
 function AnnotationText({ annotation: a }: { annotation: AnnotationItem }) {
+=======
+export function AnnotationBody({ annotation: a, search }: { annotation: AnnotationItem; search?: string }) {
+>>>>>>> origin/main
   const t = useT();
+  const hit = searchHit(search);
   const lost =
     a.orphaned && a.quotedText && a.quotedText !== a.content ? (
       <p className="mt-2 line-clamp-2 border-l-2 border-red-300 pl-2 text-xs text-sand-500">
@@ -372,7 +402,9 @@ function AnnotationText({ annotation: a }: { annotation: AnnotationItem }) {
     case "highlight":
       return (
         <>
-          <p className="text-[13px]">{a.content}</p>
+          <p className="text-[13px]">
+            <Highlight text={a.content} needle={hit} />
+          </p>
           {lost}
         </>
       );
@@ -380,7 +412,7 @@ function AnnotationText({ annotation: a }: { annotation: AnnotationItem }) {
       return (
         <>
           <div className="text-[13px]">
-            <Markdown>{a.content}</Markdown>
+            <Markdown highlight={hit}>{a.content}</Markdown>
           </div>
           {lost}
         </>
@@ -389,9 +421,9 @@ function AnnotationText({ annotation: a }: { annotation: AnnotationItem }) {
       return (
         <>
           <div className="text-[13px]">
-            <Markdown>{stripSimplifyMarkers(a.content)}</Markdown>
+            <Markdown highlight={hit}>{stripSimplifyMarkers(a.content)}</Markdown>
           </div>
-          <ToolConversation turns={a.conversation} />
+          <ToolConversation turns={a.conversation} search={search} />
           {lost}
         </>
       );
@@ -407,7 +439,7 @@ function AnnotationText({ annotation: a }: { annotation: AnnotationItem }) {
           )}
           {/* The whole conversation, nothing to scroll inside the card. */}
           <div className="text-[13px]">
-            <Markdown>{a.content}</Markdown>
+            <Markdown highlight={hit}>{a.content}</Markdown>
           </div>
           {lost}
         </>
@@ -416,9 +448,9 @@ function AnnotationText({ annotation: a }: { annotation: AnnotationItem }) {
       return (
         <>
           <div className="text-[13px]">
-            <Markdown>{a.content}</Markdown>
+            <Markdown highlight={hit}>{a.content}</Markdown>
           </div>
-          <ToolConversation turns={a.conversation} />
+          <ToolConversation turns={a.conversation} search={search} />
           {lost}
         </>
       );

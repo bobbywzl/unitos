@@ -713,6 +713,23 @@ mark[data-held] {
   --tw-prose-td-borders: var(--sand-200);
 }
 
+/* AI output (an assistant answer, a tool's card; markdown.tsx): every line of
+   text stands at a line height of 1.5 or more. Paragraphs and list items take
+   the typography plugin's 1.71; its headings (1.2 to 1.56) are raised here,
+   and a table's cells are held at 1.5. Bullets stand apart, so an answer in
+   short bullets reads as separate points. A note keeps its own rhythm. */
+.ai-prose :where(h1, h2, h3, h4, h5, h6, th, td) {
+  line-height: 1.5;
+}
+.ai-prose :where(ul, ol) > li {
+  margin-top: 0.5em;
+  margin-bottom: 0.5em;
+}
+.ai-prose :where(ul, ol) > li > :where(ul, ol) {
+  margin-top: 0.5em;
+  margin-bottom: 0;
+}
+
 /* A note's text, on display and in the editor: one size and line height, so
    the note keeps its shape when the editor opens and when Done closes it. The
    display side is prose-sm (markdown.tsx); the editor's textarea and the copy
@@ -1314,6 +1331,161 @@ table[data-head="shift"] > * > tr[data-head-row] > * {
 /* EQUATION blocks: KaTeX display math, scrollable when wide. */
 .equation-block .katex-display {
   margin: 0;
+}
+
+/* A formula in an answer or a note (components/markdown-math-view.tsx): in
+   the sentence, or on lines of its own, scrollable when wide. */
+.md-math-display {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.15rem 0;
+}
+.md-math-display .katex-display {
+  margin: 0.5rem 0;
+}
+.prose .md-math .katex {
+  font-size: 1.08em;
+}
+
+/* Code inside a sentence: a soft pill, no backticks around it. */
+.prose :not(pre) > code {
+  padding: 0.1em 0.35em;
+  border-radius: 6px;
+  background: var(--sand-200);
+  font-weight: 500;
+}
+.prose :not(pre) > code::before,
+.prose :not(pre) > code::after {
+  content: none;
+}
+
+/* A code box (components/markdown-rich.tsx): the language and Copy in the
+   head, the code in syntax colors under it. One set of tokens, light and
+   dark. */
+.code-box {
+  --code-bg: var(--sand-100);
+  --code-keyword: #8a4a9e;
+  --code-string: #4f7a3a;
+  --code-number: #a85a24;
+  --code-title: #2f6aa8;
+  --code-comment: var(--sand-500);
+  margin: 0.6rem 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--code-bg);
+  overflow: hidden;
+}
+.dark .code-box {
+  --code-bg: #1d1916;
+  --code-keyword: #cf9be0;
+  --code-string: #a8cf8e;
+  --code-number: #eda972;
+  --code-title: #8cbcf0;
+}
+.code-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2rem;
+  padding: 0 0.35rem 0 0.8rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--sand-600);
+  font-size: 0.75rem;
+}
+.code-box-copy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 8px;
+  color: var(--sand-600);
+}
+.code-box-copy:hover {
+  background: var(--sand-200);
+  color: var(--ink);
+}
+.code-box pre {
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  overflow-x: auto;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  tab-size: 2;
+}
+.code-box code {
+  font: inherit;
+  white-space: pre;
+}
+.code-box .hljs-comment,
+.code-box .hljs-quote,
+.code-box .hljs-meta {
+  color: var(--code-comment);
+  font-style: italic;
+}
+.code-box .hljs-keyword,
+.code-box .hljs-selector-tag,
+.code-box .hljs-built_in,
+.code-box .hljs-type,
+.code-box .hljs-tag,
+.code-box .hljs-name {
+  color: var(--code-keyword);
+}
+.code-box .hljs-string,
+.code-box .hljs-regexp,
+.code-box .hljs-addition,
+.code-box .hljs-attr,
+.code-box .hljs-attribute {
+  color: var(--code-string);
+}
+.code-box .hljs-number,
+.code-box .hljs-literal,
+.code-box .hljs-symbol,
+.code-box .hljs-bullet,
+.code-box .hljs-deletion,
+.code-box .hljs-variable,
+.code-box .hljs-template-variable {
+  color: var(--code-number);
+}
+.code-box .hljs-title,
+.code-box .hljs-section,
+.code-box .hljs-selector-id,
+.code-box .hljs-selector-class {
+  color: var(--code-title);
+}
+
+/* A picture the assistant drew in an answer: on white in both themes, as
+   it was drawn; a click opens it large. */
+.md-picture {
+  display: block;
+  width: 100%;
+  margin: 0.6rem 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.md-picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0;
+}
+.md-picture-wait {
+  height: 9rem;
+  background: var(--sand-200);
+  cursor: default;
+  animation: md-picture-wait 1.6s ease-in-out infinite;
+}
+@keyframes md-picture-wait {
+  50% {
+    opacity: 0.5;
+  }
 }
 
 /* The reading column: airy, book-like, ~80 characters at 17px (design 1a). */

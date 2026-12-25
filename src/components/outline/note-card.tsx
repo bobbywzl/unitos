@@ -27,7 +27,7 @@ import { linkMarkdown } from "@/lib/note-links";
 import { setTaskChecked } from "@/lib/note-markup";
 import { appendToBody, bodyLineOffset, editDraft, gistAsTitle, splitNote } from "@/lib/note-title";
 import { GIST_MAX_CHARS } from "@/lib/prompts/gist";
-import { searchHit } from "@/lib/search-hits";
+import { matchLine, searchHit } from "@/lib/search-hits";
 import type { CardDragEndDetail } from "@/lib/card-drag";
 import { CardDropShown, useCardDropTarget } from "@/components/outline/use-card-drop";
 import { ThinkingIndicator } from "@/components/thinking";
@@ -152,23 +152,6 @@ export const NoteCard = memo(function NoteCard({
     />
   );
 });
-
-/** The note's first line that holds the needle, as words (its line marker
-    and inline marks taken off), started a little before the match when the
-    match sits far into a long line; null when no line holds it. */
-function matchLine(content: string, needle: string): string | null {
-  const wanted = needle.toLowerCase();
-  for (const raw of content.split("\n")) {
-    const text = raw
-      .replace(/^\s*(?:#{1,6}|[-*+](?:\s\[[ xX]\])?|\d{1,3}[.)]|>)\s*/, "")
-      .replace(/[*_~`]+/g, "")
-      .trim();
-    const at = text.toLowerCase().indexOf(wanted);
-    if (at === -1) continue;
-    return at > 40 ? `…${text.slice(at - 20).trimStart()}` : text;
-  }
-  return null;
-}
 
 /** After the frame: the focus on `track` in the note's card (else its first
     button), when the focus fell to the page. */

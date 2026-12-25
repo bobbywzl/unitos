@@ -53,6 +53,8 @@ import { sniffOfficeFile } from "@/lib/parse/office";
 // with a route module.
 export { isZipBytes, sniffOfficeFile } from "@/lib/parse/office";
 import { parseSlides, type SlideImageStore } from "@/lib/parse/slides";
+import { followRows, moveAnchors } from "@/lib/reparse/apply";
+import { carriedIds as carriedRowIds, mapBlocks, withCarried } from "@/lib/reparse/map";
 import { parseSheetsFile } from "@/lib/parse/sheets";
 import {
   restoreSlidePictures,
@@ -1065,7 +1067,7 @@ export type ReparseOptions = {
   replaceEdits?: boolean;
 };
 
-// Re-parse from stored bytes or source URL. Block ids change; anchors re-resolve by quote (SPEC.md §5).
+// Re-parse from stored bytes or source URL. Block ids change; every anchor moves through the parse map (SPEC.md §5, Through a re-parse).
 // A re-parse never changes Document.font: the reader may have picked one.
 // It does set Document.columnWidth: the page's width is the page's fact.
 // The images the last parse captured go; the new parse's take their place —
@@ -1075,9 +1077,9 @@ export type ReparseOptions = {
 // Import PDF judged it wrong: "article" parses the stored bytes to text blocks;
 // "handwritten" rebuilds the PAGE blocks (the caller starts conversion).
 // Without `as`, a document keeps its shape.
-// An import (SPEC.md §29) re-parses into rich text: a new row keeps the id of
-// an old row with the same type and words, in order, so the anchors on it
-// stay exact and the rest move by quote; the text it replaces stays as the
+// An import (SPEC.md §29) re-parses into rich text: a new row that is one
+// old row read again keeps that row's id, and every anchor moves through
+// the parse map (lib/reparse/map.ts; SPEC.md §5); the text it replaces stays as the
 // version "Before re-parse", the new text as "Imported"; one history entry,
 // no row history. An import edited since it was imported re-parses only with
 // the reader's yes (replaceEdits), else ImportEditedError — the silent runs
@@ -1131,7 +1133,7 @@ export async function reparseDocument(
     const oldBlocks = await db.block.findMany({
       where: { documentId },
       orderBy: { order: "asc" },
-      select: { id: true, text: true },
+      select: { id: true, type: true, text: true },
     });
     await db.$transaction(async (tx) => {
       await tx.block.deleteMany({ where: { documentId } });
@@ -1150,8 +1152,10 @@ export async function reparseDocument(
       const newBlocks = await tx.block.findMany({
         where: { documentId },
         orderBy: { order: "asc" },
-        select: { id: true, text: true },
+        select: { id: true, type: true, text: true },
       });
+      // Every anchor moves to its new row now (lib/reparse/apply.ts).
+      await moveAnchors(tx, documentId, oldBlocks, newBlocks);
       const carried = carryContents(document.contents, oldBlocks, newBlocks);
       await tx.document.update({
         where: { id: documentId },
@@ -1314,7 +1318,7 @@ export async function reparseDocument(
   const oldBlocks = await db.block.findMany({
     where: { documentId },
     orderBy: { order: "asc" },
-    select: { id: true, text: true },
+    select: { id: true, type: true, text: true, page: true, region: true },
   });
   await db.$transaction(
     async (tx) => {
@@ -1343,8 +1347,12 @@ export async function reparseDocument(
       const newBlocks = await tx.block.findMany({
         where: { documentId },
         orderBy: { order: "asc" },
-        select: { id: true, text: true },
+        select: { id: true, type: true, text: true, page: true, region: true },
       });
+      // Every anchor moves to its new row now (lib/reparse/apply.ts). A
+      // document that was an import, or handwritten pages, had other rows:
+      // its anchors find their words by quote on the next open.
+      if (!wasImport && !document.handwritten) await moveAnchors(tx, documentId, oldBlocks, newBlocks);
       // The blocks are new, so the contents' and the skeleton's block ids are
       // stale: the contents carry onto the new blocks by their text (SPEC.md
       // §26) — cleared only when too few parts carry, so the next open of
@@ -1507,8 +1515,8 @@ function withCarriedIds(doc: RichNode, ids: Map<string, string>): RichNode {
 
 /** An import's re-parse, written in one transaction: the text it replaces
     kept as "Before re-parse", the new figure media (the old stay for the
-    versions), the rows synced in bulk with the carried ids (anchors on a
-    carried row stay exact; the rest move by quote), the new text kept as
+    versions), the rows synced in bulk with the carried ids (every anchor
+    moves through the parse map), the new text kept as
     "Imported", and one history entry. */
 async function reparseImport(
   document: Document,
@@ -1530,9 +1538,15 @@ async function reparseImport(
   const oldRows = await db.block.findMany({
     where: { documentId },
     orderBy: { order: "asc" },
-    select: { id: true, type: true, text: true },
+    select: { id: true, type: true, text: true, page: true, region: true },
   });
-  const richText = withCarriedIds(converted.richText, carriedIds(oldRows, deriveBlocks(converted.richText)));
+  // The map from the old rows to the new (lib/reparse/map.ts): a new row
+  // that is one old row read again takes its id, and every anchor moves
+  // through the map in the save.
+  const parsed = mapBlocks(oldRows, deriveBlocks(converted.richText));
+  const carried = carriedRowIds(parsed);
+  const map = withCarried(parsed, carried);
+  const richText = withCarriedIds(converted.richText, carried);
   await db.$transaction(
     async (tx) => {
       if (wasImport) await keepTextBeforeReparse(tx, documentId, data.baseRev, data.t("api.reparseVersionName"));
@@ -1544,6 +1558,7 @@ async function reparseImport(
         baseRev: data.baseRev,
         richText,
         bulk: true,
+        reparse: map,
       });
       if (!synced.ok) {
         if (synced.reason === "rev") throw new ImportEditedError();
@@ -1555,7 +1570,8 @@ async function reparseImport(
         orderBy: { order: "asc" },
         select: { id: true, text: true },
       });
-      const carried = carryContents(document.contents, oldRows, newRows);
+      await followRows(tx, documentId, map);
+      const contents = carryContents(document.contents, oldRows, newRows);
       await tx.document.update({
         where: { id: documentId },
         data: {
@@ -1571,7 +1587,7 @@ async function reparseImport(
           // A page setup the reader chose stays; pages switched to computer
           // text take the converter's.
           ...(wasImport ? {} : { pageSetup: converted.pageSetup as unknown as Prisma.InputJsonValue }),
-          contents: carried.length > 0 ? carried : Prisma.DbNull,
+          contents: contents.length > 0 ? contents : Prisma.DbNull,
           skeleton: Prisma.DbNull,
           skeletonStartedAt: null,
         },

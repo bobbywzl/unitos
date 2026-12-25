@@ -84,7 +84,7 @@ export function ProofingCard({ box, content, onAccept, onIgnore, onAddToDictiona
             {t("docsTyping.ignore")}
           </button>
         </div>
-        <p className="mt-1.5 px-1 text-[13px] leading-snug text-sand-700">{content.issue.reason}</p>
+        <p className="mt-1.5 px-1 text-[13px] leading-normal text-sand-700">{content.issue.reason}</p>
       </>
     ) : (
       <>
