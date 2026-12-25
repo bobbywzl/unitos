@@ -400,6 +400,12 @@ export const LINK_TITLE_MODEL = CLAUDE_HAIKU_5_5;
 export const LINK_TITLE_EFFORT: KimiEffort = "low";
 export const LINK_TITLE_MAX_OUTPUT_TOKENS = 2048;
 
+// The assistant's reply in the Feedback box (SPEC.md §18): a few sentences
+// from a short conversation and the guide. The cheapest Claude writes it.
+export const FEEDBACK_REPLY_MODEL = CLAUDE_HAIKU_5_5;
+export const FEEDBACK_REPLY_EFFORT: KimiEffort = "low";
+export const FEEDBACK_REPLY_MAX_OUTPUT_TOKENS = 2048;
+
 // Speaker voices (SPEC.md §6, Voice): who speaks in a document that is a
 // conversation, found once per document when Read aloud first reads it. The
 // cheapest Claude at the lowest effort: the reader waits for it before the

@@ -334,6 +334,8 @@ export const zh: Record<keyof typeof en, string> = {
 
   feedbackLimit: "反馈已达上限。请明天再试。",
   feedbackNoAccount: "这条反馈没有可通知的账户。",
+  feedbackFileNotFound: "未找到文件",
+  feedbackFileTooLarge: "文件大于 64 MB",
 
   documentExportFormatInvalid: "format 必须是 docx、html、md、txt 或 original",
   documentExportNoFile: "这份文档没有可下载的原文件",

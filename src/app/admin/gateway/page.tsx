@@ -98,6 +98,7 @@ export default async function AdminGatewayPage() {
     starter: t("admin.featStarter"),
     "conversation-title": t("admin.featConversationTitle"),
     "link-title": t("admin.featLinkTitle"),
+    feedback: t("admin.featFeedback"),
     find: t("admin.featFind"),
     ask: t("admin.featAsk"),
     formalize: t("admin.featFormalize"),

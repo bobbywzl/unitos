@@ -28,7 +28,7 @@ Missing any of these: say which one, and stop. Never guess a URL or a password.
 ## One run
 
 1. **Sign in.** `curl -sS -c $JAR -H 'Content-Type: application/json' -d '{"password":"'"$ADMIN_PASSWORD"'"}' $UNITOS_URL/api/admin/auth`. A non-200 answer: stop and say so.
-2. **Fetch the inbox.** `curl -sS -b $JAR "$UNITOS_URL/api/admin/feedback?status=new,seen&take=2000"`. Each row: `id`, `category` (bug, idea, other), `message`, `images` (photo ids; each opens at `$UNITOS_URL/api/images/<id>` — fetch and read the photo when the message points at it), `links` (URLs the sender attached; open them for context), `page`, `userId`, `status`, `createdAt`.
+2. **Fetch the inbox.** `curl -sS -b $JAR "$UNITOS_URL/api/admin/feedback?status=new,seen&take=2000"`. Each row: `id`, `category` (bug, idea, other), `message`, `images` (photo ids; each opens at `$UNITOS_URL/api/images/<id>` — fetch and read the photo when the message points at it), `links` (URLs the sender attached; open them for context), `files` (ids of attached files, PDFs and screen recordings; each opens at `$UNITOS_URL/api/feedback/files/<id>` with the admin cookie), `thread` (the conversation after the first message: the sender's later messages, `role: "user"`, and the assistant's replies, `role: "assistant"`; read the sender's later messages as part of the feedback), `page`, `userId`, `status`, `createdAt`.
 3. **Find pipeline pull requests.** Search pull requests in `bobbywzl/unitos` whose body carries a `Feedback-Ids:` line (open, merged, and closed). Parse the ids from that line. Three sets:
    - In an open pull request: skip; a person has not decided yet.
    - In a closed, unmerged pull request: skip; a person rejected it. List it in the report.
