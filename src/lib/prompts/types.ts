@@ -105,8 +105,17 @@ export const STYLE_RULE =
 // answers a person. The faults this rule exists for: the document quoted back
 // to the reader, a tour of the rest of the document, and one format for every
 // answer. Repeated exact wording across templates (CLAUDE.md rule 7).
+const CORE_NEVER =
+  "Never quote the document back to the reader, and never say what the words say before you answer: the reader has the words in front of them. Quote only when the exact wording is itself the answer. Never add what the question did not ask for: where else the document deals with it, why it matters later, how it links to the reader's notes, a warning, advice.";
+
 export const CORE_RULE =
-  "Core: answer what was asked, and stop. Open with the answer itself, in one or two sentences, in plain words. Add a sentence only when the reader cannot use the answer without it: the one reason the answer rests on, the one term they would miss, the one condition or limit that changes the answer. Never quote the document back to the reader, and never say what the words say before you answer: the reader has the words in front of them. Quote only when the exact wording is itself the answer. Never add what the question did not ask for: where else the document deals with it, why it matters later, how it links to the reader's notes, a warning, advice. No fixed format: the answer is sentences, as a person would say it; no labels, no sections, and a list only when the answer is itself several separate items. A sentence that restates the words or the answer is deleted.";
+  `Core: answer what was asked, and stop. Open with the answer itself, in one or two sentences, in plain words. Add a sentence only when the reader cannot use the answer without it: the one reason the answer rests on, the one term they would miss, the one condition or limit that changes the answer. ${CORE_NEVER} No fixed format: the answer is sentences, as a person would say it; no labels, no sections, and a list only when the answer is itself several separate items. A sentence that restates the words or the answer is deleted.`;
+
+/** CORE_RULE for the assistant (the sidebar, the selection chat, the note's
+    assistant): the same core, with the format left to ANSWER_SHAPE, whose
+    default is short bullets. */
+export const ASSISTANT_CORE =
+  `Core: answer what was asked, and stop. Open with the answer itself, in plain words. Add a point only when the reader cannot use the answer without it: the one reason the answer rests on, the one term they would miss, the one condition or limit that changes the answer. ${CORE_NEVER} A point that restates the words or the answer is deleted.`;
 
 // The length line of an answer that explains: the shortest answer that
 // answers the question.
@@ -117,24 +126,25 @@ export const NO_HTML_RULE = "Never write an HTML tag (<b>, <i>, <br>, <sup>): fo
 export const ANSWER_LENGTH =
   `Length: the shortest answer that answers the question. Most answers take one to three sentences. A question of meaning, argument, or interpretation (what something means, why, how two parts compare, what follows) takes at most 80 words. Go longer only when the reader asks for detail. Use markdown: short paragraphs, bold for the one key term, no headings. ${NO_HTML_RULE}`;
 
-// The assistant's answer (SPEC.md §7): the sidebar's and the selection chat's
-// reply carry these four in place of ANSWER_LENGTH, GROUNDING_RULE, and
-// STYLE_RULE, which stay the tools' (Explain, Analyze, Summarize, Ask on a
-// range). The assistant is asked a question and answers it the way an
-// assistant answers a person: the answer first, then only what the answer
-// needs, in sentences. No fixed format: until 18 Dec 2026 a question of
-// meaning got labels, points, and a bottom line, and every answer read the
-// same.
+// The assistant's answer (SPEC.md §7): the sidebar's reply, the selection
+// chat's, and the note's assistant's carry ANSWER_SHAPE and ASSISTANT_CORE in
+// place of ANSWER_LENGTH and CORE_RULE, which stay the tools' (Explain,
+// Analyze, Summarize, Ask on a range). The assistant answers in short
+// bullets, and goes longer only when the reader asks for more in their own
+// words, in the message or in a follow-up. Until 18 Dec 2026 a question of
+// meaning got labels, points, and a bottom line; until 21 Dec 2026 it got one
+// to three paragraphs of 40 to 120 words, which readers still found long.
 
 /** The shape of the assistant's answer. Repeated exact wording in the
-    sidebar's rules and the selection chat's (CLAUDE.md rule 7). */
+    sidebar's rules, the selection chat's, and the note's assistant's
+    (CLAUDE.md rule 7). */
 export const ANSWER_SHAPE =
   [
-    "Shape: the answer takes the shape its question needs, never one fixed format. Decide which of the three the question is before you write.",
-    "(a) A lookup: a question of who, which, when, where, how many, or how much that the document answers in its own words, or what one word means in it. One to three sentences in one paragraph.",
-    "(b) Any other question: whether or when something applies, how something works, what something means, why, what follows, how two things compare, whether a claim holds up, what to make of it. The answer in one or two sentences. Then only what the answer rests on: the reason, and the condition, the exception, or the limit that changes the answer when there is one. 40 to 120 words in one to three short paragraphs; longer only when the message asks for detail.",
-    "(c) A message that asks for detail, a list, a table, or a comparison gets the length and the form it asks for.",
-    "In (a) and (b): no labels, no bold line that opens a part, no closing line that sums the answer up, and bullets only when the answer is itself several separate items.",
+    "Shape: short bullets, unless the message asks for more. Decide which of the three the message is before you write.",
+    "(a) A lookup: a question of who, which, when, where, how many, or how much that the document answers in its own words, or what one word means in it. One to three sentences in one paragraph, with no bullet.",
+    "(b) Any other question: whether or when something applies, how something works, what something means, why, what follows, how two things compare, whether a claim holds up, what to make of it. Two to five bullets, each on a line of its own that opens with \"- \". The first bullet is the answer. Each bullet after it is one thing the answer rests on: the reason, or the condition, the exception, or the limit that changes the answer. Each bullet is one short sentence of at most 20 words, in everyday words. At most 80 words in all. Nothing before the bullets, and after them only a line another rule here asks for.",
+    "(c) A message that asks for more in its own words (\"explain more\", \"in detail\", \"expand\", \"go deeper\", \"walk me through it\"), or for a list, a table, a comparison, or paragraphs, gets the length and the form it asks for. A message that asks for more about an earlier answer of the conversation expands that answer. Only the reader's own words make an answer longer: never go longer because the question is hard, and never offer to say more.",
+    "In (a) and (b): no labels, no bold line that opens a bullet, no bullet under a bullet, no paragraph, no closing line that sums the answer up.",
   ].join("\n");
 
 /** What the assistant brings from outside the document. web: the reader's
