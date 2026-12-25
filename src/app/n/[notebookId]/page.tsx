@@ -20,7 +20,9 @@ import { wholeBlockSource } from "@/lib/anchors/passage";
 import { resolveDocumentSources } from "@/lib/anchors/resolve";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { awayChanges } from "@/lib/history/away";
 import { historyPage } from "@/lib/history/list";
+import { stampVisit } from "@/lib/visit";
 import { documentsGraph, listGenerated } from "@/lib/graph/view";
 import { isStitchLink } from "@/lib/links/stitch-link";
 import { LINK_NOTE_PARAM, type LinkEndNote } from "@/lib/links/end-note";
@@ -1288,6 +1290,7 @@ export default async function NotebookPage(props: {
     historyFirst,
     generated,
     positionRows,
+    away,
   ] =
     await Promise.all([
       activeId ? paneData(activeId) : null,
@@ -1333,6 +1336,12 @@ export default async function NotebookPage(props: {
         ? db.readingPosition
             .findMany({ where: { userId: user.id, documentId: { in: positionIds } } })
             .catch(() => [])
+        : [],
+      // The change bars (SPEC.md §12): what collaborators changed in the open
+      // document while the account was away. A project shared with nobody
+      // has no collaborator's change to mark.
+      authEnabled() && notebook.collaborators.length > 0
+        ? stampVisit(notebookId, user.id).then((window) => (activeId ? awayChanges(activeId, user.id, window) : []))
         : [],
     ]);
   const paneTwo = paneTwoId === null ? null : paneTwoId === activeId ? paneOne : paneTwoOwn;
@@ -1464,6 +1473,7 @@ export default async function NotebookPage(props: {
     if (entry.userId) authorIds.add(entry.userId);
     for (const r of entry.edit?.replies ?? []) authorIds.add(r.userId);
   }
+  for (const change of away) authorIds.add(change.userId);
   for (const link of recommendedLinks) {
     if (link.createdById) authorIds.add(link.createdById);
     for (const r of link.replies) authorIds.add(r.userId);
@@ -1647,6 +1657,7 @@ export default async function NotebookPage(props: {
       }}
       history={history}
       documentHistory={documentHistory}
+      awayChanges={away}
       liveBlockIds={paneOne?.document.blocks.map((b) => b.id) ?? []}
       corpusDistillations={corpusDistillations}
       assistant={

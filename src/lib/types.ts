@@ -374,6 +374,16 @@ export type HistoryEntry = {
   createdAt: string; // ISO
 };
 
+/** One block a collaborator changed while the account was away (SPEC.md §12,
+    lib/history/away.ts): the change bars draw one bar beside it. */
+export type AwayChange = {
+  blockId: string;
+  userId: string; // the last collaborator to change the block
+  // The block's words before the first edit, when text edits alone changed
+  // it: the bar stands beside the changed lines. Null: beside the block.
+  before: string | null;
+};
+
 // ── Stitch (SPEC.md §22): the assistant over the project's documents, from the graph ──
 
 /** One generated document of the project (SPEC.md §22): Stitch wrote it

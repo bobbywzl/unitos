@@ -432,17 +432,14 @@ export const en = {
   downloadNotes: "Notes",
   downloadWithNotes: "With notes and annotations",
   downloadPreparing: "Preparing the download…",
-  historyScopeProject: "All",
-  historyScopeProjectTitle: "Whole project",
-  historyScopeDocument: "This document",
-  historyScopeDocumentTitle: "This document",
-  historyDocumentEmpty: "No edits or deletions in this document yet.",
   // Below md: the bottom bar's last button, a menu of the reader views, the
   // graph, History, Save for offline, the guide, and Feedback.
   more: "More",
   // The top menu (below md, reader/top-menu.tsx)
   menu: "Menu",
   historyEmpty: "No edits or deletions yet.",
+  historyChange: "{n} change",
+  historyChanges: "{n} changes",
   historySmallEdits: "{n} small edits",
   historyShowSmall: "Show",
   historyHideSmall: "Hide",
