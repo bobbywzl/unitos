@@ -4243,3 +4243,84 @@ button.kind-box-name:hover {
 .project-deck [data-card-title] {
   font-size: clamp(17px, calc(var(--deck-cover) * 0.08), 40px);
 }
+
+/* ── A long note or annotation (SPEC.md §6, components/long-body.tsx) ───── */
+/* Room between the parts of a rendered note or annotation: a paragraph, a
+   list, and a heading each stand clear of the next. A heading inside a card
+   is set in the body's face at the card's size: Caprasimo at an article's
+   size fills a 400px card. */
+.long-body .prose {
+  line-height: 1.6;
+}
+.long-body .prose :where(p, ul, ol, blockquote, pre, table) {
+  margin-top: 0.7em;
+  margin-bottom: 0.7em;
+}
+.long-body .prose :where(li) {
+  margin-top: 0.3em;
+  margin-bottom: 0.3em;
+}
+.long-body .prose :where(li > p) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.long-body .prose :where(h1, h2, h3, h4) {
+  margin-top: 1.4em;
+  margin-bottom: 0.4em;
+  font-family: var(--font-figtree), system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 1.35;
+}
+.long-body .prose :where(h1) {
+  font-size: 1.15em;
+}
+.long-body .prose :where(h2) {
+  font-size: 1.07em;
+}
+.long-body .prose :where(h3, h4) {
+  font-size: 1em;
+}
+.long-body .prose > :first-child {
+  margin-top: 0;
+}
+.long-body .prose > :last-child {
+  margin-bottom: 0;
+}
+/* The preview: the first lines, the last one fading out. */
+.long-body-text {
+  position: relative;
+}
+.long-body[data-cut] .long-body-text {
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, black calc(100% - 56px), transparent);
+}
+.long-body-more {
+  display: flex;
+  width: 100%;
+  min-height: 30px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--kind, var(--sand-500)) 9%, transparent);
+  color: var(--kind, var(--sand-700));
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 120ms;
+}
+.long-body-more:hover {
+  background: color-mix(in srgb, var(--kind, var(--sand-500)) 18%, transparent);
+}
+/* A long annotation's gist, above its body. */
+.long-body-lead {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.note-title + .long-body {
+  margin-top: 6px;
+}
