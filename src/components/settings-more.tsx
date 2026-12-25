@@ -1,5 +1,6 @@
 "use client";
 
+import { CONTACT_EMAIL } from "@/lib/contact";
 import Link from "next/link";
 import { Fragment, useEffect, useState } from "react";
 import { useLang, useT } from "@/components/lang-provider";
@@ -14,9 +15,6 @@ import type { SubscriptionSummary } from "@/lib/billing/subscription";
 import { StorageBar } from "@/components/storage-bar";
 import { SubscriptionPanel } from "@/components/billing/subscription-panel";
 
-// The operator's contact for deletion requests — the address the Privacy
-// Policy names (dict/legal.ts).
-const CONTACT_EMAIL = "robertwzl311@gmail.com";
 
 const sectionTitle = "text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase";
 const primaryButton =

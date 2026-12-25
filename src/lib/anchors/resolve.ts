@@ -212,6 +212,14 @@ export async function resolveDocumentSources(
       }
       continue;
     }
+    // An anchor a re-parse moved onto a figure with no caption (SPEC.md §5,
+    // Through a re-parse): it covers no words (anchoredText ""), and stands
+    // on the figure while the figure stands.
+    if (source.anchoredText === "" && blockById.get(source.blockId)?.type === "FIGURE") {
+      resolved.push({ id: source.id, noteId: source.noteId, blockId: source.blockId, start: 0, end: 0, orphaned: false });
+      if (source.orphaned) writes.push(db.source.update({ where: { id: source.id }, data: { orphaned: false } }));
+      continue;
+    }
     if (await leftToSave(source)) {
       resolved.push({
         id: source.id,

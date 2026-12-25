@@ -151,7 +151,7 @@ export const zh: Record<keyof typeof en, string> = {
   reorderMissing: "新的顺序漏掉了 {count} 个块：它们留在原先所跟的块之后。",
   reorderNotForDocument: "已跳过新的顺序：此文档不接受其中的移动。",
 
-  deriveNeedsKey: "未设置 MOONSHOT_API_KEY。AI 生成需要它。",
+  deriveNeedsKey: "模型没有设置 API 密钥。AI 生成需要它。",
   typeNotBuilt: "{type} 尚未实现",
   typeRequiresAnchor: "{type} 需要锚点",
   findRequiresQuery: "FIND 需要查询词",
@@ -288,9 +288,9 @@ export const zh: Record<keyof typeof en, string> = {
   fetchFile: "此链接是文件，不是网页或 PDF。请下载文件后上传。",
   fetchTooLarge: "此链接的文件超过 50 MB。",
   fetchArchivedCopy: "{host} 拒绝了请求。正在读取存档副本……",
-  glossaryNeedsKey: "未设置 MOONSHOT_API_KEY。术语表生成需要它。",
+  glossaryNeedsKey: "模型没有设置 API 密钥。术语表生成需要它。",
   glossaryFailed: "术语表生成失败",
-  contentsNeedsKey: "未设置 MOONSHOT_API_KEY。目录需要它。",
+  contentsNeedsKey: "模型没有设置 API 密钥。目录需要它。",
   chaptersNeedKey: "未设置 TYPESAFE_API_KEY。章节需要它。",
   contentsFailed: "目录无法生成",
   grammarNeedsKey: "未配置语法检查所用的模型。",
@@ -334,6 +334,8 @@ export const zh: Record<keyof typeof en, string> = {
 
   feedbackLimit: "反馈已达上限。请明天再试。",
   feedbackNoAccount: "这条反馈没有可通知的账户。",
+  feedbackFileNotFound: "未找到文件",
+  feedbackFileTooLarge: "文件大于 64 MB",
 
   documentExportFormatInvalid: "format 必须是 docx、html、md、txt 或 original",
   documentExportNoFile: "这份文档没有可下载的原文件",
