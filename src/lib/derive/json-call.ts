@@ -7,6 +7,7 @@ import { claude, CLAUDE_REFUSAL_FALLBACK, isClaudeModel, steadyRequest, turnEffo
 import { EXTERNAL_PENDING, externalCall, externalDir } from "@/lib/derive/external-call";
 import { CLAUDE_OPUS_5_5 } from "@/lib/derive/config";
 import { extractJson, parseJson } from "@/lib/derive/json";
+import { carriedOptions, containerOf, MAX_RESUMES, openTurn, type Carry } from "@/lib/derive/paused-turn";
 import { gatewayConfigured, gatewayHeaders } from "@/lib/gateway";
 import { serverT } from "@/lib/i18n/server";
 import { computeCostUsd, recordUsage, sdkTokens, type UsageMeta } from "@/lib/usage";
@@ -131,10 +132,33 @@ export async function callForJson<S extends z.ZodType>(params: {
       });
     const plain = { providerOptions: params.providerOptions, messages, headers: {} };
     const steady = isClaudeModel(model) ? steadyRequest(modelIdOf(model), params.providerOptions, messages) : null;
-    const result = await send(steady ?? plain).catch((err: unknown) => {
+    let sent = steady ?? plain;
+    let result = await send(sent).catch((err: unknown) => {
       if (!steady?.steady || !turnEffortFailed(httpFailure(err)?.status, params.label)) throw err;
+      sent = plain;
       return send(plain);
     });
+    // A turn Claude's API paused on its server tool (the web search) runs on:
+    // the same request with what the call wrote after it
+    // (lib/derive/paused-turn.ts). The JSON is the last call's text.
+    const carry: Carry = { messages: [], container: null, answerNow: false };
+    for (let resumes = 0; resumes < MAX_RESUMES && openTurn(result.finishReason, result.rawFinishReason) === "paused"; resumes++) {
+      // The paused call was billed: its tokens and its searches are recorded.
+      params.pages?.readResult(result);
+      if (usage) {
+        const tokens = sdkTokens(result.usage, result.providerMetadata);
+        const calls = result.steps.reduce((n, step) => n + step.toolCalls.length, 0);
+        recordUsage(usage, tokens, params.toolCallUsd && calls > 0 ? computeCostUsd(usage.model, tokens) + calls * params.toolCallUsd : undefined);
+      }
+      carry.messages.push(...result.response.messages);
+      carry.container = containerOf(result.providerMetadata) ?? carry.container;
+      console.log(`[derive] ${params.label} turn paused, call ${resumes + 2} continues it`);
+      result = await send({
+        providerOptions: carriedOptions(sent.providerOptions, carry),
+        messages: [...sent.messages, ...carry.messages],
+        headers: sent.headers,
+      });
+    }
     const toolCalls = params.tools ? result.steps.reduce((n, step) => n + step.toolCalls.length, 0) : 0;
     params.pages?.readResult(result);
     console.log(

@@ -27,6 +27,7 @@ import { callForJson, httpFailure, modelErrorMessage } from "@/lib/derive/json-c
 import { failureLine, wordedReason } from "@/app/api/assistant/failure-line";
 import { importShared } from "@/lib/docs/server";
 import { takesSuggestions } from "@/lib/docs/suggest-ops";
+import { carriedOptions, type Carry } from "@/lib/derive/paused-turn";
 import { HEARTBEAT_MS, streamTextTo } from "@/lib/derive/text-stream";
 import { ensureDigest } from "@/lib/digest/ensure";
 import { rankDocumentsForQuestion } from "@/lib/digest/rank";
@@ -478,8 +479,10 @@ async function handle(req: Request, t: TFunc) {
     let steady = false;
     // The answer on one model: with the web, or without it when the web
     // turn failed before any words came (below). plain: the request as it
-    // was built, the effort at its top.
-    const startAsk = (call: ModelCall, tools: ToolSet | null, askMessages: ModelMessage[], plain = false) => {
+    // was built, the effort at its top. carry: the call continues a turn the
+    // call before left open (lib/derive/paused-turn.ts); what that call
+    // wrote follows the request as it was sent, nothing before it changed.
+    const startAsk = (call: ModelCall, tools: ToolSet | null, askMessages: ModelMessage[], plain = false, carry?: Carry) => {
       usageMeta.model = call.modelId;
       const request =
         !plain && isClaudeId(call.modelId)
@@ -494,14 +497,15 @@ async function handle(req: Request, t: TFunc) {
       return streamText({
       model: call.model,
       maxOutputTokens,
-      providerOptions: request.providerOptions,
+      providerOptions: carriedOptions(request.providerOptions, carry),
       headers: { ...gatewayHeaders(usageMeta), ...request.headers },
       allowSystemInMessages: true,
-      messages: request.messages,
+      messages: carry ? [...request.messages, ...carry.messages] : request.messages,
       ...(allTools
         ? {
             tools: allTools,
             stopWhen: isStepCount(steps),
+            ...(carry?.answerNow ? { toolChoice: "none" as const } : {}),
             // The turn's effort stays the last message of every step
             // (steadyRequest), after the lookups' results.
             ...(withLookup && request.steady
@@ -515,9 +519,9 @@ async function handle(req: Request, t: TFunc) {
       // Stop aborts here too (SPEC.md §6): the client disconnecting stops the
       // model call, not just the response the client would have read.
       abortSignal: req.signal,
-      onEnd: ({ usage, providerMetadata }) => {
+      onEnd: ({ usage, providerMetadata, finishReason, rawFinishReason }) => {
         console.log(
-          `[assistant] ask scope=${data.scope} thinking=${depthNote(data.thinking, depthInput)} web=${web} turns=${turns} images=${images.length} files=${files.length} searches=${searches} lookups=${lookups} lookupChars=${lookupChars} chars=${systemChars} cacheRead=${usage.inputTokenDetails.cacheReadTokens ?? 0} ` +
+          `[assistant] ask finish=${finishReason}${rawFinishReason && rawFinishReason !== finishReason ? `(${rawFinishReason})` : ""} scope=${data.scope} thinking=${depthNote(data.thinking, depthInput)} web=${web} turns=${turns} images=${images.length} files=${files.length} searches=${searches} lookups=${lookups} lookupChars=${lookupChars} chars=${systemChars} cacheRead=${usage.inputTokenDetails.cacheReadTokens ?? 0} ` +
             `cacheWrite=${usage.inputTokenDetails.cacheWriteTokens ?? 0} output=${usage.outputTokens ?? 0}`,
         );
         const tokens = sdkTokens(usage, providerMetadata);
@@ -652,14 +656,24 @@ async function handle(req: Request, t: TFunc) {
             if (isSearchCall(part)) searches++;
             pages.read(part);
           };
+          // A turn the call left open runs on, on the same model with the
+          // same tools (lib/derive/paused-turn.ts).
+          const resumeOn =
+            (call: ModelCall, tools: ToolSet | null, askMessages: ModelMessage[], plain = false) =>
+            (carry: Carry) =>
+              startAsk(call, tools, askMessages, plain, carry);
           let full: string;
           try {
-            full = await streamTextTo(result, relay, { t, onPart }).catch((err: unknown) => {
+            full = await streamTextTo(result, relay, { t, onPart, resume: resumeOn(chat, webTurn?.tools ?? null, messages) }).catch((err: unknown) => {
               // The API refused the per-message effort before any words
               // came: the same call again, the effort at its top.
               if (req.signal.aborted || relayed.trim() !== "" || !steady) throw err;
               if (!turnEffortFailed(httpFailure(err)?.status, "assistant:ask")) throw err;
-              return streamTextTo(startAsk(chat, webTurn?.tools ?? null, messages, true), relay, { t, onPart });
+              return streamTextTo(startAsk(chat, webTurn?.tools ?? null, messages, true), relay, {
+                t,
+                onPart,
+                resume: resumeOn(chat, webTurn?.tools ?? null, messages, true),
+              });
             });
           } catch (err) {
             // The model failed before any words came (the search refused, the
@@ -691,11 +705,12 @@ async function handle(req: Request, t: TFunc) {
                 relay(chunk);
               };
               try {
-                answered = await streamTextTo(
-                  startAsk(retry.call, retry.tools, withoutWeb ? [...messages, NO_WEB_MESSAGE] : messages),
-                  relayAfterHead,
-                  { t, onPart },
-                );
+                const retryMessages = withoutWeb ? [...messages, NO_WEB_MESSAGE] : messages;
+                answered = await streamTextTo(startAsk(retry.call, retry.tools, retryMessages), relayAfterHead, {
+                  t,
+                  onPart,
+                  resume: resumeOn(retry.call, retry.tools, retryMessages),
+                });
                 break;
               } catch (retryErr) {
                 failure = retryErr;

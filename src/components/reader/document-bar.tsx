@@ -90,7 +90,7 @@ export type AttachedDocument = {
   sourceUrl: string | null;
   parserVersion: number;
   hasFile: boolean;
-  pdf: boolean; // the stored file is a PDF: Re-parse asks which shape (SPEC.md §16)
+  pdf: boolean; // the stored file is a PDF
   hasVideo: boolean; // re-parses by transcribing again (SPEC.md §11)
   handwritten: boolean; // pages, not text blocks; the menu flips the shape (SPEC.md §16)
   // The browser render for scripted figures (Document.figureRenderAt,
@@ -340,7 +340,7 @@ export function DocumentBar({
   // Re-parse on an import edited since it was imported asks first (SPEC.md
   // §29): the row folds open to the question, with the shape a PDF's choice
   // picked.
-  const [editedAsk, setEditedAsk] = useState<{ id: string; as?: "article" | "handwritten" } | null>(null);
+  const [editedAsk, setEditedAsk] = useState<{ id: string } | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
   // Delete document opens its confirm under the row (document-delete.tsx).
   // Where the document is — this project, its other projects — is read when
@@ -692,9 +692,6 @@ export function DocumentBar({
     return doc.hasVideo || doc.hasFile || doc.sourceUrl !== null;
   }
 
-  // Re-parse on a PDF asks which shape first (SPEC.md §16): the row folds
-  // open to the two choices for this document.
-  const [reparseChoice, setReparseChoice] = useState<string | null>(null);
   // The bar's passing notice, for `ms`.
   function showNotice(text: string, ms = 4000) {
     setNotice(text);
@@ -712,32 +709,30 @@ export function DocumentBar({
 
   // The question comes back where Re-parse is: the document's actions open
   // with it, when the server answers that the import was edited.
-  function askEdited(doc: AttachedDocument, as?: "article" | "handwritten") {
-    setReparseChoice(null);
+  function askEdited(doc: AttachedDocument) {
     setMoveChoice(null);
-    setEditedAsk({ id: doc.id, as });
+    setEditedAsk({ id: doc.id });
     setPillMenu(doc.id);
     setListOpen(true);
   }
 
-  // Manual re-parse: in the document's own shape, or as the shape the reader
-  // chose for a PDF (`as`). The progress card shows, errors show; an import
+  // Manual re-parse, in the document's own shape: the file or URL parses
+  // again with the current parser. The progress card shows, errors show; an import
   // edited since it was imported asks first, and replaceEdits is the
   // reader's yes.
-  async function reparse(doc: AttachedDocument, as?: "article" | "handwritten", replaceEdits = false) {
+  async function reparse(doc: AttachedDocument, replaceEdits = false) {
     setError(null);
     // The figure's place in the reader moves while the re-parse runs; the
     // refresh brings the outcome the document stores.
     const figures = activeGap && doc.id === active?.id;
     if (figures) setFigureCapture({ documentId: doc.id, status: "running", error: null });
     try {
-      const body = { ...(as ? { as } : {}), ...(replaceEdits ? { replaceEdits } : {}) };
       // A stored file uploads nothing: the card starts at Parsing.
       const result = await runIngest(doc.title, doc.sourceUrl ? "url" : "reparse", () =>
         fetch(`/api/documents/${doc.id}/reparse`, {
           method: "POST",
-          ...(as || replaceEdits
-            ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+          ...(replaceEdits
+            ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ replaceEdits }) }
             : {}),
         }),
       );
@@ -747,7 +742,7 @@ export function DocumentBar({
     } catch (err) {
       if (err instanceof EditedImportAnswer) {
         if (figures) setFigureCapture(null);
-        askEdited(doc, as);
+        askEdited(doc);
         // The page's data catches up: the next Re-parse asks at once.
         router.refresh();
         return;
@@ -1470,12 +1465,14 @@ export function DocumentBar({
     return (
     // A deleted row folds away.
     <div
-      className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      // One column no wider than the list: a long title is cut with "…",
+      // and the list never scrolls sideways.
+      className={`grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         left ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"
       }`}
       inert={left || undefined}
     >
-    <div className={`flex min-h-0 flex-col ${left ? "overflow-hidden" : ""}`}>
+    <div className={`flex min-h-0 min-w-0 flex-col ${left ? "overflow-hidden" : ""}`}>
       <div className={`flex items-center transition-colors duration-200 ${selecting && picked ? "bg-clay-100/70" : ""}`}>
         {renaming === d.id ? (
           <div className="flex min-w-0 flex-1 flex-col" data-no-drag>
@@ -1520,15 +1517,13 @@ export function DocumentBar({
         >
           {canEdit && <SelectCircle shown={selecting} on={picked} />}
           <DocumentKindIcon kind={d.kind} className="shrink-0" />
-          {/* No min-width: a cut title overflows the button, which tipWhenCut reads. */}
-          <span className="shrink-0">
+          {/* A title wider than the row ends in "…" (tipWhenCut reads data-row-title). */}
+          <span className="min-w-0 truncate" data-row-title>
             {clipWords(d.title, 44)}
-            {isStale(d) && (
-              <span className="ml-1.5 text-[11px] font-normal text-sand-500">
-                {t("panes.reparseStale")}
-              </span>
-            )}
           </span>
+          {isStale(d) && (
+            <span className="shrink-0 text-[11px] font-normal text-sand-500">{t("panes.reparseStale")}</span>
+          )}
         </button>
         )}
         <button
@@ -1582,13 +1577,6 @@ export function DocumentBar({
           {canEdit && canReparse(d) && (
             <button
               onClick={() => {
-                // A PDF asks which shape first: the row opens
-                // the two choices instead of running.
-                if (d.pdf && !d.hasVideo) {
-                  setEditedAsk(null);
-                  setReparseChoice(reparseChoice === d.id ? null : d.id);
-                  return;
-                }
                 // An edited import asks before its edits go.
                 if (d.importEdited) {
                   setEditedAsk(editedAsk?.id === d.id ? null : { id: d.id });
@@ -1599,49 +1587,12 @@ export function DocumentBar({
               }}
               data-track="document-reparse"
               disabled={phase !== null || transcribing !== null}
-              aria-expanded={
-                d.pdf && !d.hasVideo ? reparseChoice === d.id : d.importEdited ? editedAsk?.id === d.id : undefined
-              }
+              aria-expanded={d.importEdited ? editedAsk?.id === d.id : undefined}
               className={`${rowAction} disabled:opacity-40`}
               data-tip={d.hasVideo ? t("panes.reparseVideoTitle") : t("panes.reparseDocumentTitle")}
             >
               {t("panes.reparseDocument")}
             </button>
-          )}
-          {canEdit && d.pdf && !d.hasVideo && reparseChoice === d.id && (
-            <div className="flex flex-col border-y border-line bg-sand-50/60 py-1">
-              <p className="px-4 pb-0.5 text-[11px] text-sand-500">{t("panes.reparseChoose")}</p>
-              {(["handwritten", "article"] as const).map((as) => {
-                const current = as === "handwritten" ? d.handwritten : !d.handwritten;
-                return (
-                  <button
-                    key={as}
-                    onClick={() => {
-                      setReparseChoice(null);
-                      if (d.importEdited) {
-                        setEditedAsk({ id: d.id, as });
-                        return;
-                      }
-                      closeList();
-                      void reparse(d, as);
-                    }}
-                    data-track={`document-reparse-${as}`}
-                    disabled={phase !== null || transcribing !== null}
-                    className={`${rowAction} flex items-center gap-2 pl-6 disabled:opacity-40`}
-                    data-tip={t(
-                      as === "handwritten" ? "panes.reparseAsHandwrittenTitle" : "panes.reparseAsArticleTitle",
-                    )}
-                  >
-                    <span>{t(as === "handwritten" ? "panes.reparseAsHandwritten" : "panes.reparseAsArticle")}</span>
-                    {current && (
-                      <span className="rounded-full border border-line px-1.5 text-[10px] text-sand-500">
-                        {t("panes.reparseCurrentShape")}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
           )}
           {/* An import edited since it was imported (SPEC.md §29): the
               re-parse replaces the edits only on the reader's yes, and
@@ -1653,10 +1604,9 @@ export function DocumentBar({
               <div className="flex flex-wrap gap-1.5">
                 <button
                   onClick={() => {
-                    const shape = editedAsk.as;
                     setEditedAsk(null);
                     closeList();
-                    void reparse(d, shape, true);
+                    void reparse(d, true);
                   }}
                   data-track="document-reparse-replace"
                   // Not before the ask can say what the replace costs.
@@ -1789,7 +1739,7 @@ export function DocumentBar({
           {listOpen && (
             <div
               ref={placeList}
-              className="menu-in absolute top-full left-0 z-40 mt-2 flex max-h-[calc(100dvh-160px)] w-80 md:max-h-[calc(100dvh-96px)] max-w-[calc(100vw-96px)] flex-col overflow-y-auto overscroll-contain rounded-2xl bg-card py-1.5 shadow-float"
+              className="menu-in absolute top-full left-0 z-40 mt-2 flex max-h-[calc(100dvh-160px)] w-80 md:max-h-[calc(100dvh-96px)] max-w-[calc(100vw-96px)] flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-card py-1.5 shadow-float"
             >
               <DocumentTree
                 header={
