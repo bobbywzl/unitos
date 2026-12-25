@@ -13,15 +13,20 @@ export async function POST(req: Request) {
   const origin = appOrigin(req);
   if (!emailEnabled()) return NextResponse.redirect(new URL("/", origin), 303);
 
+  const form = await req.formData().catch(() => null);
+  // The typed email rides back, so the sign-in step shows it again.
+  const typed = (form?.get("email")?.toString() ?? "").slice(0, 200);
   const fail = async (reason: string) => {
     await new Promise((r) => setTimeout(r, 300));
     return NextResponse.redirect(
-      new URL(`/signin?mode=in&error=${encodeURIComponent(reason)}`, origin),
+      new URL(
+        `/signin?mode=in&email=${encodeURIComponent(typed)}&error=${encodeURIComponent(reason)}`,
+        origin,
+      ),
       303,
     );
   };
 
-  const form = await req.formData().catch(() => null);
   const parsed = Body.safeParse({
     email: form?.get("email")?.toString() ?? "",
     password: form?.get("password")?.toString() ?? "",
