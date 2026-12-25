@@ -1,6 +1,6 @@
 import type { TextStreamPart, ToolSet } from "ai";
 import { GEMINI_3_8_FLASH } from "@/lib/derive/config";
-import { fallbackCalls, featureCall, featureModelId } from "@/lib/feature-models";
+import { fallbackCalls, featureCall, featureModelId, routedOff } from "@/lib/feature-models";
 import { resolveModelId } from "@/lib/models";
 import { geminiConfigured, geminiGoogleSearch } from "@/lib/gemini";
 import { WEB_SEARCH_MAX_USES, WEB_SEARCH_TOOL, webSearchTool, webSearchUsd } from "@/lib/kimi";
@@ -68,7 +68,7 @@ export async function retryCalls(failedId: string, effort: Effort, web: boolean,
   const retries: Retry[] = [];
   if (web && !picture) {
     const id = await featureModelId("web");
-    if ((await resolveModelId(id)) !== failed && modelConfigured(id)) {
+    if (!routedOff(id) && (await resolveModelId(id)) !== failed && modelConfigured(id)) {
       const call = await featureCall("web", effort);
       retries.push({ call, tools: { [WEB_SEARCH_TOOL]: webSearchTool(call.modelId) } });
     }

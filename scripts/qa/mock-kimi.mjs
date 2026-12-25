@@ -262,10 +262,23 @@ function buildResponse(all) {
         : [];
     // An annotation or a note is listed: one more link, from the first one
     // noteListed to the first paragraph of another document.
-    const noteListed = /\[note (N\d+)\] (?:annotation|note) (?:on|in) ([A-Z]+)/.exec(all);
+    const noteListed = /\[note (N\d+)\] (?:\((?:reader|AI)\) )?(?:annotation|note) (?:on|in) ([A-Z]+)/.exec(all);
     if (noteListed) {
       const other = firstParagraph.find((b) => b && !b.id.startsWith(noteListed[2]));
       if (other) links.push({ fromNoteId: noteListed[1], toBlockId: other.id, toQuote: other.text.slice(0, 60), reason: "Mock: the passage answers the annotation." });
+    }
+    // MOCK-MANY: a model that floods. Every paragraph of the first document (the seed's documents repeat one text, so paragraph i goes to paragraph i + 2: the same paragraph twice is a copy, which the route drops)
+    // linked to a paragraph of the second, 14 at the most; the route keeps
+    // STITCH_LINKS_MAX and spreads them (lib/graph/link-pick.ts).
+    if (command.includes("MOCK-MANY") && headers.length >= 2) {
+      const paragraphsOf = (i) => {
+        const end = i + 1 < headers.length ? headers[i + 1].index : all.length;
+        return parseBlocks(all.slice(headers[i].index, end)).filter((b) => b.type === "PARAGRAPH" && b.text.length > 40);
+      };
+      const [first, second] = [paragraphsOf(0), paragraphsOf(1)];
+      for (let i = 0; i < 14 && i < first.length && second.length > 0; i++) {
+        links.push({ fromBlockId: first[i].id, toBlockId: second[(i + 2) % second.length].id, reason: `Mock: flood link ${i + 1}.` });
+      }
     }
     const outside = /MOCK-OUTSIDE:(\S+)/.exec(command)?.[1];
     if (one && outside) links.push({ fromBlockId: one.id, toBlockId: outside, reason: "Mock: a link to a block that was not read." });
