@@ -10,6 +10,7 @@ import { failureLine } from "@/components/assistant/failure";
 import { ACCEPT_CLASS, REJECT_CLASS, SEND_CLASS } from "@/components/assistant/decision-classes";
 import { useThinking } from "@/components/assistant/thinking-chips";
 import { useWeb } from "@/components/assistant/web-chip";
+import { QuoteChip, quoteMessage } from "@/components/assistant/answer-tools";
 import { SparkleIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { Markdown } from "@/components/markdown";
@@ -17,23 +18,26 @@ import { ThinkingIndicator } from "@/components/thinking";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 import { ClearConversation } from "@/components/assistant/clear-conversation";
 import { readChatDraft, useKeptChat, writeChatDraft, type KeptTurn } from "@/lib/kept-chat";
+import type { QuoteDrag } from "@/lib/quote-drag";
 
 // The note's assistant (SPEC.md §6): a panel docked at the bottom of an open
 // note, the way Gemini sits at the bottom of a Google Doc — a sparkle and a
 // close at its head, the conversation above, and one box: "Describe any
 // changes you want to make…". A message is a question about the note or a
 // change to make to it (`POST /api/notes/[noteId]/assistant`); the answer
-// reads the note as the editor holds it, its document whole, and the
-// reader's other notes. A change comes back as the note as it should read,
+// reads the note as the editor holds it, its document whole, the words the
+// reader selected in the reader (the quote chip over the box), the reader's
+// other notes with their documents, and the project's other documents
+// through the project lookup, as the sidebar assistant does. A change comes back as the note as it should read,
 // shown under the reply with Apply and Discard. Apply puts it into the
-// editor's draft, which saves like any edit; Undo puts the draft back while
+// editor's draft, which saves like any edit, and makes each new quote of
+// the change a source of the note, as a quote dropped into it; Undo puts the draft back while
 // the note still reads as the change left it (after that the row reads
 // Accepted alone), and Cancel on the note restores what it said before the
 // editor opened. The panel never writes to the note itself.
 //
-// The panel starts folded to one Assistant chip, so the open note keeps its
-// room for the note; a press opens it, and the choice is remembered in this
-// browser. The words typed in the box are kept in this browser until they
+// The panel shows under every open note; ✕ folds it to one Assistant chip,
+// a press opens it, and the choice is remembered in this browser. The words typed in the box are kept in this browser until they
 // are sent, so a reload never loses them, and a note with words waiting in
 // the box opens with the panel open. The hint under the head shows while
 // the box is empty and has the caret.
@@ -45,14 +49,22 @@ const OPEN_KEY = "unitos-note-assistant";
 const DRAFT_KEY = "unitos-note-assistant-draft:";
 
 // The change an answer proposes, and what became of it.
-type Proposal = { content: string; warnings: string[]; state: "open" | "applied" | "discarded"; before?: string };
+type Proposal = {
+  content: string;
+  warnings: string[];
+  state: "open" | "applied" | "discarded";
+  before?: string;
+  // The change's new quotes, each with its place in its document.
+  quotes?: QuoteDrag[];
+};
 type Turn = KeptTurn & { data?: { proposal?: Proposal } };
 
 function readOpen(): boolean {
   try {
-    return localStorage.getItem(OPEN_KEY) === "open";
+    // Open until the reader folds it: a browser that never chose shows it.
+    return localStorage.getItem(OPEN_KEY) !== "closed";
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -103,6 +115,39 @@ function quotesLost(before: string, after: string): number {
   return quotesOf(before).filter((q) => normalize(q).length >= 8 && !kept.has(normalize(q))).length;
 }
 
+// The words the reader selected in the reader, kept while the caret is in
+// the box: a press in the box takes the browser's selection away, and the
+// message still carries the words. A press in the reader that selects
+// nothing drops them. A selection in a note is the note's (data-anchor-skip).
+const MAX_SELECTION = 8000;
+type ReaderSelection = { text: string; documentId: string | undefined };
+
+function useReaderSelection(on: boolean): [ReaderSelection | null, () => void] {
+  const [selection, setSelection] = useState<ReaderSelection | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    const onSelection = () => {
+      const sel = document.getSelection();
+      const node = sel?.anchorNode;
+      if (!sel || !node) return;
+      const el = node instanceof Element ? node : node.parentElement;
+      if (!el?.closest("[data-reader-root]") || el.closest("[data-anchor-skip], [data-note-id], [data-note-assistant]")) return;
+      const text = sel.toString().trim();
+      setSelection(
+        text
+          ? {
+              text: text.slice(0, MAX_SELECTION),
+              documentId: new URLSearchParams(window.location.search).get("doc") ?? undefined,
+            }
+          : null,
+      );
+    };
+    document.addEventListener("selectionchange", onSelection);
+    return () => document.removeEventListener("selectionchange", onSelection);
+  }, [on]);
+  return [selection, () => setSelection(null)];
+}
+
 export function NoteAssistant({
   notebookId,
   noteId,
@@ -114,8 +159,9 @@ export function NoteAssistant({
   noteId: string;
   /** The note as the editor holds it: title line and body. */
   draft: string;
-  /** Put this content into the editor's draft. */
-  onApply: (content: string) => void;
+  /** Put this content into the editor's draft; `quotes` are the change's
+      new quotes, each to become a source of the note. */
+  onApply: (content: string, quotes?: QuoteDrag[]) => void;
   className?: string;
 }) {
   const t = useT();
@@ -123,6 +169,7 @@ export function NoteAssistant({
   const thinking = useThinking();
   const web = useWeb();
   const [open, setOpen] = useState(false);
+  const [selection, dropSelection] = useReaderSelection(open);
   const kept = useKeptChat<Turn>(notebookId, `note:${noteId}`);
   const { turns, setTurns, busy } = kept;
   const [input, setInput] = useState("");
@@ -170,6 +217,7 @@ export function NoteAssistant({
   async function send() {
     const message = input.trim();
     if (!message || busy) return;
+    const quoted = selection;
     setError(null);
     const history = turns.map((turn) => ({
       role: turn.role,
@@ -178,10 +226,13 @@ export function NoteAssistant({
           ? `${turn.content}\n\n(The note as proposed:)\n${turn.data.proposal.content}`
           : turn.content,
     }));
-    setTurns((prev) => [...prev, { role: "user", content: message }]);
+    // The turn shows the quote over the words, as the panel's does.
+    const shown = quoted ? quoteMessage(quoted.text, message) : message;
+    setTurns((prev) => [...prev, { role: "user", content: shown }]);
+    dropSelection();
     // The document open in the reader (?doc=): the note's own document wins
     // on the server.
-    const documentId = new URLSearchParams(window.location.search).get("doc") ?? undefined;
+    const documentId = quoted?.documentId ?? new URLSearchParams(window.location.search).get("doc") ?? undefined;
     // The box empties now; the browser's draft holds the words until the
     // answer lands, and a failure puts them back in the box.
     setInput("");
@@ -190,7 +241,7 @@ export function NoteAssistant({
       const answer = await api<NoteAssistantAnswer>(
         `/api/notes/${noteId}/assistant`,
         "POST",
-        { message, draft, history, documentId, thinking, web },
+        { message, draft, history, documentId, selection: quoted?.text, thinking, web },
         { signal: controller.signal },
       );
       // Answered: the draft holds what the box holds now.
@@ -201,7 +252,16 @@ export function NoteAssistant({
           role: "assistant",
           content: answer.reply,
           ...(answer.content !== null
-            ? { data: { proposal: { content: answer.content, warnings: answer.warnings, state: "open" as const } } }
+            ? {
+                data: {
+                  proposal: {
+                    content: answer.content,
+                    warnings: answer.warnings,
+                    state: "open" as const,
+                    ...(answer.quotes?.length ? { quotes: answer.quotes } : {}),
+                  },
+                },
+              }
             : {}),
         },
       ]);
@@ -209,7 +269,7 @@ export function NoteAssistant({
     } catch (err) {
       // Nothing was answered: the message goes back into the box, after
       // whatever was typed since.
-      setTurns((prev) => (prev[prev.length - 1]?.content === message ? prev.slice(0, -1) : prev));
+      setTurns((prev) => (prev[prev.length - 1]?.content === shown ? prev.slice(0, -1) : prev));
       const now = inputRef.current?.value ?? "";
       type(now.trim() ? `${now}\n\n${message}` : message);
       if (!controller.signal.aborted) setError(failureLine(err, t));
@@ -226,8 +286,9 @@ export function NoteAssistant({
     if (!proposal) return;
     let next: typeof proposal;
     if (state === "applied") {
-      onApply(proposal.content);
-      next = { ...proposal, state, before: draft };
+      // The quotes go once: an Undo and a second Accept attach none again.
+      onApply(proposal.content, proposal.quotes);
+      next = { ...proposal, state, before: draft, quotes: undefined };
     } else {
       // Undo: the draft as it stood before Apply — only while the note still
       // reads as the change left it, so Undo never takes out words written
@@ -268,7 +329,7 @@ export function NoteAssistant({
       data-no-drag
       data-note-assistant=""
       aria-label={t("assistant.noteAssistant")}
-      className={`flex max-h-[min(55vh,460px)] min-h-0 pointer-coarse:max-h-[min(55vh,460px,calc(var(--note-edit-limit,100vh)*0.55))] shrink-0 flex-col rounded-2xl border border-[color-mix(in_srgb,var(--kind-assistant)_28%,transparent)] bg-card shadow-soft ${className}`}
+      className={`flex max-h-[min(55vh,460px)] min-h-0 min-w-0 max-w-full pointer-coarse:max-h-[min(55vh,460px,calc(var(--note-edit-limit,100vh)*0.55))] shrink-0 flex-col rounded-2xl border border-[color-mix(in_srgb,var(--kind-assistant)_28%,transparent)] bg-card shadow-soft ${className}`}
     >
       <div className="flex items-center gap-2 px-3 pt-2">
         <SparkleIcon size={16} className="text-[var(--kind-assistant)]" />
@@ -316,6 +377,7 @@ export function NoteAssistant({
         </div>
       )}
 
+      {selection && <QuoteChip quote={selection.text} onClear={dropSelection} className="mx-3 mt-1" />}
       <div className="flex items-end gap-2 border-t border-line px-3 py-2">
         <textarea
           ref={inputRef}

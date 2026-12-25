@@ -438,7 +438,7 @@ function AnnotationTile({
           />
         )}
       </span>
-      <span className="line-clamp-4 text-[12.5px] leading-snug break-words text-sand-900">
+      <span className="line-clamp-4 text-[12.5px] leading-normal break-words text-sand-900">
         {item.gist || annotationSummary(item)}
       </span>
       <span className="mt-auto flex items-center gap-1.5 pt-1">

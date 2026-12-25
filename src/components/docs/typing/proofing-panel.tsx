@@ -112,7 +112,7 @@ export function ProofingPanel({ editor, documentId, premium, onClose }: { editor
           </button>
           {issue.replacement && <span className="text-[14px] text-sand-500 line-through">{issue.wrong}</span>}
         </div>
-        <p className="mt-1.5 px-1 text-[13px] leading-snug text-sand-700">{issue.reason}</p>
+        <p className="mt-1.5 px-1 text-[13px] leading-normal text-sand-700">{issue.reason}</p>
         <div className="mt-2 flex flex-wrap gap-2 border-t border-sand-200 pt-2">
           <button
             type="button"

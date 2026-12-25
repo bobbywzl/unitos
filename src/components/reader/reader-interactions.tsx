@@ -11852,7 +11852,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                     {/* The words show once they are all in, in one frame:
                         the rows under them move once, not with every line. */}
                     {shownDefinition.text && !shownDefinition.streaming && (
-                      <p className="text-[12.5px] leading-snug break-words whitespace-pre-line text-sand-800">
+                      <p className="text-[12.5px] leading-normal break-words whitespace-pre-line text-sand-800">
                         {shownDefinition.text}
                       </p>
                     )}

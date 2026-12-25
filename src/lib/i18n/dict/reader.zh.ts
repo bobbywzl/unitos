@@ -4,6 +4,7 @@ export const zh: Record<keyof typeof en, string> = {
   bookmarkBlock: "拖到笔记",
   leftOffHere: "你上次读到这里",
   // Selection popover
+  copy: "复制",
   copied: "已复制",
   copyFailed: "无法复制。浏览器阻止了此操作。",
   define: "定义",

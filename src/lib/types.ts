@@ -476,6 +476,8 @@ export type LinkEndChoice = {
   id: string; // note id
   documentId: string;
   kind: AnnotationItem["kind"] | "note";
+  /** The reader wrote it (typed or spoken); false for a tool's output. */
+  written: boolean;
   color: string | null; // a highlight's hue
   text: string; // its own words, clipped
   /** The words it is anchored to in the document; null = it quotes none there. */

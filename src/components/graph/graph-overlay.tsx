@@ -489,7 +489,7 @@ export function RecommendedLinkList({
             aria-expanded={open}
             className="block w-full rounded-lg text-left hover:bg-clay-100/60"
           >
-            <p className="text-[12.5px] leading-snug font-semibold">{l.reason ?? l.title ?? clipWords(l.quotedText, 80)}</p>
+            <p className="text-[12.5px] leading-normal font-semibold">{l.reason ?? l.title ?? clipWords(l.quotedText, 80)}</p>
             {!open && l.reason && (
               <p className="mt-1.5 line-clamp-2 border-l-2 border-clay-300 pl-2 text-xs text-sand-600">
                 {l.quotedText}

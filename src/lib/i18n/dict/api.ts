@@ -169,7 +169,7 @@ export const en = {
   reorderNotForDocument: "Skipped the new order: this document does not take one of its moves.",
 
   // Derivations
-  deriveNeedsKey: "MOONSHOT_API_KEY is not set. Derivations need it.",
+  deriveNeedsKey: "The model has no API key set. Derivations need it.",
   typeNotBuilt: "{type} is not built yet",
   typeRequiresAnchor: "{type} requires an anchor",
   findRequiresQuery: "FIND requires a query",
@@ -318,9 +318,9 @@ export const en = {
   fetchFile: "This link is a file, not a web page or a PDF. Download the file and upload it.",
   fetchTooLarge: "The file at this link is larger than 50 MB.",
   fetchArchivedCopy: "{host} refused the request. Reading the archived copy…",
-  glossaryNeedsKey: "MOONSHOT_API_KEY is not set. Glossary extraction needs it.",
+  glossaryNeedsKey: "The model has no API key set. Glossary extraction needs it.",
   glossaryFailed: "Glossary extraction failed",
-  contentsNeedsKey: "MOONSHOT_API_KEY is not set. The contents need it.",
+  contentsNeedsKey: "The model has no API key set. The contents need it.",
   chaptersNeedKey: "TYPESAFE_API_KEY is not set. The chapters need it.",
   contentsFailed: "The contents could not be built",
   // The grammar check (SPEC.md §29)
@@ -372,6 +372,8 @@ export const en = {
   // Feedback
   feedbackLimit: "Feedback limit reached. Try again tomorrow.",
   feedbackNoAccount: "This feedback has no account to notify.",
+  feedbackFileNotFound: "File not found",
+  feedbackFileTooLarge: "File is larger than 64 MB",
 
   // Export
   documentExportFormatInvalid: "format must be docx, html, md, txt, or original",
