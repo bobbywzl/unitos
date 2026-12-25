@@ -8,16 +8,12 @@ import { referenceContent, type AnnotationReference } from "@/lib/annotation-ref
 import { ANNOTATION_KIND_KEY, annotationKindColor } from "@/lib/annotations/kind";
 import type { TKey } from "@/lib/i18n/dictionaries";
 import { markdownPreview } from "@/lib/markdown-preview";
-<<<<<<< HEAD
 import { useGist, useWrittenGist } from "@/lib/gist-client";
 import { gistAsTitle } from "@/lib/note-title";
 import { LongBody } from "@/components/long-body";
-=======
-import { useGist } from "@/lib/gist-client";
 import { annotationTexts } from "@/lib/annotations/search";
 import { matchLine, searchHit } from "@/lib/search-hits";
 import { Highlight } from "@/components/highlight";
->>>>>>> origin/main
 import { stripSimplifyMarkers } from "@/lib/sentences";
 import { requestConversation } from "@/lib/assistant/open-conversation";
 import { useCollab } from "@/components/collab/collab-context";
@@ -365,8 +361,7 @@ export function AnnotationCard({
     tool's output, and, once the anchor is gone, what the annotation was
     anchored to. The anchored words themselves are the quote symbol in the
     card's head. */
-<<<<<<< HEAD
-export function AnnotationBody({ annotation: a }: { annotation: AnnotationItem }) {
+export function AnnotationBody({ annotation: a, search }: { annotation: AnnotationItem; search?: string }) {
   // A long body opens on a preview with More (long-body.tsx), under its
   // gist: one line that says what the body says (SPEC.md §6), asked for once
   // the body is long. A highlight's body is its quote and takes no gist.
@@ -380,16 +375,13 @@ export function AnnotationBody({ annotation: a }: { annotation: AnnotationItem }
     <>
       {lead && <p className="long-body-lead">{lead}</p>}
       <LongBody onLong={setLong}>
-        <AnnotationText annotation={a} />
+        <AnnotationText annotation={a} search={search} />
       </LongBody>
     </>
   );
 }
 
-function AnnotationText({ annotation: a }: { annotation: AnnotationItem }) {
-=======
-export function AnnotationBody({ annotation: a, search }: { annotation: AnnotationItem; search?: string }) {
->>>>>>> origin/main
+function AnnotationText({ annotation: a, search }: { annotation: AnnotationItem; search?: string }) {
   const t = useT();
   const hit = searchHit(search);
   const lost =
