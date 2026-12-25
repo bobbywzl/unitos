@@ -1084,9 +1084,15 @@ export function FloatingNoteEditor({
               notebookId={actions.notebookId}
               noteId={note.id}
               draft={draft}
-              onApply={(next) => {
+              onApply={(next, quotes) => {
                 setDraft(next);
                 actions.floatingDraftChanged(edit.id, next);
+                for (const quote of quotes ?? []) {
+                  void actions
+                    .attachSource(note.id, quote)
+                    .then((ids) => sitting.current.push(...ids))
+                    .catch(() => {});
+                }
               }}
               className="[&.flex-col]:mt-0.5 [&.flex-col]:basis-full"
             />
