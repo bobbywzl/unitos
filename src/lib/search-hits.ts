@@ -27,3 +27,22 @@ export function searchHit(query: string | undefined): string {
   const needle = query?.trim() ?? "";
   return needle && !needle.startsWith("#") ? needle : "";
 }
+
+/** The text's first line that holds the needle, as words (its line marker
+    and inline marks taken off), started a little before the match when the
+    match sits far into a long line; null when no line holds it. A narrow
+    row (an annotation's) asks for a short lead, so the match is in view. */
+export function matchLine(content: string, needle: string, narrow = false): string | null {
+  const [far, lead] = narrow ? [10, 8] : [40, 20];
+  const wanted = needle.toLowerCase();
+  for (const raw of content.split("\n")) {
+    const text = raw
+      .replace(/^\s*(?:#{1,6}|[-*+](?:\s\[[ xX]\])?|\d{1,3}[.)]|>)\s*/, "")
+      .replace(/[*_~`]+/g, "")
+      .trim();
+    const at = text.toLowerCase().indexOf(wanted);
+    if (at === -1) continue;
+    return at > far ? `…${text.slice(at - lead).trimStart()}` : text;
+  }
+  return null;
+}

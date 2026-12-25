@@ -1,11 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useLayoutEffect, useState } from "react";
+import { useDeferredValue, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "@/lib/held-router";
 import type { AnnotationItem, LinkIn, LinkOut, SectionView } from "@/lib/types";
 import { api } from "@/lib/api";
+import { annotationMatches, linkMatches } from "@/lib/annotations/search";
+import { isImeKey } from "@/lib/ime";
+import { searchHit } from "@/lib/search-hits";
+import { useSidebarSearch } from "@/lib/sidebar-search";
+import { Highlight } from "@/components/highlight";
 import { deleteNoteWithUndo, deletedKey, useRemovedNotes } from "@/lib/notes/undo-pill";
 import { refreshWhenOnline } from "@/lib/offline/queue";
 import { LINK_KIND_VAR } from "@/lib/annotations/kind";
@@ -174,7 +179,15 @@ export function AnnotationsPanel({
   // The pinned first in every group (lib/notes/pinned.ts): the groups below
   // filter this list, so each keeps the order.
   const pins = useAnnotationPins();
-  const every = pinnedFirst(withPins(removed.size > 0 ? listed.filter((a) => !removed.has(a.id)) : listed, pins));
+  const all = pinnedFirst(withPins(removed.size > 0 ? listed.filter((a) => !removed.has(a.id)) : listed, pins));
+  // The sidebar's one search (lib/sidebar-search.ts): the words typed here
+  // or in the Notes tab. Plain text, no model. The field takes every key at
+  // once; the list follows a moment later.
+  const [typed, setQuery] = useSidebarSearch(notebookId);
+  const query = useDeferredValue(typed);
+  const needle = query.trim();
+  const hit = searchHit(query);
+  const every = needle ? all.filter((a) => annotationMatches(a, query)) : all;
   const view = useCollapsedView(`${ANNOTATIONS_VIEW_STORE}:${notebookId}`);
   // The New glow (SPEC.md §18) on the four arrows until they are pressed.
   const fullPageNew = useNewFeature("annotationsFullPage");
@@ -213,8 +226,10 @@ export function AnnotationsPanel({
   const highlights = annotations.filter((a) => a.kind === "highlight");
   // Recommended links list in the graph (SPEC.md §13); only accepted ones
   // here, with the whole text's annotations: a link joins the texts.
-  const acceptedOut = linksOut.filter((l) => !l.recommended);
-  const acceptedIn = linksIn.filter((l) => !l.recommended);
+  const allOut = linksOut.filter((l) => !l.recommended);
+  const allIn = linksIn.filter((l) => !l.recommended);
+  const acceptedOut = needle ? allOut.filter((l) => linkMatches(l, query)) : allOut;
+  const acceptedIn = needle ? allIn.filter((l) => linkMatches(l, query)) : allIn;
   // Stitch links list apart, folded: a generated document makes many, and
   // they would bury the reader's own links (lib/links/stitch-link.ts).
   const ownOut = acceptedOut.filter((l) => !l.stitch);
@@ -251,7 +266,7 @@ export function AnnotationsPanel({
     // The reader fades the annotation's mark at once (reader-interactions.tsx),
     // and puts it back if the delete fails. The notes' pill offers Undo
     // (lib/notes/undo-pill.ts).
-    const kind = every.find((a) => a.id === id)?.kind ?? "";
+    const kind = all.find((a) => a.id === id)?.kind ?? "";
     await mutate(id, () => deleteNoteWithUndo(id, t(deletedKey(kind)), () => router.refresh()));
   }
 
@@ -265,16 +280,19 @@ export function AnnotationsPanel({
     await mutate(id, () => api(`/api/links/${id}`, "PATCH", { reason }));
   }
 
-  const empty = every.length === 0 && acceptedOut.length === 0 && acceptedIn.length === 0;
+  const empty = all.length === 0 && allOut.length === 0 && allIn.length === 0;
+  const noMatch = Boolean(needle) && every.length === 0 && acceptedOut.length === 0 && acceptedIn.length === 0;
 
   // One link's card: this document's end, the other end under it, what the
   // link is about, and where it goes.
   const outCard = (l: LinkOut) => (
             <div key={l.id} className={card} style={{ "--kind": LINK_KIND_VAR } as React.CSSProperties}>
-              <p className="line-clamp-2 text-[13px]">{l.quotedText}</p>
+              <p className="line-clamp-2 text-[13px]">
+                <Highlight text={l.quotedText} needle={hit} />
+              </p>
               {l.targetQuotedText && (
                 <p className="mt-1.5 line-clamp-2 border-l-2 border-sand-300 pl-2 text-xs text-sand-500">
-                  {l.targetQuotedText}
+                  <Highlight text={l.targetQuotedText} needle={hit} />
                 </p>
               )}
               <LinkAbout linkId={l.id} reason={l.reason} busy={busyId === l.id} onSave={describeLink} />
@@ -318,10 +336,12 @@ export function AnnotationsPanel({
   );
   const inCard = (l: LinkIn) => (
             <div key={l.id} className={card} style={{ "--kind": LINK_KIND_VAR } as React.CSSProperties}>
-              <p className="line-clamp-2 text-[13px]">{l.hereQuotedText ?? l.quotedText}</p>
+              <p className="line-clamp-2 text-[13px]">
+                <Highlight text={l.hereQuotedText ?? l.quotedText} needle={hit} />
+              </p>
               {l.hereQuotedText && (
                 <p className="mt-1.5 line-clamp-2 border-l-2 border-sand-300 pl-2 text-xs text-sand-500">
-                  {l.quotedText}
+                  <Highlight text={l.quotedText} needle={hit} />
                 </p>
               )}
               <LinkAbout linkId={l.id} reason={l.reason} busy={busyId === l.id} onSave={describeLink} />
@@ -377,7 +397,7 @@ export function AnnotationsPanel({
 
   // Expand: the annotation's conversation read whole, over the page. A tool's
   // output is its first message; the assistant's own conversation is its turns.
-  const expanded = every.find((a) => a.id === expandedId && hasConversation(a)) ?? null;
+  const expanded = all.find((a) => a.id === expandedId && hasConversation(a)) ?? null;
   const expandedTool =
     expanded && (TOOL_KINDS as readonly string[]).includes(expanded.kind)
       ? (expanded.kind as ToolKind)
@@ -454,8 +474,21 @@ export function AnnotationsPanel({
           rising in) would hold the page-wide overlay to the tray's box. */}
       {conversationOverlay && typeof document !== "undefined" && createPortal(conversationOverlay, document.body)}
       {errorText && <p className="text-[13px] text-red-600">{errorText}</p>}
+      {/* One row before the cards, as in the Notes tab: the search, the
+          order, Expand all, and the annotations full page. */}
       <div className="flex items-center justify-end gap-1.5">
-        {every.length > 1 && (
+        {(!empty || typed) && (
+          <input
+            value={typed}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && !isImeKey(e) && setQuery("")}
+            placeholder={t("panels.searchAnnotations")}
+            aria-label={t("panels.searchAnnotations")}
+            type="search"
+            className="min-w-0 flex-1 rounded-full bg-card px-4 py-2 text-[13px] shadow-soft outline-none placeholder:text-sand-500"
+          />
+        )}
+        {all.length > 1 && (
           <button
             type="button"
             onClick={() => chooseListBy(nextListBy)}
@@ -468,13 +501,14 @@ export function AnnotationsPanel({
             {nextListBy === "type" ? <ByTypeIcon size={15} /> : <InOrderIcon size={15} />}
           </button>
         )}
-        {every.length > 0 && (
+        {all.length > 0 && (
           <CollapsedViewToggle view={view.view} onChange={view.setView} track="annotations-view" />
         )}
         {fullPageNew.isNew && <NewPill />}
         {fullPageLink}
       </div>
-      {empty && <p className="text-[13px] text-sand-600">{t("panels.annotationsEmpty")}</p>}
+      {empty && !needle && <p className="text-[13px] text-sand-600">{t("panels.annotationsEmpty")}</p>}
+      {noMatch && <p className="text-[13px] text-sand-600">{t("panels.noAnnotationsMatch", { query: needle })}</p>}
       {kindGroups.map(
         (group) =>
           group.items.length > 0 && (
@@ -492,8 +526,9 @@ export function AnnotationsPanel({
                   summary={annotationSummary(a)}
                   showKind={listBy === "place"}
                   jumpNotebookId={notebookId}
+                  search={query}
                 >
-                  <AnnotationBody annotation={a} />
+                  <AnnotationBody annotation={a} search={query} />
                   {actionsFor(a)}
                 </AnnotationCard>
               ))}
@@ -517,10 +552,10 @@ export function AnnotationsPanel({
             <button
               onClick={() => setStitchOpen((v) => !v)}
               data-track="stitch-links-fold"
-              aria-expanded={stitchOpen}
+              aria-expanded={stitchOpen || Boolean(needle)}
               className="flex min-w-0 items-center gap-1 text-sand-600 hover:text-clay-800"
             >
-              {stitchOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+              {stitchOpen || needle ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
               <GroupLabel>{t("panels.stitchLinks")}</GroupLabel>
               <span className="text-[11px] font-semibold tabular-nums text-sand-500">{stitchCount}</span>
             </button>
@@ -537,8 +572,8 @@ export function AnnotationsPanel({
               </button>
             )}
           </div>
-          {stitchOpen && stitchOut.map(outCard)}
-          {stitchOpen && stitchIn.map(inCard)}
+          {(stitchOpen || needle) && stitchOut.map(outCard)}
+          {(stitchOpen || needle) && stitchIn.map(inCard)}
         </div>
       )}
     </div>

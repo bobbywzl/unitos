@@ -3,7 +3,7 @@
 import type { Element as HastElement, ElementContent, Root as HastRoot, Text as HastText } from "hast";
 import type { List, Root } from "mdast";
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CommentIcon, LinkIcon } from "@/components/icons";
@@ -11,7 +11,9 @@ import { QuoteJump } from "@/components/quote-jump";
 import { useT } from "@/components/lang-provider";
 import { isVisualizationImage, openVisualization } from "@/components/reader/visualization-viewer";
 import { stripCiteTags } from "@/lib/cite-tags";
+import { CodeBox, InlineCode } from "@/components/markdown-rich";
 import { remarkNoHtml } from "@/lib/markdown-html";
+import { mathToCode } from "@/lib/markdown-math";
 import { watchTableHeads } from "@/lib/table-head";
 import { BLOCK_HREF, BLOCKS_HREF, linkifyBlockTags, NOTE_HREF } from "@/lib/block-tags";
 import { imageWidth } from "@/lib/note-markup";
@@ -445,6 +447,9 @@ function AnchorGlyph() {
 // callbacks. Handed down by context, so the overrides are defined once.
 type MarkdownData = {
   text: string;
+  // The line of the text as written that each line of `text` came from,
+  // when a formula over several lines became one line (lib/markdown-math.ts).
+  lineOf?: number[] | null;
   sources?: SourceChip[];
   notebookId?: string;
   onToggleTask?: (line: number, checked: boolean) => void;
@@ -517,9 +522,10 @@ function QuoteBlock({ node, children: quoteChildren, ...props }: Override<"block
 
 /** A list item hands its line (from 0) to the checklist box inside it. */
 function ListItem({ node, children: itemChildren, ...props }: Override<"li">) {
-  const { text } = useContext(MarkdownData);
+  const { text, lineOf } = useContext(MarkdownData);
   const offset = node?.position?.start.offset;
-  const line = offset === undefined ? -1 : text.slice(0, offset).split("\n").length - 1;
+  const drawn = offset === undefined ? -1 : text.slice(0, offset).split("\n").length - 1;
+  const line = drawn >= 0 && lineOf ? (lineOf[drawn] ?? -1) : drawn;
   return (
     <li {...props}>
       <TaskLine.Provider value={line}>{itemChildren}</TaskLine.Provider>
@@ -539,6 +545,16 @@ function TaskInput({ type, checked }: Override<"input">) {
 function Image({ src, alt }: Override<"img">) {
   const t = useT();
   const source = typeof src === "string" ? src : undefined;
+  // A web picture that does not load (an address that is gone) draws as
+  // its link, never as a broken picture.
+  const [failed, setFailed] = useState(false);
+  if (failed && source && /^https?:\/\//.test(source)) {
+    return (
+      <a href={source} target="_blank" rel="noopener noreferrer" draggable={false}>
+        {alt || linkHost(source) || source}
+      </a>
+    );
+  }
   // A stored SVG, served immutable: next/image has nothing to add.
   if (!isVisualizationImage(source)) {
     // An image in a note sizes itself to the column unless the reader set
@@ -554,6 +570,7 @@ function Image({ src, alt }: Override<"img">) {
         // drag of the picture would take the hold.
         draggable={false}
         loading="lazy"
+        onError={() => setFailed(true)}
         style={width === null ? undefined : { width }}
       />
     );
@@ -798,6 +815,9 @@ const components: Components = {
   img: Image,
   a: Link,
   section: AnnotationBox,
+  // A formula, a code box, a picture the assistant drew (markdown-rich.tsx).
+  pre: CodeBox,
+  code: InlineCode,
 };
 
 /** breaks: single newlines render as line breaks (notes). onToggleTask: a
@@ -828,7 +848,9 @@ export function Markdown({
 }) {
   // Lists line up first: hardBreaks reads the lines as they will be nested.
   // Both keep every line, so a line counted here is the same line in children.
-  const text = breaks ? hardBreaks(alignListIndents(children)) : alignListIndents(children);
+  // Formulas come out first: nothing after reads TeX as markdown.
+  const { text: withMath, lineOf } = useMemo(() => mathToCode(children), [children]);
+  const text = breaks ? hardBreaks(alignListIndents(withMath)) : alignListIndents(withMath);
   const needle = highlight?.trim() ?? "";
   const rehypePlugins = useMemo(
     () =>
@@ -838,8 +860,8 @@ export function Markdown({
     [needle],
   );
   const data = useMemo<MarkdownData>(
-    () => ({ text, sources, notebookId, onToggleTask, onAnnotationReference }),
-    [text, sources, notebookId, onToggleTask, onAnnotationReference],
+    () => ({ text, lineOf, sources, notebookId, onToggleTask, onAnnotationReference }),
+    [text, lineOf, sources, notebookId, onToggleTask, onAnnotationReference],
   );
   // A table's header row stays in view while the table scrolls (lib/table-head.ts).
   const ref = useRef<HTMLDivElement>(null);
@@ -849,7 +871,12 @@ export function Markdown({
     return watchTableHeads(el);
   }, [text]);
   return (
-    <div ref={ref} className="prose prose-sm max-w-none prose-p:my-1.5 prose-headings:my-2 prose-ul:my-1.5 prose-ol:my-1.5">
+    // Without breaks the text is AI output (an answer, a tool's card): every
+    // line of it stands at a line height of 1.5 or more (.ai-prose, globals.css).
+    <div
+      ref={ref}
+      className={`prose prose-sm max-w-none prose-p:my-1.5 prose-headings:my-2 prose-ul:my-1.5 prose-ol:my-1.5${breaks ? "" : " ai-prose"}`}
+    >
       <MarkdownData.Provider value={data}>
         <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehypePlugins} components={components}>
           {/* An answer kept before cite tags came off on the server still

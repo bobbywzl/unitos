@@ -30,11 +30,15 @@ export function lastControls(): string[] {
   return [...trail];
 }
 
-let pending: ClickRecord[] = [];
+// A pending click and when it happened: the post sends how long ago.
+type Pending = ClickRecord & { at: number };
+let pending: Pending[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 
-function post(records: ClickRecord[], keepalive: boolean): void {
+function post(batch: Pending[], keepalive: boolean): void {
   const account = tabAccount();
+  const now = Date.now();
+  const records: ClickRecord[] = batch.map(({ at, ...record }) => ({ ...record, ago: Math.max(0, now - at) }));
   void fetch("/api/clicks", {
     method: "POST",
     keepalive,
@@ -64,7 +68,7 @@ export function flushClicks(keepalive = false): void {
 
 export function trackClick(record: ClickRecord): void {
   if (!CLICK_CONTROL_PATTERN.test(record.control)) return;
-  pending.push(record);
+  pending.push({ ...record, at: Date.now() });
   if (pending.length > PENDING_MAX) pending = pending.slice(-PENDING_MAX);
   if (pending.length >= CLICK_BATCH_MAX) flushClicks();
   else if (!timer) timer = setTimeout(() => flushClicks(), FLUSH_MS);

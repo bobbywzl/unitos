@@ -9,6 +9,7 @@ import { importPageEditorOn } from "@/lib/docs/import-switch";
 import { serverT } from "@/lib/i18n/server";
 import { recipientAccounts } from "@/lib/notifications";
 import { FeedbackInbox } from "@/components/admin/feedback-inbox";
+import { readThread } from "@/lib/feedback/limits";
 import { ModelCheck } from "@/components/admin/model-check";
 import { SettingSwitch } from "@/components/admin/setting-switch";
 import { MODEL_ROLES, ROLE_ORDER } from "@/lib/models";
@@ -57,6 +58,15 @@ export default async function AdminPage() {
       note: row?.note ?? "",
     };
   });
+  // The files the feedback carries (a file, a PDF, a screen recording), by
+  // id: the first message's and every later message's.
+  const fileIds = [...new Set(feedback.flatMap((f) => [...f.files, ...readThread(f.thread).flatMap((turn) => turn.files)]))];
+  const fileRows =
+    fileIds.length > 0
+      ? await db.feedbackFile.findMany({ where: { id: { in: fileIds } }, select: { id: true, name: true, mimeType: true, size: true } })
+      : [];
+  const fileOf = new Map(fileRows.map((row) => [row.id, row]));
+  const filesOf = (ids: string[]) => ids.flatMap((id) => fileOf.get(id) ?? []);
   // The account that sent each feedback, by name. The admin's view of accounts
   // is names and emails (lib/notifications.ts) — enough to reply.
   const nameOf = new Map(accounts.map((a) => [a.id, a.name || t("admin.localReader")]));
@@ -167,6 +177,8 @@ export default async function AdminPage() {
           message: f.message,
           images: f.images,
           links: f.links,
+          files: filesOf(f.files),
+          thread: readThread(f.thread).map((turn) => ({ ...turn, files: filesOf(turn.files) })),
           page: f.page,
           userAgent: f.userAgent,
           status: f.status,
