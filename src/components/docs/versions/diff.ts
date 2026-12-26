@@ -4,8 +4,14 @@ import { diffSegments } from "@/lib/anchors/remap";
 
 // Show changes in version history (SPEC.md §29): a version against the one
 // before it, drawn with the document's own marks, so it keeps the page's look.
+// Each change takes the color of the person who made it.
 
 type Paint = (marks: readonly Mark[]) => readonly Mark[];
+type Kind = "added" | "removed" | "formatted";
+
+/** The custom property every change's color is written through, so the
+    view finds the changes in the page it draws (version-view.tsx). */
+export const CHANGE_VAR = "--docs-change";
 
 /** A letter or digit of a word the diff keeps whole: Chinese and Japanese
     characters stand alone. */
@@ -34,23 +40,49 @@ function ids(node: PMNode): string[] {
   return out;
 }
 
-/** The version `doc` with its changes since `before` drawn; with no version
-    before it, every word is new. */
-export function markChanges(schema: Schema, doc: PMNode, before: PMNode | null, color: string): PMNode {
-  const tint =
-    (extra: Mark): Paint =>
-    (marks) => {
-      const style = marks.find((m) => m.type.name === "textStyle");
-      return extra.addToSet(schema.marks.textStyle.create({ ...style?.attrs, color }).addToSet(marks));
-    };
-  const added = tint(schema.marks.underline.create());
-  const removed = tint(schema.marks.strike.create());
+/** The marks of each letter of a paragraph, as one key per letter. */
+function lettersMarks(node: PMNode): string[] {
+  const out: string[] = [];
+  node.forEach((child) => {
+    const key = child.marks
+      .map((m) => `${m.type.name}:${JSON.stringify(m.attrs)}`)
+      .sort()
+      .join("|");
+    for (let i = 0; i < child.nodeSize; i++) out.push(key);
+  });
+  return out;
+}
 
-  const paint = (node: PMNode, marks: Paint): PMNode => {
-    if (node.isText) return node.mark(marks(node.marks));
+/** A node's attributes, its paragraph index id aside. */
+const lookOf = (node: PMNode) => JSON.stringify({ ...node.attrs, blockId: null });
+
+/** The version `doc` with its changes since `before` drawn; with no version
+    before it, every word is new. `colorOf` answers the color of the person
+    who changed a paragraph, by its blockId. */
+export function markChanges(
+  schema: Schema,
+  doc: PMNode,
+  before: PMNode | null,
+  colorOf: (blockId: string | null) => string,
+): PMNode {
+  const tint = (kind: Kind, blockId: string | null): Paint => {
+    const color = `var(${CHANGE_VAR}, ${colorOf(blockId)})`;
+    const extra = kind === "added" ? schema.marks.underline.create() : kind === "removed" ? schema.marks.strike.create() : null;
+    return (marks) => {
+      const style = marks.find((m) => m.type.name === "textStyle");
+      const tinted = schema.marks.textStyle.create({ ...style?.attrs, color }).addToSet(marks);
+      return extra ? extra.addToSet(tinted) : tinted;
+    };
+  };
+
+  // Each paragraph takes the color of the person who changed it; a node
+  // with no id of its own takes the color of the node it is in.
+  const paint = (node: PMNode, kind: Kind, blockId: string | null = null): PMNode => {
+    const id = (node.attrs.blockId as string | null | undefined) ?? blockId;
+    if (node.isText) return node.mark(tint(kind, id)(node.marks));
     if (node.isLeaf) return node;
     const out: PMNode[] = [];
-    node.forEach((child) => out.push(paint(child, marks)));
+    node.forEach((child) => out.push(paint(child, kind, id)));
     return node.copy(Fragment.fromArray(out));
   };
 
@@ -59,11 +91,27 @@ export function markChanges(schema: Schema, doc: PMNode, before: PMNode | null, 
   const inline = (next: PMNode, prev: PMNode): PMNode => {
     const a = words(prev);
     const b = words(next);
-    if (a === b) return next;
+    const id = (next.attrs.blockId as string | null | undefined) ?? null;
     const out: PMNode[] = [];
-    const take = (node: PMNode, from: number, to: number, marks?: Paint) => {
-      if (to > from) node.content.cut(from, to).forEach((child) => out.push(marks ? paint(child, marks) : child));
+    const take = (node: PMNode, from: number, to: number, kind?: Kind) => {
+      if (to > from) node.content.cut(from, to).forEach((child) => out.push(kind ? paint(child, kind, id) : child));
     };
+    if (a === b) {
+      // The same words: the letters whose format changed take the color,
+      // and the whole paragraph when its own look changed (a heading's
+      // level, an alignment).
+      if (lookOf(next) !== lookOf(prev)) return paint(next, "formatted");
+      const was = lettersMarks(prev);
+      const now = lettersMarks(next);
+      if (was.length !== now.length) return next;
+      let from = 0;
+      for (let i = 1; i <= now.length; i++) {
+        if (i < now.length && (now[i] === was[i]) === (now[from] === was[from])) continue;
+        take(next, from, i, now[from] === was[from] ? undefined : "formatted");
+        from = i;
+      }
+      return next.copy(Fragment.fromArray(out));
+    }
     for (const seg of diffSegments(a, b)) {
       if (seg.matched) {
         take(next, seg.newStart, seg.newEnd);
@@ -71,8 +119,8 @@ export function markChanges(schema: Schema, doc: PMNode, before: PMNode | null, 
       }
       const [head, tail] = shared(a.slice(seg.oldStart, seg.oldEnd), b.slice(seg.newStart, seg.newEnd));
       take(next, seg.newStart, seg.newStart + head);
-      take(prev, seg.oldStart + head, seg.oldEnd - tail, removed);
-      take(next, seg.newStart + head, seg.newEnd - tail, added);
+      take(prev, seg.oldStart + head, seg.oldEnd - tail, "removed");
+      take(next, seg.newStart + head, seg.newEnd - tail, "added");
       take(next, seg.newEnd - tail, seg.newEnd);
     }
     return next.copy(Fragment.fromArray(out));
@@ -99,12 +147,12 @@ export function markChanges(schema: Schema, doc: PMNode, before: PMNode | null, 
     const out: PMNode[] = [];
     let p = 0;
     const gone = (upTo: number) => {
-      for (; p < upTo; p++) if (!used.has(p) && !prev.child(p).isLeaf) out.push(paint(prev.child(p), removed));
+      for (; p < upTo; p++) if (!used.has(p) && !prev.child(p).isLeaf) out.push(paint(prev.child(p), "removed"));
     };
     next.forEach((child, _, i) => {
       const j = pairs[i];
       if (j < 0) {
-        out.push(paint(child, added));
+        out.push(paint(child, "added"));
         return;
       }
       gone(j);
@@ -119,9 +167,9 @@ export function markChanges(schema: Schema, doc: PMNode, before: PMNode | null, 
     if (next.eq(prev) || next.isLeaf) return next;
     if (next.isTextblock && prev.isTextblock) return inline(next, prev);
     // A paragraph that became a list, or the other way: its words are new.
-    if (next.isTextblock || prev.isTextblock || prev.isLeaf) return paint(next, added);
+    if (next.isTextblock || prev.isTextblock || prev.isLeaf) return paint(next, "added");
     return children(next, prev);
   };
 
-  return before ? children(doc, before) : paint(doc, added);
+  return before ? children(doc, before) : paint(doc, "added");
 }

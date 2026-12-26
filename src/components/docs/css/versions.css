@@ -53,6 +53,29 @@
   font-size: 14px;
   line-height: 20px;
 }
+/* Show changes: the count of the version's changes and the two arrows that
+   step through them, Google Docs' "Total: 3 edits". */
+.docs-versions-edits {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-right: 8px;
+  font: 400 14px/20px var(--docs-ui-font);
+  white-space: nowrap;
+}
+.docs-versions-edits span {
+  margin-right: 6px;
+}
+.docs-versions-edits .docs-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* The change the arrows stand on: a band in its person's color. */
+.docs-versions-change-at {
+  border-radius: 2px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
 .docs-versions-bar .docs-icon-btn {
   width: 40px;
   height: 40px;
