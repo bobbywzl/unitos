@@ -22,6 +22,9 @@ import { useIntent } from "@/components/graph/use-intent";
 import { transcriptErrorKey } from "@/lib/video/types";
 import { graphNavigate } from "@/components/graph/graph-history";
 import { useConversationStamp } from "@/lib/graph/assistant-conversation";
+import { linkGroups, type GraphStructure, type StructureKind } from "@/lib/graph/structure";
+import { ruleStructure } from "@/lib/graph/structure-command";
+import { newGraphUndoId, pushGraphUndo, requestShape, takeGraphUndo, undoIdOf, undoOnServer, useGraphUndoIds } from "@/lib/graph/undo";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 import { ClearConversation } from "@/components/assistant/clear-conversation";
 import { useChatDraft, useKeptChat, writeChatDraft, type KeptTurn } from "@/lib/kept-chat";
@@ -53,7 +56,16 @@ import { readOpenFlag, writeOpenFlag } from "@/lib/open-cards";
 // that was open stays as it is. It reads every other document of the
 // project, and answers, links, and writes as it does in the graph.
 
-type Turn = KeptTurn & { data?: { result?: StitchResult } };
+// structure: the turn answered a command that changed the graph's structure
+// (lib/graph/structure.ts); undoId names its step for Undo (lib/graph/undo.ts).
+type TurnStructure = { kind: StructureKind; undoId: string; undone?: boolean };
+type Turn = KeptTurn & { data?: { result?: StitchResult; structure?: TurnStructure } };
+
+const STRUCTURE_LABEL = {
+  tree: "panes.graphUndoTree",
+  groups: "panes.graphUndoGroups",
+  grid: "panes.graphUndoGrid",
+} as const;
 
 // The pick, per project for the browser tab: Escape, a closed graph, or a
 // reload never throws away the documents picked for a command (the command
@@ -86,13 +98,16 @@ export function writeStitchPick(notebookId: string, ids: Set<string>) {
 }
 
 // The first two are answered in the box; the third asks for links and the
-// fourth for a page, in so many words.
+// fourth for a page, in so many words; the last two change the graph's
+// structure.
 const SUGGESTIONS = [
   "stitch.stitchSuggestGather",
   "stitch.stitchSuggestContradict",
   "stitch.stitchSuggestConnect",
   "stitch.stitchSuggestSynthesis",
   "stitch.stitchSuggestRemove",
+  "stitch.stitchSuggestTree",
+  "stitch.stitchSuggestGroups",
 ] as const;
 
 const RESUMED_STEPS = initialIngestSteps("stitch");
@@ -115,6 +130,11 @@ function setRun(notebookId: string, run: StitchRun | null) {
   if (run) runs.set(notebookId, run);
   else runs.delete(notebookId);
   for (const listener of runListeners) listener();
+}
+
+/** A run that starts now. */
+function startedRun(): StitchRun {
+  return { steps: initialIngestSteps("stitch"), startedAt: Date.now() };
 }
 
 export function StitchBox({
@@ -269,8 +289,19 @@ export function StitchBox({
     if (state === "removed") {
       setRemovalBusy(id);
       try {
-        await api(`/api/links/${id}`, "DELETE");
+        const undoId = undoIdOf(await api(`/api/links/${id}`, "DELETE"));
         router.refresh();
+        // Undo puts the link back and its row asks again.
+        if (undoId) {
+          pushGraphUndo(notebookId, {
+            label: t("panes.graphUndoRemoved"),
+            run: async () => {
+              await undoOnServer([undoId]);
+              setRemovalState(turnIndex, id, undefined);
+              router.refresh();
+            },
+          });
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : t("common.requestFailed"));
         setRemovalBusy(null);
@@ -278,6 +309,9 @@ export function StitchBox({
       }
       setRemovalBusy(null);
     }
+    setRemovalState(turnIndex, id, state);
+  }
+  function setRemovalState(turnIndex: number, id: string, state: "removed" | "kept" | undefined) {
     setTurns((prev) =>
       prev.map((turn, i) => {
         const result = turn.data?.result;
@@ -287,6 +321,83 @@ export function StitchBox({
           data: { ...turn.data, result: { ...result, removals: result.removals.map((r) => (r.id === id ? { ...r, state } : r)) } },
         };
       }),
+    );
+  }
+
+  // ── Undo of what a command did (lib/graph/undo.ts) ──────────────────────
+  // The steps the graph holds: a turn offers its own Undo while its step is there.
+  const undoIds = useGraphUndoIds(notebookId);
+  const hasStep = (id: string) => undoIds.split(" ").includes(id);
+  function markResult(match: (result: StitchResult) => boolean, change: Partial<StitchResult>) {
+    setTurns((prev) =>
+      prev.map((turn) => {
+        const result = turn.data?.result;
+        return result && match(result) ? { ...turn, data: { ...turn.data, result: { ...result, ...change } } } : turn;
+      }),
+    );
+  }
+  /** The recommended links a command made are taken back (POST /api/undo). */
+  async function undoMade(undoId: string) {
+    await undoOnServer([undoId]);
+    markResult((r) => r.undoId === undoId, { undone: true });
+    router.refresh();
+  }
+  /** The page a command wrote is removed, as its ✕ in Generated content
+      removes it: the same question first, the same delete. */
+  const pageStep = (documentId: string) => `page:${documentId}`;
+  async function undoPage(documentId: string) {
+    if (!confirm(t("stitch.confirmDeleteGenerated"))) {
+      pushGraphUndo(notebookId, { id: pageStep(documentId), label: t("panes.graphUndoPage"), run: () => undoPage(documentId) });
+      return;
+    }
+    await api(`/api/documents/${documentId}`, "DELETE");
+    markResult((r) => r.document?.id === documentId, { document: null });
+    router.refresh();
+  }
+  /** Undo on a turn's own row: its step leaves the pill and runs. */
+  async function undoStep(id: string, run: () => void | Promise<void>) {
+    setError(null);
+    takeGraphUndo(notebookId, id);
+    try {
+      await run();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("common.requestFailed"));
+    }
+  }
+
+  // A command that changes the graph's structure (SPEC.md §22): the canvas
+  // lays it out and slides to it, and the turn says what the graph is now.
+  function applyStructure(asked: GraphStructure) {
+    // "Group these" with no model: the groups the links make. One picked
+    // document is the root of a tree that names none.
+    const structure: GraphStructure =
+      asked.kind === "groups" && asked.groups.length === 0
+        ? { kind: "groups", groups: linkGroups(nodes, edges ?? NO_EDGES) }
+        : asked.kind === "tree" && asked.rootId === null && selectedIds.size === 1
+          ? { kind: "tree", rootId: [...selectedIds][0] }
+          : asked;
+    if (structure.kind === "groups" && structure.groups.length === 0) {
+      setTurns((prev) => [...prev, { role: "assistant", content: t("stitch.structureNoGroups") }]);
+      return;
+    }
+    const undoId = newGraphUndoId();
+    requestShape(notebookId, { type: "structure", structure, label: t(STRUCTURE_LABEL[structure.kind]), undoId });
+    const content =
+      structure.kind === "groups"
+        ? t("stitch.structureGroups", { n: structure.groups.length })
+        : t(structure.kind === "tree" ? "stitch.structureTree" : "stitch.structureGrid");
+    setTurns((prev) => [...prev, { role: "assistant", content, data: { structure: { kind: structure.kind, undoId } } }]);
+    // The result is the graph itself: the conversation folds so nothing
+    // covers it. The Undo pill says what changed; the mark opens the turns.
+    stamp.end();
+  }
+  function markStructureUndone(undoId: string) {
+    setTurns((prev) =>
+      prev.map((turn) =>
+        turn.data?.structure?.undoId === undoId
+          ? { ...turn, data: { ...turn.data, structure: { ...turn.data.structure, undone: true } } }
+          : turn,
+      ),
     );
   }
   // A link removed elsewhere (the links panel) reads as removed here too.
@@ -310,9 +421,44 @@ export function StitchBox({
       .slice(-20)
       .map((turn) => ({ role: turn.role, content: turn.content.slice(0, STITCH_TURN_MAX) }));
     setTurns((prev) => [...prev, { role: "user", content: text }]);
+    // The words are about the graph's structure (lib/graph/structure-command.ts).
+    // A plain command ("show this as a tree") runs at once, with no model.
+    const rule = !page && edges ? ruleStructure(text) : null;
+    if (rule?.plain && rule.kind) {
+      applyStructure(rule.kind === "groups" ? { kind: "groups", groups: [] } : rule.kind === "tree" ? { kind: "tree", rootId: null } : { kind: "grid" });
+      return;
+    }
     const controller = kept.begin();
-    setProgress({ steps: initialIngestSteps("stitch"), startedAt: Date.now() });
+    setProgress(startedRun());
     try {
+      if (rule) {
+        // The command says more ("group by topic"): the cheapest model reads
+        // it with the documents' titles. It answers a structure, or "none":
+        // the command is the assistant's. With no answer, the rules' reading.
+        let asked: GraphStructure | "none" | null = null;
+        try {
+          asked = (
+            await api<{ structure: GraphStructure | "none" | null }>(`/api/notebooks/${notebookId}/structure`, "POST", { command: text })
+          ).structure;
+        } catch {
+          asked = null;
+        }
+        if (controller.signal.aborted) return;
+        const structure: GraphStructure | null =
+          asked && asked !== "none"
+            ? asked
+            : asked === null && rule.kind
+              ? rule.kind === "groups"
+                ? { kind: "groups", groups: [] }
+                : rule.kind === "tree"
+                  ? { kind: "tree", rootId: null }
+                  : { kind: "grid" }
+              : null;
+        if (structure) {
+          applyStructure(structure);
+          return;
+        }
+      }
       const result = await runHeartbeat<StitchResult>(
         `/api/notebooks/${notebookId}/stitch`,
         {
@@ -330,6 +476,19 @@ export function StitchBox({
       if (!page) stamp.touch();
       // The graph's new curves and the generated list arrive with a refresh.
       if (result.linkCount > 0 || result.document) router.refresh();
+      // What the command made leaves a step for Undo (lib/graph/undo.ts).
+      if (!page && result.document) {
+        const documentId = result.document.id;
+        pushGraphUndo(notebookId, { id: pageStep(documentId), label: t("panes.graphUndoPage"), run: () => undoPage(documentId) });
+      }
+      if (!page && result.undoId) {
+        const undoId = result.undoId;
+        pushGraphUndo(notebookId, {
+          id: undoId,
+          label: t(result.linkCount === 1 ? "panes.graphUndoMade1" : "panes.graphUndoMadeN", { n: result.linkCount }),
+          run: () => undoMade(undoId),
+        });
+      }
       // The page written again opens in the place of the page it answers.
       if (pageId && result.document) graphNavigate(router, `/n/${notebookId}?doc=${result.document.id}`);
     } catch (err) {
@@ -393,6 +552,19 @@ export function StitchBox({
     ) : (
       <div key={i} className="flex max-w-[92%] flex-col gap-1.5 text-[14px] text-sand-800">
         {turn.content && <Markdown>{turn.content}</Markdown>}
+        {turn.data?.structure && (turn.data.structure.undone || hasStep(turn.data.structure.undoId)) && (
+          <TurnUndo
+            undone={turn.data.structure.undone === true}
+            track="stitch-undo-structure"
+            onUndo={() => {
+              const id = turn.data!.structure!.undoId;
+              const step = takeGraphUndo(notebookId, id);
+              if (!step) return;
+              void step.run();
+              markStructureUndone(id);
+            }}
+          />
+        )}
         {turn.data?.result && (
           <ResultLine
             result={turn.data.result}
@@ -401,6 +573,10 @@ export function StitchBox({
             canEdit={canEdit}
             busyId={removalBusy}
             onRemoval={(id, state) => void answerRemoval(i, id, state)}
+            onUndoLinks={canEdit ? (undoId) => void undoStep(undoId, () => undoMade(undoId)) : undefined}
+            onUndoPage={
+              canEdit ? (documentId) => void undoStep(pageStep(documentId), () => undoPage(documentId)) : undefined
+            }
           />
         )}
       </div>
@@ -856,6 +1032,8 @@ function ResultLine({
   canEdit,
   busyId,
   onRemoval,
+  onUndoLinks,
+  onUndoPage,
 }: {
   result: StitchResult;
   onOpen: (id: string) => void;
@@ -864,6 +1042,10 @@ function ResultLine({
   canEdit: boolean;
   busyId: string | null;
   onRemoval: (id: string, state: "removed" | "kept") => void;
+  /** Undo of the links, and of the page, the command made; unset where the
+      row offers none (a viewer, the box on a page). */
+  onUndoLinks?: (undoId: string) => void;
+  onUndoPage?: (documentId: string) => void;
 }) {
   const t = useT();
   const readCount = result.documents.filter((d) => d.status === "read").length;
@@ -877,7 +1059,14 @@ function ResultLine({
         <p className="text-sand-500">{t("stitch.stitchNothingStored")}</p>
       )}
       {result.linkCount > 0 && (
-        <p>{t(result.linkCount === 1 ? "stitch.stitchLinksMade1" : "stitch.stitchLinksMadeN", { n: result.linkCount })}</p>
+        <p className="flex flex-wrap items-center gap-2" data-links-made={result.undone ? "undone" : result.linkCount}>
+          <span className={result.undone ? "line-through" : ""}>
+            {t(result.linkCount === 1 ? "stitch.stitchLinksMade1" : "stitch.stitchLinksMadeN", { n: result.linkCount })}
+          </span>
+          {(result.undone || (result.undoId && onUndoLinks)) && (
+            <TurnUndo undone={result.undone === true} track="stitch-undo-links" onUndo={() => onUndoLinks?.(result.undoId!)} />
+          )}
+        </p>
       )}
       {result.document && (
         <p className="flex items-center gap-2">
@@ -890,6 +1079,7 @@ function ResultLine({
           >
             {t("stitch.stitchOpenDocument")}
           </button>
+          {onUndoPage && <TurnUndo undone={false} track="stitch-undo-page" onUndo={() => onUndoPage(result.document!.id)} />}
         </p>
       )}
       {result.removals && result.removals.length > 0 && (
@@ -908,6 +1098,27 @@ function ResultLine({
       )}
       <DocumentsRead documents={result.documents} readCount={readCount} />
     </div>
+  );
+}
+
+// Undo on a turn: takes back what the turn's command did. Undone, the row
+// says so.
+function TurnUndo({ undone, track, onUndo }: { undone: boolean; track: string; onUndo: () => void }) {
+  const t = useT();
+  return undone ? (
+    <span data-turn-undone className="self-start text-xs text-sand-500">
+      {t("stitch.undone")}
+    </span>
+  ) : (
+    <button
+      type="button"
+      onClick={onUndo}
+      data-track={track}
+      data-turn-undo
+      className="self-start rounded-full bg-sand-100 px-3 py-0.5 text-[12px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+    >
+      {t("outline.undo")}
+    </button>
   );
 }
 

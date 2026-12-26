@@ -441,6 +441,11 @@ export type StitchResult = {
       removed until the reader presses Remove on a row. Absent on a result
       kept before the assistant proposed removals. */
   removals?: StitchRemoval[];
+  /** The id Undo takes the command's recommended links back with
+      (lib/undo.ts). Absent when the command made no link. */
+  undoId?: string;
+  /** The reader took the command back with Undo: its links, or its page. */
+  undone?: boolean;
 };
 
 /** One link the assistant proposes to remove: the link as its row names it,

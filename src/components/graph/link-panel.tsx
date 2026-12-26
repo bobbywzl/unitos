@@ -15,6 +15,8 @@ import { groupByDocument } from "@/lib/graph/link-parts";
 import { storeLinkPick } from "@/lib/links/pick";
 import { acceptBody, useReasonDrafts } from "@/lib/links/reason-drafts";
 import { AllLinksActions } from "@/components/graph/all-links";
+import { useLinkUndo } from "@/components/graph/graph-undo";
+import { undoIdOf } from "@/lib/graph/undo";
 
 // The links panel (SPEC.md §13): the box at the right of the graph that a
 // click on a node or on a curve opens. It holds two flat lists and nothing
@@ -164,7 +166,7 @@ export function LinkPanel({
         </svg>
         {t(kind === "links" ? "panels.links" : "panes.linkRecommended")}
         <span className="text-[12px] font-normal text-sand-500">{n}</span>
-        {kind === "recommended" && canEdit && <AllLinksActions linkIds={ids} drafts={drafts} onError={setErrorText} />}
+        {kind === "recommended" && canEdit && <AllLinksActions notebookId={notebookId} linkIds={ids} drafts={drafts} onDraft={setDraft} onError={setErrorText} />}
       </h2>
     );
   }
@@ -184,6 +186,7 @@ export function LinkPanel({
     ? (titleOf.get(nodeId) ?? "")
     : `${titleOf.get(pair?.a ?? "") ?? ""} ⇄ ${titleOf.get(pair?.b ?? "") ?? ""}`;
 
+  const linkUndo = useLinkUndo(notebookId);
   async function run(action: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);
@@ -311,8 +314,10 @@ export function LinkPanel({
                 <button
                   onClick={() =>
                     void run(async () => {
-                      await api(`/api/links/${l.id}`, "PATCH", acceptBody(drafts, l.id));
+                      const typed = drafts[l.id];
+                      const answer = await api(`/api/links/${l.id}`, "PATCH", acceptBody(drafts, l.id));
                       setDraft(l.id, null);
+                      linkUndo("accepted", [undoIdOf(answer)], () => typed && setDraft(l.id, typed));
                     })
                   }
                   data-track="link-accept"
@@ -324,8 +329,10 @@ export function LinkPanel({
                 <button
                   onClick={() =>
                     void run(async () => {
-                      await api(`/api/links/${l.id}`, "DELETE");
+                      const typed = drafts[l.id];
+                      const answer = await api(`/api/links/${l.id}`, "DELETE");
                       setDraft(l.id, null);
+                      linkUndo("dismissed", [undoIdOf(answer)], () => typed && setDraft(l.id, typed));
                     })
                   }
                   data-track="link-dismiss"
@@ -350,7 +357,9 @@ export function LinkPanel({
           <div className="mt-2.5 flex items-center gap-2">
             <span className="mr-auto text-[12px] text-sand-700">{t("panes.linkRemoveAsk")}</span>
             <button
-              onClick={() => void run(() => api(`/api/links/${l.id}`, "DELETE"))}
+              onClick={() =>
+                void run(async () => linkUndo("removed", [undoIdOf(await api(`/api/links/${l.id}`, "DELETE"))]))
+              }
               data-track="graph-link-remove-confirm"
               disabled={busy}
               className="rounded-full bg-red-600 px-3 py-1 text-[12px] font-semibold text-white hover:bg-red-700 disabled:opacity-40"

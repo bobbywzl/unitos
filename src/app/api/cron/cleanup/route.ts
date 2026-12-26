@@ -4,6 +4,7 @@ import { CLICK_RETENTION_DAYS } from "@/lib/clicks";
 import { db } from "@/lib/db";
 import { FUNNEL_RETENTION_DAYS } from "@/lib/funnel";
 import { snapshotBalances } from "@/lib/provider-bills";
+import { UNDO_RETENTION_DAYS } from "@/lib/undo";
 
 // Rejected notes keep for 7 days for undo, then hard-delete (SPEC.md §3).
 // Called by a scheduler (vercel.json cron). Requires CRON_SECRET.
@@ -31,6 +32,10 @@ export async function GET(req: Request) {
   // The onboarding funnel keeps a year (lib/funnel.ts).
   await db.funnelEvent.deleteMany({
     where: { createdAt: { lt: new Date(Date.now() - FUNNEL_RETENTION_DAYS * 24 * 60 * 60 * 1000) } },
+  });
+  // An Undo in the graph stays possible for 30 days (lib/undo.ts).
+  await db.undoEntry.deleteMany({
+    where: { createdAt: { lt: new Date(Date.now() - UNDO_RETENTION_DAYS * 24 * 60 * 60 * 1000) } },
   });
   return NextResponse.json({ ok: true, deleted: deleted.count });
 }

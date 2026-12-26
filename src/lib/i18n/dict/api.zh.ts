@@ -30,6 +30,8 @@ export const zh: Record<keyof typeof en, string> = {
   blockNotInDocument: "此文档中未找到该块",
   blockNotInTargetDocument: "目标文档中未找到该块",
   linkNotFound: "未找到链接",
+  undoNotPossible: "已无法撤销。",
+  undoDone: "已经撤销。",
   videoNotFound: "未找到视频",
   uploadNotFound: "未找到该次上传",
   feedbackNotFound: "未找到反馈",

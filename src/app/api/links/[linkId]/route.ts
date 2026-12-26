@@ -8,6 +8,7 @@ import { serverT } from "@/lib/i18n/server";
 import { resizeQuote } from "@/lib/links/quote-resize";
 import { rememberDismissal } from "@/lib/links/recommend";
 import { isStitchLink } from "@/lib/links/stitch-link";
+import { keepAcceptedLink, keepRemovedLink } from "@/lib/undo";
 import { parseBody } from "@/lib/validate";
 
 const anchorSchema = z.object({
@@ -89,7 +90,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ linkId: strin
     return NextResponse.json(described);
   }
 
-  const [accepted] = await db.$transaction([
+  // What Accept changes is kept for Undo (lib/undo.ts).
+  const [accepted, , undo] = await db.$transaction([
     db.docLink.update({
       where: { id: linkId },
       data: {
@@ -113,9 +115,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ linkId: strin
         userId: access.user.id,
       },
     }),
+    keepAcceptedLink(link, access.user.id || null),
   ]);
   await bumpDocument(link.fromDocumentId);
-  return NextResponse.json(accepted);
+  return NextResponse.json({ ...accepted, undoId: undo.id });
 }
 
 /** An end's quote grows or shrinks by one word at one side. The quote is
@@ -293,18 +296,27 @@ async function moveEnds(
 
 // Remove a link. Recorded as a LINK_REMOVE edit so the Edits panel shows it;
 // dismissing a still-recommended link records nothing — it never was history.
+// The answer carries `undoId`: Undo puts the link back (POST /api/undo/[undoId]).
 export async function DELETE(_req: Request, ctx: { params: Promise<{ linkId: string }> }) {
   const t = await serverT();
   const { linkId } = await ctx.params;
   const link = await db.docLink.findUnique({
     where: { id: linkId },
-    include: { toDocument: { select: { title: true } } },
+    include: { toDocument: { select: { title: true } }, replies: true },
   });
   if (!link) return NextResponse.json({ error: t("api.linkNotFound") }, { status: 404 });
   const access = await documentAccess(link.fromDocumentId, "editor");
   if (access instanceof NextResponse) return access;
 
-  await db.$transaction([
+  // The link whole, with its replies, is kept for Undo before it goes
+  // (lib/undo.ts). dismissal: this delete writes the mention's dismissal.
+  const { toDocument: _to, replies, ...row } = link;
+  void _to;
+  const dismissal =
+    link.fromNoteId !== null &&
+    (await db.linkDismissal.count({ where: { noteId: link.fromNoteId, toDocumentId: link.toDocumentId } })) === 0;
+  const [undo] = await db.$transaction([
+    keepRemovedLink(row, replies, dismissal, access.user.id || null),
     db.docLink.delete({ where: { id: linkId } }),
     ...(link.recommended
       ? []
@@ -328,5 +340,5 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ linkId: str
   // again (lib/links/recommend.ts).
   await rememberDismissal(link);
   await bumpDocument(link.fromDocumentId);
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, undoId: undo.id });
 }

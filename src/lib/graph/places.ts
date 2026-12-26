@@ -1,4 +1,5 @@
 import type { Point } from "@/lib/graph/layout";
+import { parseStructure, type GraphStructure } from "@/lib/graph/structure";
 
 // Where the reader put the nodes of a project's graph (SPEC.md §13): kept
 // per browser from the first node the reader drags, so the graph arranges
@@ -38,5 +39,31 @@ export function clearPlaces(notebookId: string): void {
     window.localStorage.removeItem(key(notebookId));
   } catch {
     // Nothing kept, nothing to clear.
+  }
+}
+
+// The structure the reader gave the graph by a command (lib/graph/structure.ts),
+// kept beside the places: the places say where each node stands, the
+// structure says what the graph reads as (a tree, or groups with their
+// names). Null = the grid. Arrange clears both.
+
+const structureKey = (notebookId: string) => `unitos-graph-structure:${notebookId}`;
+
+export function readStructure(notebookId: string): GraphStructure | null {
+  try {
+    const raw = window.localStorage.getItem(structureKey(notebookId));
+    const structure = raw ? parseStructure(JSON.parse(raw)) : null;
+    return structure && structure.kind !== "grid" ? structure : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeStructure(notebookId: string, structure: GraphStructure | null): void {
+  try {
+    if (structure && structure.kind !== "grid") window.localStorage.setItem(structureKey(notebookId), JSON.stringify(structure));
+    else window.localStorage.removeItem(structureKey(notebookId));
+  } catch {
+    // Storage refused: the structure lasts while the page is open.
   }
 }

@@ -392,6 +392,14 @@ export const INTENT_MODEL = CLAUDE_HAIKU_5_5;
 export const INTENT_EFFORT: KimiEffort = "low";
 export const INTENT_MAX_OUTPUT_TOKENS = 256;
 
+// A command that changes the graph's structure (SPEC.md §22): a tree, or
+// groups by what the command says. The reader waits for the nodes to move,
+// and the model reads titles and gists only, so the cheapest Claude at the
+// lowest effort.
+export const STRUCTURE_MODEL = CLAUDE_HAIKU_5_5;
+export const STRUCTURE_EFFORT: KimiEffort = "low";
+export const STRUCTURE_MAX_OUTPUT_TOKENS = 3000;
+
 // The clean-up of voice typing (SPEC.md §6): the words just typed by voice,
 // written again without the fillers, the false starts, and the repeats. It
 // runs when the microphone turns off and the reader waits for it, so the

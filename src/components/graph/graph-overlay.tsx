@@ -23,6 +23,8 @@ import { GeneratedList } from "@/components/graph/generated-list";
 import { LinkDetail } from "@/components/graph/link-detail";
 import { acceptBody, useReasonDrafts } from "@/lib/links/reason-drafts";
 import { AllLinksActions } from "@/components/graph/all-links";
+import { GraphUndoPill, useLinkUndo } from "@/components/graph/graph-undo";
+import { undoIdOf } from "@/lib/graph/undo";
 import { createLink, LinkPanel, PANEL_BUTTON, PANEL_SHELL, PanelHead, type LinkSelection } from "@/components/graph/link-panel";
 import { readStitchPick, StitchBox, writeStitchPick } from "@/components/graph/stitch-box";
 import type { TFunc } from "@/lib/i18n/dictionaries";
@@ -257,6 +259,10 @@ export function GraphOverlay({
             links: countLinks(t, edges.reduce((sum, e) => sum + e.accepted, 0)),
           })}
         </span>
+        {/* The Undo pill (graph-undo.tsx): in the head, so it covers no node. */}
+        <span className="mr-auto empty:hidden">
+          <GraphUndoPill notebookId={notebookId} />
+        </span>
         <button
           onClick={() => setSide((v) => (v === "recommended" ? null : "recommended"))}
           data-track="graph-recommended-links"
@@ -444,6 +450,7 @@ export function RecommendedLinkList({
   const [openId, setOpenId] = useState<string | null>(null);
   // The descriptions typed on the links, sent with Accept.
   const [drafts, setDraft] = useReasonDrafts(notebookId);
+  const linkUndo = useLinkUndo(notebookId);
   // An opened link shows from its top, as in the links panel.
   useEffect(() => {
     if (!openId) return;
@@ -482,7 +489,13 @@ export function RecommendedLinkList({
       <PanelHead title={t("panes.recommendedLinks")} count={links.length} onClose={onClose} />
       {canEdit && links.length > 1 && (
         <div className="flex px-1">
-          <AllLinksActions linkIds={links.map((l) => l.id)} drafts={drafts} onError={setErrorText} />
+          <AllLinksActions
+            notebookId={notebookId}
+            linkIds={links.map((l) => l.id)}
+            drafts={drafts}
+            onDraft={setDraft}
+            onError={setErrorText}
+          />
         </div>
       )}
       {errorText && <p className="px-1 text-[13px] text-red-600">{errorText}</p>}
@@ -559,8 +572,10 @@ export function RecommendedLinkList({
                 <button
                   onClick={() =>
                     void mutate(l.id, async () => {
-                      await api(`/api/links/${l.id}`, "PATCH", acceptBody(drafts, l.id));
+                      const typed = drafts[l.id];
+                      const answer = await api(`/api/links/${l.id}`, "PATCH", acceptBody(drafts, l.id));
                       setDraft(l.id, null);
+                      linkUndo("accepted", [undoIdOf(answer)], () => typed && setDraft(l.id, typed));
                     })
                   }
                   data-track="link-accept"
@@ -573,8 +588,10 @@ export function RecommendedLinkList({
                 <button
                   onClick={() =>
                     void mutate(l.id, async () => {
-                      await api(`/api/links/${l.id}`, "DELETE");
+                      const typed = drafts[l.id];
+                      const answer = await api(`/api/links/${l.id}`, "DELETE");
                       setDraft(l.id, null);
+                      linkUndo("dismissed", [undoIdOf(answer)], () => typed && setDraft(l.id, typed));
                     })
                   }
                   data-track="link-dismiss"
