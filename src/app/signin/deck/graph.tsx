@@ -1,816 +1,421 @@
-import type { CSSProperties } from "react";
-import "./graph.css";
+"use client";
 
-// Graph and Stitch frame of the sign-in deck: the graph canvas, the pair's link list, the Stitch box, Recommended links, and Generated content in one 12 s loop. Timing comes from the design file's si-g-* keyframes in graph.css.
+import { useReducer, useRef, type ReactNode } from "react";
+import { EyeIcon, MaximizeIcon, MicIcon, PageIcon, PlusIcon, SparkleIcon, StopIcon, UnlinkIcon } from "@/components/icons";
+import { LangProvider } from "@/components/lang-provider";
+import { advanceIngestSteps, IngestProgress, initialIngestSteps, type IngestStep } from "@/components/reader/ingest-progress";
+import { BackPill, OTHER_PAPER, PAPER } from "./app";
+import { STAGE_H, STAGE_W, TourCursor, TourStage, useTour, type Director } from "./tour";
 
-const FIGTREE = "var(--font-figtree), system-ui, sans-serif";
-const CAPRASIMO =
-  "var(--font-caprasimo), var(--font-figtree), system-ui, sans-serif";
+// The Graph screen of the tour (components/graph): the project's documents
+// as nodes and their links as curves. The cursor presses a node, and the
+// links panel opens; it opens the recommended link, reads the passage at
+// each end, and accepts it, and the dotted curve turns solid. Then it asks
+// the assistant a question across the documents.
 
-const nodeStyle: CSSProperties = {
-  position: "absolute",
-  transform: "translate(-50%, -50%)",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "5px",
-  borderRadius: "9999px",
-  background: "#ffffff",
-  padding: "5px 10px",
-  fontWeight: 700,
-  color: "#2e2b25",
-  whiteSpace: "nowrap",
-  boxShadow: "0 6px 16px rgba(46,43,37,0.14)",
+const NODE_W = 220;
+type NodeId = "norm" | "paper" | "bert" | "nmt" | "page";
+const NODES: Record<NodeId, { x: number; y: number; h: number; name: string }> = {
+  norm: { x: 0, y: 0, h: 104, name: "Layer Normalization" },
+  paper: { x: 340, y: 0, h: 104, name: PAPER },
+  bert: { x: 680, y: 0, h: 104, name: "BERT: Pre-training of Deep Bidirectional Transformers" },
+  nmt: { x: 340, y: 230, h: 122, name: OTHER_PAPER },
+  page: { x: -10, y: 218, h: 145, name: "How attention replaced recurrence" },
 };
+const CLOUD_PATH = "M 60 122 a 36 36 0 0 1 -10 -70 a 46 46 0 0 1 84 -22 a 38 38 0 0 1 64 24 a 34 34 0 0 1 -12 68 Z";
 
-const cardTitleStyle: CSSProperties = {
-  margin: 0,
-  fontSize: "8.5px",
-  fontWeight: 700,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: "#82796a",
+type Edge = { a: NodeId; b: NodeId; bow: number; kind: "link" | "ai" | "recommended" };
+const EDGES: Edge[] = [
+  { a: "norm", b: "paper", bow: 6, kind: "recommended" },
+  { a: "paper", b: "bert", bow: -8, kind: "ai" },
+  { a: "paper", b: "nmt", bow: -14, kind: "link" },
+  { a: "nmt", b: "bert", bow: 12, kind: "recommended" },
+  { a: "page", b: "nmt", bow: -10, kind: "link" },
+];
+const center = (id: NodeId) => ({ x: NODES[id].x + (id === "page" ? 122 : NODE_W / 2), y: NODES[id].y + NODES[id].h / 2 });
+
+const PANEL_W = 384;
+const QUESTION = "Why did attention replace recurrence?";
+const LINKS = ["Attention started as a help for the decoder", "What the Transformer removes"];
+const AI_LINK = "BERT is the Transformer's encoder";
+const PROPOSED = "Layer normalization inside each sub-layer";
+
+type State = {
+  panel: boolean;
+  row: boolean;
+  accepted: boolean;
+  pressed: string | null;
+  field: boolean;
+  text: string;
+  asked: boolean;
+  steps: IngestStep[] | null;
+  answer: number;
 };
+const FIRST: State = { panel: false, row: false, accepted: false, pressed: null, field: false, text: "", asked: false, steps: null, answer: 0 };
+const LAST: State = { ...FIRST, accepted: true, asked: true, answer: 3 };
+const reduce = (s: State, p: Partial<State>): State => ({ ...s, ...p });
 
-const rowTextStyle: CSSProperties = {
-  minWidth: 0,
-  flex: 1,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  color: "#474238",
-};
+export function GraphFrame({ active, onDone }: { active: boolean; onDone: () => void }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const cursor = useRef<HTMLDivElement>(null);
+  const [s, set] = useReducer(reduce, FIRST);
 
-const acceptStyle: CSSProperties = {
-  borderRadius: "9999px",
-  padding: "1px 7px",
-  fontWeight: 700,
-  color: "#7a8a5e",
-  boxShadow: "inset 0 0 0 1px #7a8a5e",
-};
+  const script = async (d: Director) => {
+    await d.sleep(1000);
+    await d.press("node-paper", { ay: 0.6 });
+    set({ panel: true });
+    await d.sleep(1100);
+    await d.press("proposed", { ax: 0.3 });
+    set({ row: true });
+    await d.sleep(2100);
+    await d.press("accept", {}, () => set({ pressed: "accept" }));
+    set({ row: false, accepted: true, pressed: null });
+    await d.sleep(1500);
+    await d.press("panel-close");
+    set({ panel: false });
+    await d.sleep(700);
 
-const chipStyle: CSSProperties = {
-  borderRadius: "9999px",
-  background: "#fbe3d3",
-  color: "#8c491a",
-  padding: "1px 7px",
-};
+    await d.press("ask-box", { ax: 0.2 }, () => set({ field: true }));
+    await d.type(QUESTION, (text) => set({ text }), 34);
+    await d.sleep(300);
+    await d.press("ask-send", {}, () => set({ pressed: "ask" }));
+    let steps = initialIngestSteps("stitch");
+    set({ asked: true, field: false, text: "", pressed: null, steps });
+    await d.sleep(900);
+    for (const step of ["select", "answer"]) {
+      steps = advanceIngestSteps(steps, step);
+      set({ steps });
+      await d.sleep(800);
+    }
+    set({ steps: null, answer: 1 });
+    for (const answer of [2, 3]) {
+      await d.sleep(520);
+      set({ answer });
+    }
+    await d.sleep(3200);
+  };
 
-const suggStyle: CSSProperties = {
-  borderRadius: "9999px",
-  background: "#f1ebe0",
-  padding: "3px 9px",
-  color: "#474238",
-};
+  useTour(active, stage, cursor, script, () => set(FIRST), () => set(LAST), onDone);
 
-function DocIcon() {
+  const near = (id: NodeId) => !s.panel || EDGES.some((e) => (e.a === "paper" && e.b === id) || (e.b === "paper" && e.a === id)) || id === "paper";
+  const links = s.accepted ? 5 : 4;
+  const view = s.panel ? { k: 0.655, x: 18, y: 120 } : { k: 1.02, x: 52, y: 48 };
+
   return (
-    <svg
-      width="10"
-      height="10"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="#c67139"
-      strokeWidth="2.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M14 3v5h5M7 3h7l5 5v13H7z" />
+    <TourStage stageRef={stage} label="Graph">
+      <div className="absolute inset-0 flex flex-col bg-paper">
+        <div className="flex h-[66px] shrink-0 items-center gap-3 px-5 pt-3">
+          <BackPill />
+          <span className="ml-2 font-display text-[30px] leading-none">Graph</span>
+          <span className="mr-auto text-[13px] text-sand-600">5 documents · {links} links</span>
+          <HeadPill icon={<UnlinkIcon size={13} />} count={s.accepted ? 1 : 2}>
+            Recommended links
+          </HeadPill>
+          <span className="flex items-center rounded-full bg-sand-100 px-2.5 py-[9px] text-sand-700 shadow-soft">
+            <EyeIcon size={15} />
+          </span>
+          <HeadPill icon={<PageIcon size={13} />} count={1}>
+            Generated content
+          </HeadPill>
+        </div>
+
+        <div className="relative min-h-0 flex-1">
+          <div
+            className="absolute top-0 left-0"
+            style={{ transformOrigin: "0 0", transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`, transition: "transform 520ms cubic-bezier(0.22, 1, 0.36, 1)" }}
+          >
+            <svg aria-hidden width="1" height="1" className="absolute overflow-visible">
+              {EDGES.map((e) => {
+                const p = center(e.a);
+                const q = center(e.b);
+                const len = Math.hypot(q.x - p.x, q.y - p.y);
+                const cx = (p.x + q.x) / 2 + (-(q.y - p.y) / len) * e.bow * 2;
+                const cy = (p.y + q.y) / 2 + ((q.x - p.x) / len) * e.bow * 2;
+                const kind = e.a === "norm" && s.accepted ? "ai" : e.kind;
+                const on = near(e.a) && near(e.b) && (!s.panel || e.a === "paper" || e.b === "paper");
+                return (
+                  <path
+                    key={`${e.a}-${e.b}-${kind}`}
+                    className="si-t-fade"
+                    d={`M ${p.x} ${p.y} Q ${cx} ${cy} ${q.x} ${q.y}`}
+                    fill="none"
+                    stroke={kind === "link" ? "color-mix(in srgb, var(--kind-link) 80%, var(--paper))" : kind === "ai" ? "var(--clay-500)" : "var(--clay-500)"}
+                    strokeWidth={kind === "recommended" ? 2.6 : e.a === "paper" && e.b === "nmt" ? 4.5 : 3}
+                    strokeLinecap="round"
+                    strokeDasharray={kind === "recommended" ? "0.01 7" : undefined}
+                    opacity={on ? 1 : 0.15}
+                  />
+                );
+              })}
+            </svg>
+            {!s.accepted && <CountPill x={280} y={center("norm").y + 6} lit={s.panel} />}
+            <CountPill x={632} y={180} dim={s.panel} />
+            {(Object.keys(NODES) as NodeId[]).map((id) => (
+              <Node key={id} id={id} picked={s.panel && id === "paper"} dim={!near(id)} links={{ norm: s.accepted ? 1 : 0, paper: s.accepted ? 4 : 3, bert: 1, nmt: 3, page: 1 }[id]} />
+            ))}
+          </div>
+
+          <div className="absolute bottom-[84px] flex items-center gap-4 rounded-full bg-sand-100/90 px-3.5 py-1.5 text-[11.5px] text-sand-700 shadow-soft" style={{ right: s.panel ? PANEL_W + 72 : 64 }}>
+            <Key color="var(--kind-link)">Link</Key>
+            <Key color="var(--clay-600)">AI link</Key>
+            <Key color="var(--clay-500)" dotted>
+              Recommended link
+            </Key>
+          </div>
+          <div className="absolute bottom-[84px] flex flex-col divide-y divide-line overflow-hidden rounded-[10px] border border-line bg-card shadow-soft" style={{ right: s.panel ? PANEL_W + 30 : 20 }}>
+            {[<PlusIcon key="in" size={13} />, <MinusIcon key="out" />, <MaximizeIcon key="fit" size={12} />].map((icon, i) => (
+              <span key={i} className="flex size-[26px] items-center justify-center">
+                {icon}
+              </span>
+            ))}
+          </div>
+
+          {/* the assistant's box, and the conversation over it */}
+          <div className="absolute bottom-4 z-20 flex flex-col gap-2" style={{ left: s.panel ? 40 : 140, width: s.panel ? STAGE_W - PANEL_W - 96 : 720 }}>
+            {s.asked && (
+              <div className="menu-in flex max-h-[400px] flex-col rounded-[24px] bg-card pb-4 shadow-float">
+                <div className="flex items-center gap-2 px-5 pt-3">
+                  <SparkleIcon size={15} className="text-clay" />
+                  <span className="mr-auto font-display text-[16px]">Assistant</span>
+                  <span className="rounded-full bg-sand-100 px-2.5 py-0.5 text-[12px] text-sand-600">Pick documents</span>
+                  <span className="flex size-7 items-center justify-center text-sand-500">✕</span>
+                </div>
+                <div className="flex flex-col gap-3 px-5 pt-3">
+                  <p className="ml-auto max-w-[85%] rounded-2xl bg-sand-100 px-4 py-2 text-[14px] text-sand-800">{QUESTION}</p>
+                  {s.steps && (
+                    <div className="px-3 pt-1 pb-2">
+                      <LangProvider lang="en">
+                        <IngestProgress inline fileLabel="" steps={s.steps} />
+                      </LangProvider>
+                    </div>
+                  )}
+                  {s.answer > 0 && (
+                    <div className="prose prose-sm ai-prose max-w-none prose-p:my-1.5 prose-ul:my-1.5">
+                      <p className="si-t-fade">
+                        Two reasons, each from a different document:
+                      </p>
+                      <ul>
+                        {s.answer > 1 && (
+                          <li className="si-t-fade">
+                            <strong>Memory.</strong> A recurrent model squeezed the whole sentence into one fixed-length vector. Attention lets it look back at every word. <Cite />
+                          </li>
+                        )}
+                        {s.answer > 2 && (
+                          <li className="si-t-fade">
+                            <strong>Speed.</strong> Recurrence reads one word after another. The Transformer reads them all at once, and trains in 3.5 days on eight GPUs. <Cite />
+                          </li>
+                        )}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+            <div className="flex items-center gap-2 rounded-[30px] bg-card p-2 shadow-float">
+              <span className="flex size-[46px] shrink-0 items-center justify-center text-clay">
+                <SparkleIcon size={19} />
+              </span>
+              <span data-t="ask-box" className="min-w-0 flex-1 truncate px-1 py-3 text-[15px]">
+                {s.field ? <span className="si-t-caret">{s.text}</span> : <span className="text-sand-500">{s.asked ? "Ask a follow-up" : "Search or ask"}</span>}
+              </span>
+              <span className="flex size-[46px] shrink-0 items-center justify-center text-sand-600">
+                <MicIcon size={17} />
+              </span>
+              {s.steps ? (
+                <span className="flex h-[46px] w-[92px] items-center justify-center gap-1.5 rounded-full bg-sand-100 text-[13px] font-semibold text-sand-700">
+                  <StopIcon size={11} />
+                  Stop
+                </span>
+              ) : (
+                <span data-t="ask-send" className={`flex h-[46px] w-[92px] items-center justify-center rounded-full bg-clay text-[13px] font-semibold text-clay-fg${s.text ? "" : " opacity-40"}${s.pressed === "ask" ? " brightness-110" : ""}`}>
+                  {s.text ? "Ask" : "Send"}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {s.panel && <LinksPanel row={s.row} accepted={s.accepted} pressed={s.pressed === "accept"} />}
+        </div>
+      </div>
+      <TourCursor cursorRef={cursor} />
+    </TourStage>
+  );
+}
+
+/** The passage the answer took a point from. */
+function Cite() {
+  return <span className="mx-0.5 inline-flex size-[18px] items-center justify-center rounded-full bg-clay-100 align-text-bottom text-[11px] font-semibold text-clay-800">¶</span>;
+}
+
+function MinusIcon() {
+  return (
+    <svg aria-hidden width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round">
+      <path d="M5 12h14" />
     </svg>
   );
 }
 
-export function GraphFrame() {
+function HeadPill({ icon, count, children }: { icon: ReactNode; count: number; children: ReactNode }) {
+  return (
+    <span className="flex items-center gap-1.5 rounded-full bg-sand-100 px-3.5 py-[7px] text-[13px] leading-[19.5px] text-sand-700 shadow-soft">
+      {icon}
+      {children}
+      <span className="rounded-full bg-card px-1.5 text-[11px] font-semibold tabular-nums">{count}</span>
+    </span>
+  );
+}
+
+function Key({ color, dotted = false, children }: { color: string; dotted?: boolean; children: ReactNode }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <svg aria-hidden width="30" height="8">
+        <path d="M 2 4 H 28" stroke={color} strokeWidth={dotted ? 2.4 : 3} strokeLinecap="round" strokeDasharray={dotted ? "0.01 7" : undefined} />
+      </svg>
+      {children}
+    </span>
+  );
+}
+
+function CountPill({ x, y, lit = false, dim = false }: { x: number; y: number; lit?: boolean; dim?: boolean }) {
+  return (
+    <span
+      className={`absolute z-[2] flex size-[19px] items-center justify-center rounded-full border border-dotted text-[10.5px] leading-none font-semibold ${lit ? "border-clay bg-clay text-clay-fg" : "border-clay-500 bg-paper text-clay-700"}`}
+      style={{ left: x, top: y, transform: "translate(-50%, -50%)", opacity: dim ? 0.15 : 1 }}
+    >
+      1
+    </span>
+  );
+}
+
+function Node({ id, picked, dim, links }: { id: NodeId; picked: boolean; dim: boolean; links: number }) {
+  const n = NODES[id];
+  const count = links > 0 ? `${links} ${links === 1 ? "link" : "links"}` : "";
+  if (id === "page")
+    return (
+      <div className="absolute flex items-center justify-center transition-opacity" style={{ left: n.x, top: n.y, width: 244, height: 145, opacity: dim ? 0.3 : 1 }}>
+        <svg aria-hidden viewBox="0 0 244 134" className="absolute inset-0 overflow-visible drop-shadow-[0_3px_10px_rgba(60,40,20,0.14)]">
+          <path d={CLOUD_PATH} fill="var(--card)" stroke="var(--sand-300)" strokeWidth="1.5" strokeLinejoin="round" />
+        </svg>
+        <span className="relative mt-9 flex w-[150px] flex-col items-center gap-0.5 text-center">
+          <span className="text-[12.5px] leading-snug font-semibold">{n.name}</span>
+          <span className="text-[11px] text-sand-500">{count}</span>
+        </span>
+      </div>
+    );
   return (
     <div
-      className="si-g-frame"
-      data-screen-label="Graph and Stitch"
-      style={{
-        flex: "0 0 100%",
-        minWidth: 0,
-        scrollSnapAlign: "start",
-        fontFamily: FIGTREE,
-      }}
+      data-t={`node-${id}`}
+      className={`absolute z-[1] flex flex-col gap-1.5 rounded-[18px] border-2 bg-card p-3.5 transition-[opacity,box-shadow,border-color] ${picked ? "border-clay shadow-float" : "border-transparent shadow-soft"}`}
+      style={{ left: n.x, top: n.y, width: NODE_W, minHeight: 104, opacity: dim ? 0.3 : 1 }}
     >
-      <div
-        style={{
-          position: "relative",
-          aspectRatio: "16 / 10",
-          overflow: "hidden",
-          borderRadius: "14px",
-          background: "#f7f2e9",
-          color: "#201e1d",
-          fontSize: "10.5px",
-          lineHeight: 1.5,
-          boxShadow: "inset 0 0 0 1px rgba(32,30,29,0.08)",
-        }}
-      >
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            opacity: 0.5,
-            backgroundImage:
-              "radial-gradient(rgba(32,30,29,0.1) 1px, transparent 1px)",
-            backgroundSize: "14px 14px",
-          }}
-        />
-        <div
-          style={{
-            position: "absolute",
-            left: "12px",
-            top: "10px",
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-          }}
-        >
-          <span style={{ fontFamily: CAPRASIMO, fontSize: "13px" }}>Graph</span>
-          <span style={{ color: "#82796a" }}>6 documents · 11 links</span>
+      <span className="line-clamp-3 text-[14.5px] leading-snug font-semibold">{n.name}</span>
+      <span className="mt-auto pt-1 text-[11.5px] text-sand-500">{count}</span>
+    </div>
+  );
+}
+
+function LinksPanel({ row, accepted, pressed }: { row: boolean; accepted: boolean; pressed: boolean }) {
+  const card = "rounded-[18px] bg-card p-3 shadow-soft";
+  const title = "text-[13px] leading-snug font-semibold";
+  const dot = (color: string) => <span className="mr-1.5 inline-block size-2 rounded-full align-[1px]" style={{ background: color }} />;
+  return (
+    <div className="menu-in absolute top-1 right-4 bottom-4 z-30 overflow-hidden rounded-[28px] bg-sand-100" style={{ width: PANEL_W, height: STAGE_H - 86 }}>
+      <div className="flex flex-col gap-3 p-4" style={{ transform: row ? "translateY(-212px)" : undefined, transition: "transform 420ms cubic-bezier(0.22, 1, 0.36, 1)" }}>
+        <div className="flex items-start gap-2 px-1">
+          <span className="min-w-0 flex-1 font-display text-[19px] leading-tight">{PAPER}</span>
+          <span data-t="panel-close" className="flex size-7 items-center justify-center rounded-full bg-card text-sand-600 shadow-soft">
+            ✕
+          </span>
         </div>
-        <svg
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          style={{
-            position: "absolute",
-            inset: 0,
-            width: "100%",
-            height: "100%",
-            pointerEvents: "none",
-          }}
-        >
-          <defs>
-            <linearGradient id="si-g-mid" x1="0" x2="1">
-              <stop offset="0" stopColor="#c67139" stopOpacity="0.35" />
-              <stop offset="0.5" stopColor="#8c491a" stopOpacity="1" />
-              <stop offset="1" stopColor="#c67139" stopOpacity="0.35" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M18 30 C 32 22, 44 22, 58 26"
-            fill="none"
-            stroke="#c67139"
-            strokeWidth="2.4"
-            strokeOpacity="0.7"
-            vectorEffect="non-scaling-stroke"
-            strokeLinecap="round"
-          />
-          <path
-            d="M18 30 C 20 44, 26 52, 36 58"
-            fill="none"
-            stroke="#c67139"
-            strokeWidth="1"
-            strokeOpacity="0.4"
-            vectorEffect="non-scaling-stroke"
-            strokeLinecap="round"
-          />
-          <path
-            d="M58 26 C 62 38, 64 46, 68 56"
-            fill="none"
-            stroke="#c67139"
-            strokeWidth="1.4"
-            strokeOpacity="0.5"
-            vectorEffect="non-scaling-stroke"
-            strokeLinecap="round"
-          />
-          <path
-            d="M36 58 C 48 56, 56 56, 68 56"
-            fill="none"
-            stroke="url(#si-g-mid)"
-            strokeWidth="4"
-            vectorEffect="non-scaling-stroke"
-            strokeLinecap="round"
-          />
-          <path
-            d="M58 26 C 66 30, 74 36, 82 44"
-            fill="none"
-            stroke="#c67139"
-            strokeWidth="1"
-            strokeOpacity="0.4"
-            vectorEffect="non-scaling-stroke"
-            strokeLinecap="round"
-          />
-          <path
-            d="M68 56 C 74 52, 78 48, 82 44"
-            fill="none"
-            stroke="#c67139"
-            strokeWidth="1.8"
-            strokeOpacity="0.6"
-            vectorEffect="non-scaling-stroke"
-            strokeLinecap="round"
-          />
-          <path
-            d="M18 30 C 36 42, 52 48, 68 56"
-            fill="none"
-            stroke="#c67139"
-            strokeWidth="1.6"
-            strokeDasharray="6 5"
-            vectorEffect="non-scaling-stroke"
-            strokeLinecap="round"
-            style={{
-              animation:
-                "si-g-dash1 12s linear infinite, si-g-flow 1.2s linear infinite",
-            }}
-          />
-          <path
-            d="M58 26 C 50 36, 44 46, 36 58"
-            fill="none"
-            stroke="#c67139"
-            strokeWidth="1.6"
-            strokeDasharray="6 5"
-            vectorEffect="non-scaling-stroke"
-            strokeLinecap="round"
-            style={{
-              animation:
-                "si-g-dash2 12s linear infinite, si-g-flow 1.2s linear infinite",
-            }}
-          />
-          <path
-            d="M36 58 C 30 66, 24 70, 18 72"
-            fill="none"
-            stroke="#c67139"
-            strokeWidth="1.6"
-            strokeDasharray="6 5"
-            vectorEffect="non-scaling-stroke"
-            strokeLinecap="round"
-            style={{
-              animation:
-                "si-g-dash3 12s linear infinite, si-g-flow 1.2s linear infinite",
-            }}
-          />
-          <path
-            d="M18 30 C 36 42, 52 48, 68 56"
-            fill="none"
-            stroke="#c67139"
-            strokeWidth="2"
-            vectorEffect="non-scaling-stroke"
-            strokeLinecap="round"
-            style={{ animation: "si-g-solid1 12s linear infinite" }}
-          />
-        </svg>
-        <div
-          style={{
-            ...nodeStyle,
-            left: "18%",
-            top: "30%",
-            animation: "si-g-pick1 12s linear infinite",
-          }}
-        >
-          <DocIcon />
-          Attention Is All You Need
-        </div>
-        <div
-          style={{
-            ...nodeStyle,
-            left: "58%",
-            top: "26%",
-            animation: "si-g-pick2 12s linear infinite",
-          }}
-        >
-          <DocIcon />
-          BERT
-        </div>
-        <div
-          style={{
-            ...nodeStyle,
-            left: "36%",
-            top: "58%",
-            animation: "si-g-pick3 12s linear infinite",
-          }}
-        >
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#c67139"
-            strokeWidth="2.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M4 6h12v12H4zM16 10l5-3v10l-5-3" />
-          </svg>
-          Lecture 12 · transcript
-        </div>
-        <div style={{ ...nodeStyle, left: "68%", top: "56%" }}>
-          <DocIcon />
-          Scaling Laws
-        </div>
-        <div style={{ ...nodeStyle, left: "82%", top: "44%" }}>
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#c67139"
-            strokeWidth="2.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18M3 12a9 9 0 0 1 18 0" />
-          </svg>
-          Course notes · web
-        </div>
-        <div style={{ ...nodeStyle, left: "18%", top: "72%" }}>
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#c67139"
-            strokeWidth="2.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M9 18V6l12 6-12 6Z" />
-          </svg>
-          Seminar audio
-        </div>
-        {/* the pair's link list, on hovering the thick curve */}
-        <div
-          style={{
-            position: "absolute",
-            left: "52%",
-            top: "36%",
-            transform: "translateX(-50%)",
-            width: "32%",
-            borderRadius: "12px",
-            background: "#ffffff",
-            padding: "7px 9px",
-            boxShadow:
-              "0 10px 24px rgba(46,43,37,0.18), inset 0 0 0 1px #e8dfd0",
-            animation: "si-g-pair 12s linear infinite",
-          }}
-        >
-          <p style={cardTitleStyle}>Lecture 12 ↔ Scaling Laws · 5 links</p>
-          <p
-            style={{
-              margin: "4px 0 0",
-              color: "#474238",
-              overflow: "hidden",
-              whiteSpace: "nowrap",
-              textOverflow: "ellipsis",
-            }}
-          >
-            14:02 “compute grows with the square” ↔ ¶ 12
-          </p>
-          <p
-            style={{
-              margin: "2px 0 0",
-              color: "#474238",
-              overflow: "hidden",
-              whiteSpace: "nowrap",
-              textOverflow: "ellipsis",
-            }}
-          >
-            31:40 “the loss curve bends” ↔ Fig. 1
-          </p>
-          <p style={{ margin: "2px 0 0", color: "#b5a892" }}>+ 3 more</p>
-        </div>
-        {/* Recommended links and Generated content, beside the canvas */}
-        <div
-          style={{
-            position: "absolute",
-            right: "10px",
-            top: "10px",
-            width: "28%",
-            display: "flex",
-            flexDirection: "column",
-            gap: "6px",
-            fontSize: "9.5px",
-          }}
-        >
-          <div
-            style={{
-              borderRadius: "12px",
-              background: "#ffffff",
-              padding: "8px 10px",
-              boxShadow:
-                "0 10px 24px rgba(46,43,37,0.16), inset 0 0 0 1px #e8dfd0",
-              animation: "si-g-rec 12s linear infinite",
-            }}
-          >
-            <p style={cardTitleStyle}>Recommended links · 3</p>
-            <div
-              style={{
-                marginTop: "6px",
-                display: "flex",
-                alignItems: "center",
-                gap: "6px",
-                animation: "si-g-row1 12s linear infinite",
-              }}
-            >
-              <span style={rowTextStyle}>
-                Attention ¶ 3 ↔ Scaling Laws ¶ 12
-              </span>
-              <span
-                style={{
-                  borderRadius: "9999px",
-                  padding: "1px 7px",
-                  fontWeight: 700,
-                  animation: "si-g-accept 12s linear infinite",
-                }}
-              >
-                Accept
+        <span className="ml-1 flex w-fit items-center gap-1 rounded-full bg-card px-3 py-1 text-[12px] font-semibold text-sand-700 shadow-soft">
+          <PlusIcon size={12} />
+          Link
+        </span>
+        <div className="flex flex-col gap-2">
+          <PanelHead count={accepted ? 4 : 3}>Links</PanelHead>
+          {LINKS.map((l) => (
+            <div key={l} className={card}>
+              <span className={title}>
+                {dot("var(--kind-link)")}
+                {l}
               </span>
             </div>
-            <div
-              style={{
-                marginTop: "4px",
-                display: "flex",
-                alignItems: "center",
-                gap: "6px",
-                animation: "si-g-row2 12s linear infinite",
-              }}
-            >
-              <span style={rowTextStyle}>BERT ¶ 2 ↔ Lecture 12 · 14:02</span>
-              <span style={acceptStyle}>Accept</span>
-            </div>
-            <div
-              style={{
-                marginTop: "4px",
-                display: "flex",
-                alignItems: "center",
-                gap: "6px",
-                animation: "si-g-row3 12s linear infinite",
-              }}
-            >
-              <span style={rowTextStyle}>
-                Lecture 12 · 31:40 ↔ Seminar audio 08:15
-              </span>
-              <span style={acceptStyle}>Accept</span>
-            </div>
+          ))}
+          <div className={card}>
+            <span className={title}>
+              {dot("var(--clay-600)")}
+              {AI_LINK}
+            </span>
           </div>
-          <div
-            style={{
-              borderRadius: "12px",
-              background: "#ffffff",
-              padding: "8px 10px",
-              boxShadow:
-                "0 10px 24px rgba(46,43,37,0.16), inset 0 0 0 1px #e8dfd0",
-              animation: "si-g-gen 12s linear infinite",
-            }}
-          >
-            <p style={cardTitleStyle}>Generated content · 1</p>
-            <div
-              style={{
-                marginTop: "6px",
-                display: "flex",
-                alignItems: "center",
-                gap: "6px",
-              }}
-            >
-              <span style={{ minWidth: 0, flex: 1 }}>
-                <span
-                  style={{
-                    display: "block",
-                    fontWeight: 700,
-                    color: "#2e2b25",
-                    overflow: "hidden",
-                    whiteSpace: "nowrap",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  Attention cost across sequence length
+          {accepted && (
+            <div className={`${card} si-t-rise`}>
+              <span className={title}>
+                {dot("var(--clay-600)")}
+                {PROPOSED}
+              </span>
+            </div>
+          )}
+        </div>
+        {!accepted && (
+          <div className="flex flex-col gap-2">
+            <PanelHead count={1} dotted>
+              Recommended
+            </PanelHead>
+            <div className={card}>
+              {row ? (
+                <div className="flex flex-col gap-2">
+                  <span className="rounded-2xl bg-sand-100 px-3 py-1.5 text-[13px] leading-snug">{PROPOSED}</span>
+                  <End doc="Layer Normalization" before="One way to reduce the training time is to " quote="normalize the activities of the neurons" after="." />
+                  <End doc={PAPER} before="The encoder is composed of a stack of N = 6 identical layers. " quote="Each layer has two sub-layers." after=" The first is a multi-head self-attention mechanism." />
+                  <span className="mt-0.5 flex justify-end gap-2 text-[12px] font-semibold">
+                    <span data-t="accept" className={`rounded-full bg-sage-600 px-3 py-1 text-sage-fg${pressed ? " brightness-110" : ""}`}>
+                      Accept
+                    </span>
+                    <span className="rounded-full bg-card px-3 py-1 text-sand-700 shadow-soft">Dismiss</span>
+                  </span>
+                </div>
+              ) : (
+                <span data-t="proposed" className={`block ${title}`}>
+                  {PROPOSED}
                 </span>
-                <span
-                  style={{
-                    display: "block",
-                    fontSize: "9px",
-                    color: "#b5a892",
-                    overflow: "hidden",
-                    whiteSpace: "nowrap",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  From the command: Connect the passages…
-                </span>
-              </span>
-              <span
-                style={{
-                  borderRadius: "9999px",
-                  background: "#c67139",
-                  color: "#fff",
-                  padding: "1px 8px",
-                  fontWeight: 700,
-                }}
-              >
-                Open
-              </span>
+              )}
             </div>
           </div>
-        </div>
-        {/* the Stitch box at the foot of the canvas */}
-        <div
-          style={{
-            position: "absolute",
-            left: "50%",
-            bottom: "10px",
-            transform: "translateX(-50%)",
-            width: "82%",
-            borderRadius: "16px",
-            background: "rgba(255,255,255,0.96)",
-            boxShadow:
-              "0 14px 34px rgba(46,43,37,0.2), inset 0 0 0 1px #e8dfd0",
-            backdropFilter: "blur(6px)",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-              padding: "8px 10px 0",
-            }}
-          >
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="#c67139">
-              <path d="M11 4l1.7 4.3L17 10l-4.3 1.7L11 16l-1.7-4.3L5 10l4.3-1.7L11 4Zm7 9 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9L18 13Z" />
-            </svg>
-            <span style={{ fontFamily: CAPRASIMO, fontSize: "12px" }}>
-              Assistant
-            </span>
-            <span
-              style={{
-                minWidth: 0,
-                flex: 1,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                fontSize: "9.5px",
-                color: "#b5a892",
-              }}
-            >
-              The assistant reads every document whole; a video or audio
-              document as its transcript. It draws links between passages, or
-              writes a new page from them, or both.
-            </span>
-            <span style={{ color: "#b5a892" }}>✕</span>
-          </div>
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: "4px",
-              padding: "5px 10px 0",
-              fontSize: "9.5px",
-              color: "#645c50",
-            }}
-          >
-            <span
-              style={{
-                fontWeight: 700,
-                animation: "si-g-scope-all 12s linear infinite",
-              }}
-            >
-              Every document (6)
-            </span>
-            <span
-              style={{
-                position: "absolute",
-                fontWeight: 700,
-                animation: "si-g-scope 12s linear infinite",
-              }}
-            >
-              3 documents picked
-            </span>
-            <span
-              style={{
-                ...chipStyle,
-                animation: "si-g-chip1 12s linear infinite",
-              }}
-            >
-              Attention Is All You Need ✕
-            </span>
-            <span
-              style={{
-                ...chipStyle,
-                animation: "si-g-chip2 12s linear infinite",
-              }}
-            >
-              BERT ✕
-            </span>
-            <span
-              style={{
-                ...chipStyle,
-                animation: "si-g-chip3 12s linear infinite",
-              }}
-            >
-              Lecture 12 ✕
-            </span>
-            <span
-              style={{
-                borderRadius: "9999px",
-                padding: "1px 7px",
-                animation: "si-g-pickbtn 12s linear infinite",
-              }}
-            >
-              Pick documents
-            </span>
-          </div>
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: "4px",
-              padding: "6px 10px 0",
-              animation: "si-g-sugg 12s linear infinite",
-            }}
-          >
-            <span style={suggStyle}>Gather every paragraph that mentions…</span>
-            <span
-              style={{
-                ...suggStyle,
-                animation: "si-g-suggpress 12s linear infinite",
-              }}
-            >
-              Connect the passages that answer…
-            </span>
-            <span style={suggStyle}>
-              Find where these documents contradict each other
-            </span>
-          </div>
-          <div
-            style={{
-              padding: "6px 10px 0",
-              display: "flex",
-              flexDirection: "column",
-              gap: "4px",
-            }}
-          >
-            <p
-              style={{
-                margin: 0,
-                alignSelf: "flex-end",
-                maxWidth: "85%",
-                borderRadius: "12px",
-                background: "#f1ebe0",
-                padding: "4px 10px",
-                color: "#2e2b25",
-                overflow: "hidden",
-                maxHeight: 0,
-                animation: "si-g-user 12s linear infinite",
-              }}
-            >
-              Connect the passages that answer how attention cost grows with
-              sequence length
-            </p>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "5px",
-                color: "#645c50",
-                overflow: "hidden",
-                maxHeight: 0,
-                animation: "si-g-think 12s linear infinite",
-              }}
-            >
-              <span
-                style={{
-                  width: "9px",
-                  height: "9px",
-                  borderRadius: "9999px",
-                  border: "2px solid #e8dfd0",
-                  borderTopColor: "#c67139",
-                  animation: "si-g-spin 0.8s linear infinite",
-                }}
-              />
-              Reading the documents…
-              <span
-                style={{
-                  marginLeft: "auto",
-                  borderRadius: "9999px",
-                  padding: "1px 8px",
-                  fontSize: "9px",
-                  boxShadow: "inset 0 0 0 1px #e8dfd0",
-                }}
-              >
-                ■ Stop
-              </span>
-            </div>
-            <div
-              style={{
-                color: "#474238",
-                overflow: "hidden",
-                maxHeight: 0,
-                animation: "si-g-reply 12s linear infinite",
-              }}
-            >
-              <p style={{ margin: 0 }}>
-                All three answer it: the paper gives the quadratic term, BERT
-                measures it at 512 tokens, the lecture explains why.
-              </p>
-              <p style={{ margin: "2px 0 0", color: "#645c50" }}>
-                3 links proposed. Accept them under Recommended links.
-              </p>
-              <p style={{ margin: "2px 0 0", color: "#645c50" }}>
-                Page written: Attention cost across sequence length{" "}
-                <span
-                  style={{
-                    borderRadius: "9999px",
-                    background: "#c67139",
-                    color: "#fff",
-                    padding: "0 7px",
-                    fontSize: "9px",
-                    fontWeight: 700,
-                  }}
-                >
-                  Open
-                </span>
-              </p>
-              <p
-                style={{ margin: "2px 0 0", fontSize: "9px", color: "#82796a" }}
-              >
-                Read 3 of 3 documents · Attention Is All You Need 42 blocks read
-                · BERT 61 blocks read · Lecture 12 312 transcript lines read
-              </p>
-            </div>
-          </div>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-              padding: "6px 8px 8px",
-            }}
-          >
-            <span
-              style={{
-                flex: 1,
-                borderRadius: "12px",
-                background: "#f1ebe0",
-                padding: "6px 10px",
-                color: "#2e2b25",
-                overflow: "hidden",
-                whiteSpace: "nowrap",
-              }}
-            >
-              <span
-                style={{
-                  display: "inline-block",
-                  overflow: "hidden",
-                  whiteSpace: "nowrap",
-                  verticalAlign: "bottom",
-                  width: 0,
-                  animation: "si-g-type 12s linear infinite",
-                }}
-              >
-                Connect the passages that answer how attention cost grows with
-                sequence length
-              </span>
-              <span
-                style={{
-                  color: "#a29682",
-                  animation: "si-g-ph 12s linear infinite",
-                }}
-              >
-                What should the assistant do across these documents?
-              </span>
-            </span>
-            <span
-              style={{
-                borderRadius: "9999px",
-                background: "#c67139",
-                color: "#fff",
-                padding: "6px 12px",
-                fontWeight: 700,
-              }}
-            >
-              Send
-            </span>
-          </div>
-        </div>
-        <div
-          aria-hidden
-          style={{
-            position: "absolute",
-            inset: 0,
-            pointerEvents: "none",
-            animation: "si-g-cur 12s cubic-bezier(.4,0,.2,1) infinite",
-          }}
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            style={{
-              position: "absolute",
-              left: 0,
-              top: 0,
-              pointerEvents: "none",
-              filter: "drop-shadow(0 2px 3px rgba(0,0,0,0.3))",
-            }}
-          >
-            <path
-              d="M5.5 3.2v16.2l4.1-3.9 2.5 5.6 2.7-1.2-2.5-5.5 5.6-.6L5.5 3.2Z"
-              fill="#1a1611"
-              stroke="#fff"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+function PanelHead({ count, dotted = false, children }: { count: number; dotted?: boolean; children: ReactNode }) {
+  return (
+    <span className="flex items-center gap-2 px-1 pt-1 font-display text-[12.5px] text-sand-800">
+      <svg aria-hidden width="26" height="8">
+        <path d="M 2 4 H 24" stroke={dotted ? "var(--clay-500)" : "var(--kind-link)"} strokeWidth={dotted ? 2.4 : 3} strokeLinecap="round" strokeDasharray={dotted ? "0.01 7" : undefined} />
+      </svg>
+      {children}
+      <span className="text-[12px] text-sand-500">{count}</span>
+    </span>
+  );
+}
+
+/** One end of an open link: the document and the passage. */
+function End({ doc, before, quote, after }: { doc: string; before: string; quote: string; after: string }) {
+  return (
+    <div className="link-end-card" style={{ ["--end" as string]: "var(--clay-600)" }}>
+      <span className="flex items-center">
+        <span className="link-end-label">
+          <PageIcon size={11} />
+          Document
+        </span>
+        <span className="ml-auto rounded-full bg-card px-2.5 py-0.5 text-[11px] font-semibold text-sand-700 shadow-soft">Open</span>
+      </span>
+      <span className="text-[12px] leading-snug font-semibold">{doc}</span>
+      <p className="text-[12.5px] leading-relaxed text-sand-700">
+        {before}
+        <mark className="link-detail-quote">{quote}</mark>
+        {after}
+      </p>
     </div>
   );
 }
