@@ -10,6 +10,7 @@ import ReactFlow, {
   getViewportForBounds,
   useNodesState,
   useReactFlow,
+  useViewport,
   type Edge as FlowEdge,
   type EdgeProps,
   type Node as FlowNode,
@@ -21,13 +22,19 @@ import { FilmIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import type { LinkSelection } from "@/components/graph/link-panel";
 import { freePlace, gridLayout, gridShape, TILE_HEIGHT, TILE_WIDTH, type Point } from "@/lib/graph/layout";
-import { clearPlaces, readPlaces, writePlaces } from "@/lib/graph/places";
+import { clearPlaces, readPlaces, readStructure, writePlaces, writeStructure } from "@/lib/graph/places";
+import { GROUP_HEAD, GROUP_PAD, normalizeGroups, structureLayout, type GraphGroup, type GraphStructure } from "@/lib/graph/structure";
+import { onShapeRequest, pushGraphUndo, requestShape, type GraphShape } from "@/lib/graph/undo";
 
 // The graph (SPEC.md §13): every document of the project as a node on a
 // pan/zoom canvas, the links between two documents as one curve. The nodes
 // stand on an even grid (lib/graph/layout.ts), arranged again whenever the
 // links change, until the reader drags one: from then on every node keeps
-// its place (lib/graph/places.ts) and Arrange puts the grid back. A
+// its place (lib/graph/places.ts) and Arrange puts the grid back. A command
+// in the assistant's box gives the graph another structure, a tree or groups
+// (lib/graph/structure.ts): the nodes slide to it, and a group draws as a
+// soft region with its name. Every change of the nodes' places leaves a step
+// for Undo (lib/graph/undo.ts). A
 // generated document draws as a cloud. Each node drags by any point of it. A pair's links are one solid curve: the more links, the
 // thicker and deeper. A pair's recommended links are one dotted curve beside
 // it, with their count on it. The key at the foot says so. A click on a node
@@ -50,7 +57,7 @@ const CLOUD_WIDTH = 264;
 const CLOUD_HEIGHT = 145;
 const CLOUD_PATH = "M 60 122 a 36 36 0 0 1 -10 -70 a 46 46 0 0 1 84 -22 a 38 38 0 0 1 64 24 a 34 34 0 0 1 -12 68 Z";
 const FIT = { padding: 0.08, maxZoom: 1.25, minZoom: 0.2 };
-// How long Arrange takes to slide the nodes back to the grid.
+// How long the nodes take to slide to new places: Arrange, a structure, Undo.
 const ARRANGE_MS = 520;
 
 // What the nodes and curves read: the hovered neighborhood and the panel's
@@ -416,6 +423,60 @@ function GraphKey() {
   );
 }
 
+// The groups of a groups structure: one soft region behind each group's
+// nodes, with the group's name at its top. A region is the box around the
+// group's nodes where they stand now, so it follows a slide and a dragged
+// node. The nodes no group names draw no region. Under the curves and the
+// nodes, and no pointer reaches it.
+function GroupRegions({ groups, nodes }: { groups: GraphGroup[]; nodes: FlowNode<DocumentNodeData>[] }) {
+  const { x, y, zoom } = useViewport();
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  // The name reads at one size on the screen until the graph is far away.
+  const nameSize = 14 / Math.min(1, Math.max(zoom, 0.4));
+  return (
+    <div data-graph-groups className="pointer-events-none absolute inset-0 overflow-hidden" style={{ zIndex: -1 }}>
+      <div className="absolute top-0 left-0" style={{ transform: `translate(${x}px, ${y}px) scale(${zoom})`, transformOrigin: "0 0" }}>
+        {groups.map((group, i) => {
+          if (!group.name) return null;
+          let x0 = Infinity;
+          let y0 = Infinity;
+          let x1 = -Infinity;
+          let y1 = -Infinity;
+          for (const id of group.ids) {
+            const n = byId.get(id);
+            if (!n) continue;
+            x0 = Math.min(x0, n.position.x);
+            y0 = Math.min(y0, n.position.y);
+            x1 = Math.max(x1, n.position.x + (n.width ?? (n.data.generated ? CLOUD_WIDTH : TILE_WIDTH)));
+            y1 = Math.max(y1, n.position.y + (n.height ?? (n.data.generated ? CLOUD_HEIGHT : TILE_HEIGHT)));
+          }
+          if (x1 <= x0) return null;
+          return (
+            <div
+              key={`${i}|${group.name}`}
+              data-graph-group={group.name}
+              className="absolute rounded-[44px] border border-sand-300/70 bg-sand-100/60"
+              style={{
+                left: x0 - GROUP_PAD,
+                top: y0 - GROUP_PAD - GROUP_HEAD,
+                width: x1 - x0 + GROUP_PAD * 2,
+                height: y1 - y0 + GROUP_PAD * 2 + GROUP_HEAD,
+              }}
+            >
+              <span
+                className="absolute top-3.5 right-7 left-7 truncate leading-tight font-semibold text-sand-600"
+                style={{ fontSize: nameSize }}
+              >
+                {group.name}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 const nodeTypes = { document: DocumentNode };
 const edgeTypes = { link: LinkEdge };
 
@@ -627,6 +688,139 @@ function GraphCanvas({
   );
 
 
+  // The structure a command gave the graph; null = the grid.
+  const [structure, setStructure] = useState<GraphStructure | null>(() => readStructure(notebookId));
+  const structureRef = useRef(structure);
+  /** The shape the graph holds now, for the Undo of the change about to come. */
+  const shapeNow = useCallback((): GraphShape => {
+    const kept = placesOf(notebookId);
+    return { places: kept ? new Map(kept) : null, structure: structureRef.current };
+  }, [notebookId]);
+
+  // The nodes slide to new places, the view following, as a desktop's Clean
+  // Up does: Arrange, a structure, and Undo all move the nodes this way.
+  const sliding = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(sliding.current), []);
+  const slideTo = useCallback(
+    (target: Map<string, Point>, done: () => void) => {
+      cancelAnimationFrame(sliding.current);
+      sliding.current = 0;
+      const from = new Map(flow.getNodes().map((n) => [n.id, n.position] as const));
+      const el = wrapRef.current;
+      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!el || still) {
+        setFlowNodes((current) => current.map((n) => (target.has(n.id) ? { ...n, position: target.get(n.id)! } : n)));
+        done();
+        window.setTimeout(() => {
+          try {
+            flow.fitView({ ...FIT, duration: still ? 0 : 300 });
+          } catch {
+            /* non-critical */
+          }
+        }, 60);
+        return;
+      }
+      // The view the new places will fill, reached over the same time as the nodes.
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      for (const n of flow.getNodes()) {
+        const to = target.get(n.id) ?? n.position;
+        x0 = Math.min(x0, to.x);
+        y0 = Math.min(y0, to.y);
+        x1 = Math.max(x1, to.x + (n.width ?? TILE_WIDTH));
+        y1 = Math.max(y1, to.y + (n.height ?? TILE_HEIGHT));
+      }
+      if (x1 > x0) {
+        // A group's region stands a little outside its nodes.
+        const room = structureRef.current?.kind === "groups" ? GROUP_PAD + GROUP_HEAD : 0;
+        const view = getViewportForBounds(
+          { x: x0 - room, y: y0 - room, width: x1 - x0 + room * 2, height: y1 - y0 + room * 2 },
+          el.clientWidth,
+          el.clientHeight,
+          FIT.minZoom,
+          FIT.maxZoom,
+          FIT.padding,
+        );
+        flow.setViewport(view, { duration: ARRANGE_MS });
+      }
+      const start = performance.now();
+      const step = (now: number) => {
+        const p = Math.min(1, (now - start) / ARRANGE_MS);
+        // Ease in and out: a node starts slow, travels, and settles.
+        const k = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        setFlowNodes((current) =>
+          current.map((n) => {
+            const a = from.get(n.id);
+            const b = target.get(n.id);
+            if (!a || !b) return n;
+            return { ...n, position: { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k } };
+          }),
+        );
+        if (p < 1) {
+          sliding.current = requestAnimationFrame(step);
+          return;
+        }
+        sliding.current = 0;
+        done();
+      };
+      sliding.current = requestAnimationFrame(step);
+    },
+    [flow, setFlowNodes],
+  );
+
+  /** The graph takes a shape: it is kept (the places per browser, the
+      structure beside them) and the nodes slide to it. Places of null are
+      the grid arranging itself again. */
+  const setShape = useCallback(
+    (next: GraphShape) => {
+      placed.set(notebookId, next.places);
+      if (next.places) writePlaces(notebookId, next.places);
+      else clearPlaces(notebookId);
+      writeStructure(notebookId, next.structure);
+      structureRef.current = next.structure;
+      setStructure(next.structure);
+      const target = next.places ?? layout;
+      if (!target) {
+        setMoved(next.places !== null);
+        return;
+      }
+      slideTo(target, () => setMoved(next.places !== null));
+    },
+    [notebookId, layout, slideTo],
+  );
+  const restoreStep = useCallback(
+    (label: string, shape: GraphShape, id?: string) =>
+      pushGraphUndo(notebookId, { id, label, run: () => requestShape(notebookId, { type: "restore", shape }) }),
+    [notebookId],
+  );
+
+  // A command's structure, and an Undo's shape, arrive as requests
+  // (lib/graph/undo.ts): the box that takes the command is not the canvas.
+  useEffect(
+    () =>
+      onShapeRequest(notebookId, (request) => {
+        if (request.type === "restore") {
+          setShape(request.shape);
+          return;
+        }
+        const before = shapeNow();
+        const asked = request.structure;
+        setShape(
+          asked.kind === "grid"
+            ? { places: null, structure: null }
+            : { places: structureLayout(asked, nodes, edges, aspect ?? 1.6), structure: asked },
+        );
+        restoreStep(request.label, before, request.undoId);
+      }),
+    [notebookId, nodes, edges, aspect, setShape, shapeNow, restoreStep],
+  );
+
+  const dragFrom = useRef<GraphShape | null>(null);
+  const onNodeDragStart = useCallback(() => {
+    dragFrom.current = shapeNow();
+  }, [shapeNow]);
   const onNodeDragStop = useCallback(
     (_: unknown, node: FlowNode) => {
       // The first node the reader moves fixes every node where it stands.
@@ -635,77 +829,20 @@ function GraphCanvas({
       placed.set(notebookId, kept);
       writePlaces(notebookId, kept);
       setMoved(true);
+      if (dragFrom.current) restoreStep(t("panes.graphUndoMove"), dragFrom.current);
+      dragFrom.current = null;
     },
-    [notebookId, flow],
+    [notebookId, flow, restoreStep, t],
   );
 
-  // Arrange: the kept places are dropped and every node slides back to its
-  // place on the grid, the view following, as a desktop's Clean Up does.
-  const arranging = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(arranging.current), []);
+  // Arrange: the kept places and the structure are dropped and every node
+  // slides back to its place on the grid.
   const arrange = useCallback(() => {
-    if (arranging.current) return;
-    placed.set(notebookId, null);
-    clearPlaces(notebookId);
-    const from = new Map(flow.getNodes().map((n) => [n.id, n.position] as const));
-    const el = wrapRef.current;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!layout || !el || still) {
-      setMoved(false);
-      window.setTimeout(() => {
-        try {
-          flow.fitView({ ...FIT, duration: still ? 0 : 300 });
-        } catch {
-          /* non-critical */
-        }
-      }, 60);
-      return;
-    }
-    // The view the grid will fill, reached over the same time as the nodes.
-    let x0 = Infinity;
-    let y0 = Infinity;
-    let x1 = -Infinity;
-    let y1 = -Infinity;
-    for (const n of flow.getNodes()) {
-      const to = layout.get(n.id) ?? n.position;
-      x0 = Math.min(x0, to.x);
-      y0 = Math.min(y0, to.y);
-      x1 = Math.max(x1, to.x + (n.width ?? TILE_WIDTH));
-      y1 = Math.max(y1, to.y + (n.height ?? TILE_HEIGHT));
-    }
-    if (x1 > x0) {
-      const view = getViewportForBounds(
-        { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
-        el.clientWidth,
-        el.clientHeight,
-        FIT.minZoom,
-        FIT.maxZoom,
-        FIT.padding,
-      );
-      flow.setViewport(view, { duration: ARRANGE_MS });
-    }
-    const start = performance.now();
-    const step = (now: number) => {
-      const p = Math.min(1, (now - start) / ARRANGE_MS);
-      // Ease in and out: a node starts slow, travels, and settles.
-      const k = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-      setFlowNodes((current) =>
-        current.map((n) => {
-          const a = from.get(n.id);
-          const b = layout.get(n.id);
-          if (!a || !b) return n;
-          return { ...n, position: { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k } };
-        }),
-      );
-      if (p < 1) {
-        arranging.current = requestAnimationFrame(step);
-        return;
-      }
-      arranging.current = 0;
-      setMoved(false);
-    };
-    arranging.current = requestAnimationFrame(step);
-  }, [notebookId, flow, layout, setFlowNodes]);
+    const before = shapeNow();
+    setShape({ places: null, structure: null });
+    restoreStep(t("panes.graphUndoArrange"), before);
+  }, [shapeNow, setShape, restoreStep, t]);
+  const groups = useMemo(() => (structure?.kind === "groups" ? normalizeGroups(nodes, structure.groups) : null), [structure, nodes]);
 
   return (
     <div ref={wrapRef} className="corpus-graph relative h-full w-full">
@@ -716,6 +853,7 @@ function GraphCanvas({
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
+          onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onNodeClick={(e, node) => {
             if (linkFromId) {
@@ -766,6 +904,7 @@ function GraphCanvas({
           nodesConnectable={false}
           edgesFocusable={false}
         >
+          {groups && <GroupRegions groups={groups} nodes={flowNodes} />}
           <Controls position="bottom-right" showInteractive={false} fitViewOptions={{ ...FIT, duration: 400 }} />
         </ReactFlow>
         {edges.length > 0 && <GraphKey />}

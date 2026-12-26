@@ -530,9 +530,30 @@ function buildResponse(all) {
   // Task for words to tidy, link, write, or remove that are not a question.
   // "tidy" is a word the box's own rules do not know, so a Task there is the
   // model's reading.
+  // A command on the graph's structure (lib/prompts/structure.ts): "by year"
+  // groups the documents by the year in their titles, "tree from <title>"
+  // names the root, "grid" is the grid, and anything else is none.
+  if (all.includes("Decide how the command wants the nodes arranged.")) {
+    const command = (all.split("The command:")[1] ?? "").split("Answer with one structure.")[0].trim();
+    const documents = [...all.matchAll(/^\[document ([A-Z]+)\] (.*)$/gm)].map((m) => ({ letter: m[1], title: m[2].split(" — ")[0] }));
+    let answer = { structure: "none", root: null, groups: [] };
+    if (/\bby (year|topic)\b/i.test(command)) {
+      const byName = new Map();
+      for (const d of documents) {
+        const name = /2016/.test(d.title) ? "2016" : /2017/.test(d.title) ? "2017" : "Other";
+        byName.set(name, [...(byName.get(name) ?? []), d.letter]);
+      }
+      answer = { structure: "groups", root: null, groups: [...byName].map(([name, letters]) => ({ name, documents: letters })) };
+    } else if (/\btree\b/i.test(command)) {
+      const named = documents.find((d) => command.toLowerCase().includes(d.title.toLowerCase()));
+      answer = { structure: "tree", root: named?.letter ?? null, groups: [] };
+    } else if (/\bgrid\b/i.test(command)) answer = { structure: "grid", root: null, groups: [] };
+    console.log("[mock structure]", answer.structure, command.slice(0, 60));
+    return JSON.stringify(answer);
+  }
   if (all.includes("Say the intent of the words typed so far.")) {
     const typed = all.match(/The words typed so far \(the reader may not be done\):\n([^\n]*)/)?.[1] ?? "";
-    const intent = /tidy|link|write|remove/i.test(typed) && !/\?\s*$/.test(typed) ? "task" : "ask";
+    const intent = /tidy|link|write|remove|tree|group/i.test(typed) && !/\?\s*$/.test(typed) ? "task" : "ask";
     console.log("[mock intent]", intent, typed.slice(0, 60));
     return JSON.stringify({ intent });
   }
