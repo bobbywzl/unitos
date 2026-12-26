@@ -1,4 +1,4 @@
-import { Noto_Serif_Display } from "next/font/google";
+import { Caveat, Noto_Serif_Display } from "next/font/google";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -19,24 +19,29 @@ import { billingOn } from "@/lib/billing/switch";
 import { serverT } from "@/lib/i18n/server";
 import { PlansStory } from "@/app/plans/plans-story";
 import { BetaNotice } from "./beta-notice";
-import { HeroPitch } from "./hero-pitch";
-import { HeroReel } from "./hero-reel";
+import { SigninIntro } from "./intro";
 import { ReaderDeck } from "./reader-deck";
-import { TrialBand } from "./trial-band";
 
 export const dynamic = "force-dynamic";
 
-// The card's email field's id, on the first screen and on the sign-up box:
-// the trial band's offer jumps to it.
-const SIGNUP_EMAIL_ID = "signup-email";
-
 // The sign-in page's display face (.font-hero in globals.css): a condensed,
-// high-contrast serif, set in capitals — formal and eye-catching, unlike
-// Caprasimo, which carries headings inside the app. Variable weight and
-// width; .font-hero picks 900 and 66%.
+// high-contrast serif, set in capitals — the intro's two lines and the line
+// at the top of the page. Variable weight and width; .font-hero picks 900
+// and 66%.
 const heroFont = Noto_Serif_Display({
   variable: "--font-hero",
   axes: ["wdth"],
+  subsets: ["latin"],
+  display: "swap",
+});
+
+// The sign-in page's handwriting face (.font-hand in globals.css): the
+// card's title, the line under the card, and the beta notice's title,
+// thanks, and signature, as a person would write them. Latin only; Chinese falls
+// back to a brush face of the system.
+const handFont = Caveat({
+  variable: "--font-hand",
+  weight: "700",
   subsets: ["latin"],
   display: "swap",
 });
@@ -78,7 +83,7 @@ function UnitosButton({ label }: { label: string }) {
   return (
     <button
       type="submit"
-      className="flex h-[50px] w-full items-center justify-center gap-2.5 rounded-full bg-clay text-[15px] font-bold text-[#1d1610] shadow-[0_10px_28px_-10px_rgba(217,138,82,0.8)] hover:bg-[#e69a63] active:scale-[0.99]"
+      className="flex h-[50px] w-full items-center justify-center gap-2.5 rounded-full bg-clay text-[15px] font-bold text-clay-fg shadow-[0_10px_24px_-12px_rgba(174,99,50,0.9)] hover:brightness-110 active:scale-[0.99]"
     >
       <Logo size={16} />
       {label}
@@ -99,16 +104,19 @@ function UnitosButton({ label }: { label: string }) {
   );
 }
 
-// The front door (SPEC.md §2), dark by design: the hero, the sign-in card
-// under a clay glow (one flow for sign in and sign up: the email, Continue,
-// then Google and Apple; the email or the provider decides the next step) with
-// the sentence beside it — no billing information — and the mark as a dimmed
-// backdrop on the left; on the right the reader deck: five screens of the
-// app, each a drawn mock with a looping demo. Under the fold, when billing
-// is on, the plans story (app/plans/plans-story.tsx) follows down a
-// gradient from the dark ground to its cream. The wrapper carries .dark so
-// every token resolves to the dark ramp, whatever theme the visitor's
-// system prefers.
+// The front door (SPEC.md §2), on the plain off-white ground of the app.
+// It opens with the intro (signin/intro.tsx): two huge lines at the center,
+// then the mark at the top left; the lines go and the mark stays. Then the
+// page loads in: one line plastered across the top, and under it two equal
+// halves. The left half is the sign-in card alone, as wide as its half: a
+// sheet of paper held by a strip of tape (one flow for sign in and sign up:
+// the email, Continue, then Google and Apple; the email or the provider
+// decides the next step), and under it one handwritten line: no card needed,
+// two months free. The right half is the reader deck alone: the
+// tour, eight screens of the app that play in order. Under the fold, when
+// billing is on, the plans story (app/plans/plans-story.tsx) follows on its
+// own cream. The wrapper carries --on-light, so the light theme's tokens
+// hold on this page whatever theme the account or the system prefers.
 export default async function SignInPage({
   searchParams,
 }: {
@@ -160,8 +168,10 @@ export default async function SignInPage({
   };
 
   const inputCls =
-    "h-12 w-full rounded-[14px] border border-white/[0.14] bg-white/[0.05] px-4 text-[15px] text-ink placeholder:text-sand-600 focus:border-clay/70 focus:outline-none";
+    "h-12 w-full rounded-[14px] border border-ink/15 bg-white px-4 text-[15px] text-ink placeholder:text-sand-600 focus:border-clay focus:outline-none";
   const link = "font-semibold text-clay hover:brightness-110";
+  // The sign-in card: a sheet of paper.
+  const paperCls = "si-paper relative rounded-[22px] p-6 sm:p-8";
   const deckTabs = t("signin.deckTabs").split("|");
   const deckCaptions = t("signin.deckCaptions").split("|");
   const cardTitle =
@@ -172,72 +182,50 @@ export default async function SignInPage({
         : mode === "up"
           ? t("signin.ctaTitle")
           : t("signin.firstTitle");
-  // The hero's first line splits at {item}, where the reel goes.
-  const [heroBefore = "", heroAfter = ""] = t("signin.heroA").split("{item}");
-  const heroItems = t("signin.heroItems").split("|");
 
   return (
     <div
-      className={`${heroFont.variable} dark relative flex min-h-screen flex-col overflow-x-clip bg-[#14110d] text-ink`}
+      className={`${heroFont.variable} ${handFont.variable} relative flex min-h-screen flex-col overflow-x-clip bg-paper text-ink`}
+      style={{ ["--on-light" as string]: "1" }}
     >
       {/* The onboarding funnel (lib/funnel.ts): the first step. */}
       <FunnelStepMark step="signin" />
-      {/* Backdrop: clay glow + dot lattice + the mark covering the top-left quadrant, behind everything */}
-      <div aria-hidden className="signin-glow pointer-events-none absolute inset-0" />
-      <div aria-hidden className="signin-dots pointer-events-none absolute inset-0" />
-      <div aria-hidden className="pointer-events-none absolute top-0 left-0 h-1/2 w-1/2 opacity-[0.07]">
-        <Logo size="100%" fit="cover" className="text-clay" />
-      </div>
 
-      <header className="relative z-10 mx-auto flex w-full max-w-[1560px] items-center justify-between px-6 pt-6 sm:px-10">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-10 items-center justify-center rounded-xl border border-clay/30 bg-clay/12">
-            <Logo size={22} className="text-clay" />
-          </span>
-          <span className="font-display text-xl text-ink">{t("common.appName")}</span>
-        </div>
-        <LangSwitcher />
-      </header>
+      {/* The intro, once per tab, and the mark at the top left. */}
+      <SigninIntro lineA={t("signin.heroA")} lineB={t("signin.heroB")} />
 
-      {/* The beta notice, once per tab: Unitos is in beta, and free and
-          unlimited for beta accounts for now. */}
+      {/* The beta notice, once per tab, after the intro: Unitos is in beta,
+          and free for beta accounts, with no limit on token usage. */}
       {enabled && <BetaNotice />}
 
-      <main className="relative z-10 mx-auto w-full max-w-[1560px] flex-1 px-6 pt-10 pb-20 sm:px-10 lg:pt-4">
-        <section className="grid items-center gap-[clamp(28px,4vw,56px)] [grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr))]">
-          {/* The pitch: the hero, the card, the sentence beside it */}
-          <div className="rise-in relative @container">
-            {/* Capitals in the hero face, heaviest weight: "Got a ___?" with
-                the reel in the blank — the "?" travels inside each item —
-                as large as the column allows, then "Put it in Unitos."
-                smaller. The type sizes with the column (cqw): the reel is as
-                wide as its longest item, about 10em with the tracking, so
-                the reel fills the column and "GOT" takes the line above it. */}
-            <h1 className="font-hero text-ink uppercase">
-              <span className="block text-[length:clamp(1.75rem,7.6cqw,3.5rem)] leading-[1.05]">
-                <HeroReel before={heroBefore} items={heroItems} after={heroAfter} />
-              </span>
-              <span className="mt-2 block text-[length:clamp(1.25rem,5.7cqw,2.6rem)] leading-[1.05]">
-                {t("signin.heroB")}
-              </span>
-            </h1>
-            {/* Keyed by its text: a language switch (router.refresh) mounts it
-                fresh, so the new line types in and underlines itself. */}
-            <HeroPitch key={t("signin.heroPitch")} text={t("signin.heroPitch")} />
+      <div className="si-after-intro flex flex-1 flex-col">
+        <header className="relative z-10 mx-auto flex w-full max-w-[1560px] justify-end px-6 pt-6 sm:px-10">
+          <LangSwitcher />
+        </header>
 
-            {error && (
-              <p className="relative mt-6 max-w-md rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm text-red-300">
-                {authErrors[error] ?? error}
-              </p>
-            )}
+        <main className="relative z-10 mx-auto w-full max-w-[1560px] flex-1 px-6 pt-6 pb-20 sm:px-10 sm:pt-2">
+          {/* The line across the top. The mark stands at its left on a wide
+              screen, so the line keeps clear of it. */}
+          <h1 className="mx-auto max-w-[1200px] px-0 text-center font-hero text-[length:clamp(1.9rem,4.7vw,4.4rem)] leading-[1.02] text-balance text-ink uppercase max-sm:mt-14 sm:px-24">
+            {t("signin.topLine")}
+          </h1>
 
-            <div className="mt-7 grid items-center gap-6 [grid-template-columns:minmax(0,440px)] sm:[grid-template-columns:minmax(0,440px)_minmax(220px,320px)]">
+          {error && (
+            <p className="relative mx-auto mt-6 max-w-md rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-center text-sm text-red-700">
+              {authErrors[error] ?? error}
+            </p>
+          )}
+
+          <section className="mt-[clamp(28px,4vw,56px)] grid items-center gap-[clamp(28px,3.4vw,52px)] lg:grid-cols-2">
+            {/* The left half: the sign-in card, as wide as the half, and the
+                line under it. */}
+            <div className="relative min-w-0">
               <div className="relative">
-                {/* The halo behind the card, breathing with the card's ring. */}
-                {enabled && <div aria-hidden className="si-halo pointer-events-none absolute -inset-[30px] rounded-[40px]" />}
+                {/* The strip of tape that holds the sheet. */}
+                <span aria-hidden className="si-tape absolute -top-3 left-1/2 z-10 h-6 w-[110px]" />
                 {enabled && sent ? (
                   // Check your email — the account opens once the link is clicked.
-                  <div className="si-card-glow relative rounded-[20px] bg-[rgba(28,23,18,0.9)] p-[22px] backdrop-blur-[10px]">
+                  <div className={paperCls}>
                     <span className="mb-3.5 flex size-11 items-center justify-center rounded-xl border border-clay/25 bg-clay/12 text-clay">
                       <svg
                         width="20"
@@ -266,20 +254,14 @@ export default async function SignInPage({
                     </Link>
                   </div>
                 ) : enabled ? (
-                  <div className="si-card-glow relative rounded-[20px] bg-[rgba(28,23,18,0.9)] p-[22px] backdrop-blur-[10px]">
-                    <div className="mb-3.5 flex items-center gap-2">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" className="text-clay" aria-hidden>
-                        <path d="M11 4l1.7 4.3L17 10l-4.3 1.7L11 16l-1.7-4.3L5 10l4.3-1.7L11 4Zm7 9 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9L18 13Z" />
-                      </svg>
-                      <span className="text-[15px] font-bold text-ink">{cardTitle}</span>
-                    </div>
+                  <div className={paperCls}>
+                    <p className="mb-4 font-hand text-[32px] leading-tight text-ink sm:text-[36px]">{cardTitle}</p>
                     {emailEnabled() && mode === "first" && (
                       // One field for sign in and sign up: Continue sends
                       // the email, and the email decides the next step
                       // (api/auth/email/continue).
                       <form action="/api/auth/email/continue" method="post" className="space-y-2.5">
                         <input
-                          id={SIGNUP_EMAIL_ID}
                           name="email"
                           type="email"
                           required
@@ -304,7 +286,6 @@ export default async function SignInPage({
                         className="space-y-2.5"
                       >
                         <input
-                          id={SIGNUP_EMAIL_ID}
                           name="email"
                           type="email"
                           required
@@ -388,9 +369,9 @@ export default async function SignInPage({
                     )}
                     {mode === "first" && emailEnabled() && (googleEnabled() || appleEnabled()) && (
                       <div className="my-3.5 flex items-center gap-3 text-[11px] text-sand-600">
-                        <span className="h-px flex-1 bg-white/10" />
+                        <span className="h-px flex-1 bg-ink/10" />
                         {t("signin.or")}
-                        <span className="h-px flex-1 bg-white/10" />
+                        <span className="h-px flex-1 bg-ink/10" />
                       </div>
                     )}
                     {/* Google and Apple, on the first screen alone: an account
@@ -399,7 +380,7 @@ export default async function SignInPage({
                       {mode === "first" && googleEnabled() && (
                         <a
                           href="/api/auth/login"
-                          className="flex h-12 items-center justify-center gap-2.5 rounded-full bg-white text-sm font-semibold text-[#3c4043] hover:bg-[#f1eee9] active:scale-[0.99]"
+                          className="flex h-12 items-center justify-center gap-2.5 rounded-full border border-ink/15 bg-white text-sm font-semibold text-[#3c4043] hover:bg-[#f1eee9] active:scale-[0.99]"
                         >
                           <GoogleMark />
                           {t("signin.google")}
@@ -417,7 +398,7 @@ export default async function SignInPage({
                     </div>
                   </div>
                 ) : (
-                  <div className="relative rounded-[20px] border border-white/10 bg-[rgba(28,23,18,0.9)] p-[22px] backdrop-blur-[10px]">
+                  <div className={paperCls}>
                     <p className="text-sm font-semibold text-ink">{t("signin.singleTitle")}</p>
                     <p className="mt-1 text-xs leading-relaxed text-sand-600">{t("signin.singleDesc")}</p>
                     <Link
@@ -430,82 +411,51 @@ export default async function SignInPage({
                 )}
               </div>
 
-              {/* The sentence beside the card, the arrow pointing at it:
-                  no billing information. */}
+              {/* The line under the card. */}
               {enabled && (
-                <div className="flex flex-col gap-3.5 py-2">
-                  <div className="flex items-center gap-2.5 text-[#e9a874]">
-                    <svg
-                      width="56"
-                      height="24"
-                      viewBox="0 0 56 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.75"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="si-nudge shrink-0"
-                      aria-hidden
-                    >
-                      <path d="M54 12H10" strokeDasharray="6 6" className="si-dash" />
-                      <path d="m12 5-8 7 8 7" />
-                    </svg>
-                    <span className="text-[11px] font-bold tracking-[0.14em] uppercase">{t("signin.noCardKicker")}</span>
-                  </div>
-                  <p className="font-display text-[clamp(22px,2vw,28px)] leading-[1.2] text-balance text-ink">{t("signin.noCard")}</p>
-                  <p className="text-sm leading-[1.55] text-balance text-sand-600">{t("signin.noCardSub")}</p>
-                </div>
+                <p className="mt-5 text-center font-hand text-[length:clamp(1.5rem,2.5vw,2.2rem)] leading-tight text-balance text-clay">
+                  {t("signin.noCard")}
+                </p>
               )}
             </div>
-          </div>
 
-          {/* The reader deck: five screens, scroll or tab across */}
-          <div className="rise-in-late relative min-w-0">
-            <ReaderDeck
-              tabs={deckTabs}
-              captions={deckCaptions}
-              prevLabel={t("signin.deckPrev")}
-              nextLabel={t("signin.deckNext")}
-            />
-          </div>
-        </section>
+            {/* The right half: the reader deck alone, the tour */}
+            <div className="relative min-w-0">
+              <ReaderDeck
+                tabs={deckTabs}
+                captions={deckCaptions}
+                prevLabel={t("signin.deckPrev")}
+                nextLabel={t("signin.deckNext")}
+              />
+            </div>
+          </section>
+        </main>
 
-        {/* The trial band: the lead line and the offer, under the card and
-            the deck, above the plans. Only where sign-in is on: a
-            single-reader instance has no trial. The offer jumps to the
-            card's email field. */}
-        {enabled && (
-          <TrialBand lead={t("signin.trialLead")} offer={t("signin.trialOffer")} emailId={SIGNUP_EMAIL_ID} />
-        )}
-      </main>
-
-      {plans && (
-        <>
-          <div aria-hidden className="si-to-plans relative z-10" />
+        {plans && (
           <div className="plans-root">
             <PlansStory preview={!plansOn} />
           </div>
-        </>
-      )}
+        )}
 
-      <footer className="relative z-10 border-t border-white/[0.06] bg-[#0b0a08]">
-        <div className="mx-auto flex w-full max-w-[1560px] flex-col items-center justify-between gap-2 px-6 py-5 text-[11px] text-sand-600 sm:flex-row sm:px-10">
-          <span className="flex items-center gap-1.5">
-            <Logo size={14} className="text-clay/80" />
-            {t("common.appName")}
-          </span>
-          <span>{t("signin.tagline")}</span>
-          <span>
-            <Link href="/privacy" className="hover:text-clay-700">
-              {t("legal.seePrivacy")}
-            </Link>
-            <span aria-hidden> · </span>
-            <Link href="/terms" className="hover:text-clay-700">
-              {t("legal.seeTerms")}
-            </Link>
-          </span>
-        </div>
-      </footer>
+        <footer className="relative z-10 border-t border-ink/10">
+          <div className="mx-auto flex w-full max-w-[1560px] flex-col items-center justify-between gap-2 px-6 py-5 text-[11px] text-sand-700 sm:flex-row sm:px-10">
+            <span className="flex items-center gap-1.5">
+              <Logo size={14} className="text-clay" />
+              {t("common.appName")}
+            </span>
+            <span>{t("signin.tagline")}</span>
+            <span>
+              <Link href="/privacy" className="hover:text-clay-700">
+                {t("legal.seePrivacy")}
+              </Link>
+              <span aria-hidden> · </span>
+              <Link href="/terms" className="hover:text-clay-700">
+                {t("legal.seeTerms")}
+              </Link>
+            </span>
+          </div>
+        </footer>
+      </div>
     </div>
   );
 }
