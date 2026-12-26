@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { appShellOf, PHONE_PATH } from "@/lib/app-shell";
-import { ACCOUNT_COOKIE, ACCOUNT_HEADER, SESSION_COOKIE, VISITOR_COOKIE } from "@/lib/constants";
+import { ACCOUNT_COOKIE, ACCOUNT_HEADER, INVITE_COOKIE, SESSION_COOKIE, VISITOR_COOKIE } from "@/lib/constants";
 import { isLang, LANG_COOKIE, type Lang } from "@/lib/i18n/config";
 import { BUILD_HOST, BUILD_HOST_HEADER, FLIGHT_HEADER, FLIGHT_QUERY, flightHeaders, OWN_BUILD_HEADER, OWN_BUILD_MISS_HEADER, ownBuildOrigin, PASSED_ON_HEADER } from "@/lib/own-build";
 
@@ -215,6 +215,9 @@ function gate(request: NextRequest): NextResponse {
     // page and redirects to /share, which asks for the session.
     (pathname === "/share/target" && request.method === "POST") ||
     pathname === "/api/funnel" ||
+    // An invitation's link (lib/invitations.ts): signed out, it leads to the
+    // sign-in page. It shows nothing of the project.
+    pathname.startsWith("/invite/") ||
     pathname.startsWith("/api/auth/") ||
     pathname.startsWith("/api/cron/") ||
     (pathname.startsWith("/api/documents/") &&
@@ -239,7 +242,16 @@ function gate(request: NextRequest): NextResponse {
       );
     }
   }
-  if (request.cookies.get(SESSION_COOKIE)?.value) return NextResponse.next();
+  if (request.cookies.get(SESSION_COOKIE)?.value) {
+    // The first page after a sign-in that began on an invitation's link is
+    // the invitation's project: the link's route opens it and clears the
+    // cookie.
+    const invite = request.cookies.get(INVITE_COOKIE)?.value;
+    if (pathname === "/" && invite && /^[\w-]{1,100}$/.test(invite)) {
+      return NextResponse.redirect(new URL(`/invite/${invite}`, request.url));
+    }
+    return NextResponse.next();
+  }
   if (pathname.startsWith("/api/")) {
     return NextResponse.json(
       { error: gateText(request, "signInToContinue") },

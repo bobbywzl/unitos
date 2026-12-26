@@ -16,6 +16,8 @@ import {
   SIGNUP_COOKIE,
 } from "@/lib/auth";
 import { billingOn } from "@/lib/billing/switch";
+import { INVITE_COOKIE } from "@/lib/constants";
+import { invitationByToken, invitationFacts } from "@/lib/invitations";
 import { serverT } from "@/lib/i18n/server";
 import { PlansStory } from "@/app/plans/plans-story";
 import { BetaNotice } from "./beta-notice";
@@ -145,6 +147,10 @@ export default async function SignInPage({
         : "first";
   if (enabled && (await currentUser())) redirect("/");
   const t = await serverT();
+  // The reader came by an invitation's link (app/invite/[token]): the card
+  // is lit, says who invited them, and holds the invited email.
+  const invitation = enabled ? await invitationByToken((await cookies()).get(INVITE_COOKIE)?.value) : null;
+  const invited = invitation ? await invitationFacts(invitation) : null;
   // The plans story under the fold (SPEC.md §24): while the billing switch
   // is on, or as the admin's preview; off, the page ends at the front door.
   const plansOn = enabled && (await billingOn());
@@ -171,7 +177,7 @@ export default async function SignInPage({
     "h-12 w-full rounded-[14px] border border-ink/15 bg-white px-4 text-[15px] text-ink placeholder:text-sand-600 focus:border-clay focus:outline-none";
   const link = "font-semibold text-clay hover:brightness-110";
   // The sign-in card: a sheet of paper.
-  const paperCls = "si-paper relative rounded-[22px] p-6 sm:p-8";
+  const paperCls = `si-paper relative rounded-[22px] p-6 sm:p-8${invited ? " si-invited" : ""}`;
   const deckTabs = t("signin.deckTabs").split("|");
   const deckCaptions = t("signin.deckCaptions").split("|");
   const cardTitle =
@@ -196,7 +202,7 @@ export default async function SignInPage({
 
       {/* The beta notice, once per tab, after the intro: Unitos is in beta,
           and free for beta accounts, with no limit on token usage. */}
-      {enabled && <BetaNotice />}
+      {enabled && !invited && <BetaNotice />}
 
       <div className="si-after-intro flex flex-1 flex-col">
         <header className="relative z-10 mx-auto flex w-full max-w-[1560px] justify-end px-6 pt-6 sm:px-10">
@@ -255,6 +261,11 @@ export default async function SignInPage({
                   </div>
                 ) : enabled ? (
                   <div className={paperCls}>
+                    {invited && (
+                      <p data-invited className="mb-2 text-sm font-semibold text-clay">
+                        {t("signin.inviteLine", { name: invited.inviter, project: invited.project })}
+                      </p>
+                    )}
                     <p className="mb-4 font-hand text-[32px] leading-tight text-ink sm:text-[36px]">{cardTitle}</p>
                     {emailEnabled() && mode === "first" && (
                       // One field for sign in and sign up: Continue sends
@@ -267,6 +278,7 @@ export default async function SignInPage({
                           required
                           autoComplete="email"
                           maxLength={200}
+                          defaultValue={invited?.email}
                           placeholder={t("signin.emailLabel")}
                           aria-label={t("signin.emailLabel")}
                           className={inputCls}

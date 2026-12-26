@@ -198,6 +198,31 @@ enum CollabRole {
   VIEWER
 }
 
+// One invitation (lib/invitations.ts): the email a share sends to a new
+// collaborator, and what came of its link. The row outlives the share and the
+// project (no relation), so the admin's Invitations page keeps its count.
+// joinedAt: the invited account opened the project through the link.
+// newAccount: that account was made after the invitation.
+model Invitation {
+  id           String     @id @default(cuid())
+  token        String     @unique
+  notebookId   String
+  email        String // lowercase
+  role         CollabRole @default(EDITOR)
+  invitedById  String?
+  emailedAt    DateTime? // null = no email went out
+  openedAt     DateTime? // the first open of the link
+  opens        Int        @default(0)
+  joinedAt     DateTime?
+  joinedUserId String?
+  newAccount   Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+
+  @@index([invitedById])
+  @@index([notebookId, email])
+  @@index([createdAt])
+}
+
 // One corpus-level action for the History panel: content deletions and
 // detachments that no BlockEdit row covers. Document edits stay in BlockEdit;
 // the panel merges both, newest first, with the author on every entry.

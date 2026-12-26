@@ -84,4 +84,9 @@ export const zh: Record<keyof typeof en, string> = {
   errExpired: "登录已过期或已使用——请重试",
   errPasswordShort: "密码至少 8 个字符",
   errPasswordMatch: "两次输入的密码不一致",
+  inviteLine: "{name} 邀请你加入 {project}",
+  inviteCta: "打开项目",
+  inviteFor: "此邀请发给 {email}",
+  inviteSignedInAs: "你当前登录的是 {email}",
+  inviteSwitch: "切换账户",
 };

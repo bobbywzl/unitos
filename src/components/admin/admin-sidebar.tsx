@@ -58,6 +58,14 @@ const PAGES: Page[] = [
     ],
   },
   {
+    href: "/admin/invitations",
+    label: "admin.invitations",
+    sections: [
+      { id: "by", label: "admin.invitationsBy" },
+      { id: "all", label: "admin.invitationsAll" },
+    ],
+  },
+  {
     href: "/admin/funnel",
     label: "admin.funnel",
     sections: [
