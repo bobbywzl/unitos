@@ -8,7 +8,7 @@ export type Criterion = { key: string; ask: string };
 export const LINK_RUBRIC: Criterion[] = [
   { key: "relevant", ask: "Does the link bear on what the command asks for? For a command with no topic: is it about an idea the documents turn on, not a side remark?" },
   { key: "tight", ask: "Do the two quoted passages themselves share one specific idea (the same claim, mechanism, trade-off, or question, or one contradicts, explains, tests, or is an instance of the other), and does the reason state that idea truly? A shared topic or a shared word is 2 at most." },
-  { key: "informative", ask: "Does a reader who opens the two passages side by side learn something neither passage says alone, and does the reason say what?" },
+  { key: "informative", ask: "Does a reader who opens the two passages side by side learn something neither passage says alone, and does the reason say what: how one passage bears on the other, the specific thing named, and a point above both passages (why it happens, what it means for the business model, the moat, the culture, or the argument)? A reason that only sets two facts side by side is 3 at most." },
   { key: "overlooked", ask: "Would a reader who read every document likely have missed this connection: the passages use different words, sit in different contexts (another kind of document, another year, another field, a heading about something else), or the point is buried in a side remark? A link any reader would make at once (the same thing said in the same terms under headings that name the same thing) is 2 at most. A copy (the same or nearly the same text, a quotation of the other passage, a standard paragraph both documents carry) is 1." },
 ];
 
