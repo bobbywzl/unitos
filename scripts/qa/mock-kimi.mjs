@@ -526,17 +526,6 @@ function buildResponse(all) {
     return JSON.stringify({ parts });
   }
 
-  // HABITS (lib/prompts/habits.ts): asks named for the open project.
-  if (all.includes('"habits"') && all.includes("The open project:")) {
-    const project = /The open project: ([^\n]*)/.exec(all)?.[1] ?? "this project";
-    return JSON.stringify({
-      habits: [
-        { kind: "plain meaning", ask: `Explain the main claim of ${project} in one plain sentence` },
-        { kind: "business angle", ask: "What is the business reason behind this?" },
-        { kind: "check my reading", ask: "Would you say my reading of the argument is right?" },
-      ],
-    });
-  }
   // The intent of the words typed in the graph's box (lib/prompts/intent.ts):
   // Task for words to tidy, link, write, or remove that are not a question.
   // "tidy" is a word the box's own rules do not know, so a Task there is the
