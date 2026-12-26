@@ -514,6 +514,7 @@ export const en = {
   graphRecommended: "{n} recommended links",
   graphRecommendedOne: "1 recommended link",
   graphKeyLink: "Link",
+  graphKeyAi: "AI link",
   graphKeyRecommended: "Recommended link",
   graphArrange: "Arrange",
   // The Undo pill in the graph (SPEC.md §13): what the newest step did.

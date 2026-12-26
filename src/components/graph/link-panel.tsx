@@ -158,7 +158,7 @@ export function LinkPanel({
         <svg width="26" height="8" aria-hidden className="shrink-0">
           <path
             d="M 2 4 H 24"
-            stroke={kind === "links" ? "var(--clay-600)" : "var(--sand-500)"}
+            stroke={kind === "links" ? "var(--kind-link)" : "var(--clay-500)"}
             strokeWidth={kind === "links" ? 3 : 2.4}
             strokeLinecap="round"
             strokeDasharray={kind === "links" ? undefined : "0.01 7"}
@@ -255,6 +255,15 @@ export function LinkPanel({
     const boxed = isOpen && canEdit && Boolean(draft || l.reason);
     // An end that is an annotation or a note: the closed row names both ends.
     const noteEnded = linkEndSource(l.fromNotes) !== "document" || linkEndSource(l.toNotes) !== "document";
+    // Who made the link, by the curve's color: slate a reader, clay AI.
+    const made = !l.recommended && (
+      <span
+        data-link-made={l.ai ? "ai" : "reader"}
+        data-tip={t(l.ai ? "panes.graphKeyAi" : "panes.graphKeyLink")}
+        className="mr-1.5 inline-block h-[8px] w-[8px] rounded-full align-[1px]"
+        style={{ background: l.ai ? "var(--clay-600)" : "var(--kind-link)" }}
+      />
+    );
     return (
       <div key={l.id} data-link-row={l.id} className="scroll-mt-1 rounded-[18px] bg-card p-3 shadow-soft">
         <button
@@ -267,8 +276,12 @@ export function LinkPanel({
           className="block w-full text-left hover:text-clay-800"
         >
           {!boxed && (
-            <span className={`block text-[13px] leading-snug font-semibold break-words${isOpen ? "" : " line-clamp-2"}`}>{title}</span>
+            <span className={`block text-[13px] leading-snug font-semibold break-words${isOpen ? "" : " line-clamp-2"}`}>
+              {made}
+              {title}
+            </span>
           )}
+          {boxed && made}
           {!isOpen && noteEnded && (
             <span data-link-row-ends className="mt-1.5 flex items-center gap-1.5">
               {endLabel(l.fromNotes)}

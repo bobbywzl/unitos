@@ -1909,8 +1909,8 @@ table[data-head="shift"] > * > tr[data-head-row] > * {
 
 /* The sign-in page's display face (signin/page.tsx loads it as --font-hero):
    Noto Serif Display, heaviest weight, condensed — a formal, high-contrast
-   serif for the hero, the section heading, and the beta notice's title,
-   all set in capitals with a little tracking. Falls back to Caprasimo. */
+   serif for the intro's two lines and the line across the top, set in
+   capitals with a little tracking. Falls back to Caprasimo. */
 .font-hero {
   font-family: var(--font-hero), var(--font-caprasimo), serif;
   font-weight: 900;
@@ -1918,164 +1918,79 @@ table[data-head="shift"] > * > tr[data-head-row] > * {
   letter-spacing: 0.02em;
 }
 
-/* Sign-in hero reel (signin/hero-reel.tsx): the blank in "Got a ___?" is a
-   one-line window over a column of items. The column rolls up one row per
-   beat and settles like a reel; the jump back to the first row carries no
-   transition. The window is one line tall; without the lh unit, its height
-   is the line's leading (1.05, page.tsx) in em. The glow is a filter on the
-   window, not a text-shadow: a shadow would be clipped at the window's
-   edges and the hidden rows' shadows would bleed in. Reduced motion cuts
-   between rows instead of rolling. */
-.hero-reel-window {
-  display: inline-block;
-  vertical-align: top;
-  overflow: hidden;
-  height: 1lh;
-  filter: drop-shadow(0 0 12px rgba(217, 138, 82, 0.5));
-}
-@supports not (height: 1lh) {
-  .hero-reel-window {
-    height: 1.05em;
-  }
-}
-.hero-reel-col {
-  display: block;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .hero-reel-col {
-    transition: transform 0.55s cubic-bezier(0.32, 1.25, 0.5, 1);
-  }
-}
-.hero-reel-col.hero-reel-snap {
-  transition: none;
+/* The sign-in page's handwriting face (signin/page.tsx loads it as
+   --font-hand): Caveat, bold — the card's title, the line under the card,
+   and the beta notice. Latin only: Chinese takes the system's brush face. */
+.font-hand {
+  font-family: var(--font-hand), "Kaiti SC", "STKaiti", "KaiTi", cursive;
+  font-weight: 700;
 }
 
-/* Sign-in hero pitch (signin/hero-pitch.tsx): a typing caret while the line
-   types. Reduced motion hides the caret, since the line shows whole at once. */
-.hero-caret {
-  display: inline-block;
-  width: 0.09em;
-  height: 0.95em;
-  margin-left: 0.06em;
-  vertical-align: -0.12em;
-  background: var(--clay);
-  animation: hero-caret-blink 0.9s step-end infinite;
+/* The sign-in page's intro (signin/intro.tsx): the cover holds the page's
+   off-white ground; its two lines fade in, hold, and fade out; the mark at
+   the top left fades in while the lines hold and stays; then the cover
+   fades and comes off. The page's content (.si-after-intro) waits while
+   the document carries data-signin-intro and fades in when it goes. All of
+   it is CSS, so it runs before the script does. Reduced motion: no cover,
+   the mark and the page at once. */
+.si-intro-cover {
+  animation: si-intro-cover 4.1s linear both;
 }
-@keyframes hero-caret-blink {
+.si-intro-words {
+  animation: si-intro-words 4.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.si-intro-mark {
+  animation: si-intro-mark 0.8s ease-out 1.35s both;
+}
+.si-after-intro {
+  transition: opacity 0.7s ease;
+}
+html[data-signin-intro="on"] .si-after-intro {
+  opacity: 0;
+}
+@keyframes si-intro-cover {
   0%,
-  100% {
+  78% {
     opacity: 1;
+    visibility: visible;
   }
-  50% {
+  100% {
     opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes si-intro-words {
+  0%,
+  4% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  26%,
+  66% {
+    opacity: 1;
+    transform: none;
+  }
+  78%,
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@keyframes si-intro-mark {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hero-caret {
+  .si-intro-cover {
+    display: none;
+  }
+  .si-intro-mark {
     animation: none;
-    opacity: 0;
   }
-}
-/* The pitch's underline (signin/hero-pitch.tsx): a clay rule drawn
-   left to right the moment the line has typed in. A background, not a
-   pseudo-element, so a line that wraps carries the rule on every row. */
-.hero-rule {
-  padding-bottom: 0.12em;
-  background-image: linear-gradient(var(--clay), var(--clay));
-  background-repeat: no-repeat;
-  background-position: 0 100%;
-  background-size: 0% 3px;
-}
-.hero-rule-on {
-  background-size: 100% 3px;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .hero-rule-on {
-    animation: hero-rule-draw 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-}
-@keyframes hero-rule-draw {
-  from {
-    background-size: 0% 3px;
-  }
-  to {
-    background-size: 100% 3px;
-  }
-}
-
-/* The trial band's offer (signin/trial-band.tsx): the words filled with a
-   clay-to-gold gradient, a light glint sweeping across them every few
-   seconds, a soft clay glow, and four-point stars that twinkle around them,
-   each on its own delay. Reduced motion keeps the fill, the glow, and the
-   stars, still. */
-.si-trial-offer {
-  background-image: linear-gradient(
-    100deg,
-    #d98a52 0%,
-    #efb279 30%,
-    #fff3dc 45%,
-    #efb279 60%,
-    #d98a52 100%
-  );
-  background-size: 250% 100%;
-  background-position: 100% 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 0 18px rgba(217, 138, 82, 0.45));
-}
-.si-trial-star {
-  color: #f6cf95;
-  filter: drop-shadow(0 0 6px rgba(255, 214, 150, 0.9));
-  transform: translate(-50%, -50%);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .si-trial-offer {
-    animation: si-trial-glint 3.2s ease-in-out infinite;
-  }
-  .si-trial-star {
-    opacity: 0;
-    animation: si-trial-twinkle 2.4s ease-in-out infinite;
-  }
-}
-/* The offer is a link to the sign-up email field: it lifts a little and
-   glows brighter under the pointer, and draws a clay ring on keyboard focus. */
-.si-trial-link {
-  cursor: pointer;
-  outline: none;
-}
-.si-trial-link:hover .si-trial-offer {
-  filter: drop-shadow(0 0 26px rgba(217, 138, 82, 0.75));
-}
-.si-trial-link:focus-visible {
-  box-shadow: 0 0 0 2px var(--clay);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .si-trial-link {
-    transition: transform 0.2s ease;
-  }
-  .si-trial-link:hover {
-    transform: scale(1.03);
-  }
-}
-@keyframes si-trial-glint {
-  0% {
-    background-position: 100% 0;
-  }
-  60%,
-  100% {
-    background-position: 0% 0;
-  }
-}
-@keyframes si-trial-twinkle {
-  0%,
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.2) rotate(0deg);
-  }
-  50% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1) rotate(90deg);
+  .si-after-intro {
+    transition: none;
   }
 }
 
@@ -2094,177 +2009,166 @@ table[data-head="shift"] > * > tr[data-head-row] > * {
   background-size: 26px 26px;
 }
 
-/* Sign-in card (signin/page.tsx): a clay halo behind the card and a ring
-   and shadow on the card, both breathing on one 3.2 s loop. The sentence
-   beside the card has a dashed arrow that nudges toward it with its dashes
-   flowing. Still under reduced motion, the ring held at its mid state. */
-@keyframes si-glow {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 1px rgb(217 138 82 / 0.45),
-      0 0 60px -14px rgb(217 138 82 / 0.55),
-      0 0 120px -30px rgb(217 138 82 / 0.35);
-  }
-  50% {
-    box-shadow:
-      0 0 0 1px rgb(217 138 82 / 0.9),
-      0 0 80px -10px rgb(217 138 82 / 0.9),
-      0 0 160px -20px rgb(217 138 82 / 0.55);
-  }
+/* Sign-in card (signin/page.tsx) and the beta notice's card: a sheet of
+   paper on the off-white ground, held by a strip of tape at its top edge.
+   The reader deck's card (signin/reader-deck.tsx) stands the same way. */
+.si-paper {
+  background: linear-gradient(180deg, #fffdf8, #fdf8ee);
+  box-shadow:
+    0 0 0 1px rgba(32, 30, 29, 0.07),
+    0 30px 60px -28px rgba(92, 58, 26, 0.45),
+    0 8px 20px -12px rgba(92, 58, 26, 0.25);
 }
-@keyframes si-halo {
-  0%,
-  100% {
-    opacity: 0.55;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.06);
-  }
+.si-tape {
+  transform: translateX(-50%) rotate(-2.5deg);
+  background: rgba(226, 196, 140, 0.78);
+  box-shadow: 0 1px 3px rgba(92, 58, 26, 0.25);
 }
-@keyframes si-nudge {
-  0%,
-  100% {
-    transform: translateX(0);
-    opacity: 0.7;
-  }
-  50% {
-    transform: translateX(-14px);
-    opacity: 1;
-  }
-}
-@keyframes si-dash {
-  to {
-    stroke-dashoffset: -24;
-  }
-}
-.si-halo {
-  background: radial-gradient(closest-side, rgb(217 138 82 / 0.35), rgb(217 138 82 / 0));
-  animation: si-halo 3.2s ease-in-out infinite;
-}
-.si-card-glow {
-  animation: si-glow 3.2s ease-in-out infinite;
-}
-.si-nudge {
-  animation: si-nudge 1.6s ease-in-out infinite;
-}
-.si-dash {
-  animation: si-dash 1.2s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .si-halo,
-  .si-card-glow,
-  .si-nudge,
-  .si-dash {
-    animation: none;
-  }
-  .si-card-glow {
-    box-shadow:
-      0 0 0 1px rgb(217 138 82 / 0.6),
-      0 0 70px -12px rgb(217 138 82 / 0.7);
-  }
-}
-/* The reader deck (signin/reader-deck.tsx): the strip snaps one screen at
-   a time and shows no scrollbar. */
-.si-deck-strip {
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-.si-deck-strip::-webkit-scrollbar {
-  display: none;
-}
-/* The fall from the front door to the plans story (signin/page.tsx): a
-   tall eased gradient from the dark ground to the plans' cream. */
-.si-to-plans {
-  height: clamp(320px, 55vh, 560px);
-  margin-top: -80px;
-  background: linear-gradient(
-    180deg,
-    #14110d 0%,
-    #1d1812 12%,
-    #3a2f24 30%,
-    #6b5a45 48%,
-    #a8957a 64%,
-    #d4c3a8 80%,
-    #ede0cc 92%,
-    #f5ead8 100%
-  );
+.si-deck-card {
+  box-shadow:
+    0 0 0 1px rgba(32, 30, 29, 0.07),
+    0 30px 60px -28px rgba(92, 58, 26, 0.45),
+    0 8px 20px -12px rgba(92, 58, 26, 0.25);
 }
 
-/* The beta notice's bowing figure (signin/beta-notice.tsx): the body tips
-   forward from the hip, the arm swings back toward hanging straight, the
-   head nods a little further; a hold at the bottom, then up, then a pause.
-   Origins are in the SVG's own units. Still under reduced motion. */
-@keyframes bow-body {
+/* The beta notice's bowing figure (signin/beta-notice.tsx): the figure
+   faces the reader, its palms pressed together, and bows toward the screen.
+   The torso shortens from the waist, the head comes down and forward (lower
+   and larger), the face turns down out of view, the hands dip with the
+   chest, and Thank you shows while the bow holds; then up, then a pause.
+   Origins are in the SVG's own units. Reduced motion: the figure stands,
+   and Thank you shows. */
+@keyframes bow-torso {
   0%,
   12% {
-    transform: rotate(0deg);
+    transform: scaleY(1);
   }
   32%,
-  58% {
-    transform: rotate(36deg);
+  62% {
+    transform: scaleY(0.76);
   }
-  78%,
+  82%,
   100% {
-    transform: rotate(0deg);
-  }
-}
-@keyframes bow-arm {
-  0%,
-  12% {
-    transform: rotate(0deg);
-  }
-  32%,
-  58% {
-    transform: rotate(-20deg);
-  }
-  78%,
-  100% {
-    transform: rotate(0deg);
+    transform: scaleY(1);
   }
 }
 @keyframes bow-head {
   0%,
   12% {
-    transform: rotate(0deg);
+    transform: translateY(0) scale(1);
   }
   32%,
-  58% {
-    transform: rotate(10deg);
+  62% {
+    transform: translateY(25px) scale(1.16);
   }
-  78%,
+  82%,
   100% {
-    transform: rotate(0deg);
+    transform: translateY(0) scale(1);
   }
 }
-.bow-body,
-.bow-arm,
-.bow-head {
+@keyframes bow-face {
+  0%,
+  12% {
+    transform: translateY(0) scaleY(1);
+    opacity: 1;
+  }
+  28%,
+  66% {
+    transform: translateY(13px) scaleY(0.3);
+    opacity: 0;
+  }
+  82%,
+  100% {
+    transform: translateY(0) scaleY(1);
+    opacity: 1;
+  }
+}
+@keyframes bow-crown {
+  0%,
+  14% {
+    opacity: 0;
+  }
+  30%,
+  64% {
+    opacity: 1;
+  }
+  80%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes bow-hands {
+  0%,
+  12% {
+    transform: translateY(0);
+  }
+  32%,
+  62% {
+    transform: translateY(7px);
+  }
+  82%,
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes bow-thanks {
+  0%,
+  16% {
+    opacity: 0;
+    transform: translateY(6px) rotate(-7deg);
+  }
+  30%,
+  66% {
+    opacity: 1;
+    transform: translateY(0) rotate(-7deg);
+  }
+  82%,
+  100% {
+    opacity: 0;
+    transform: translateY(0) rotate(-7deg);
+  }
+}
+.bow-torso,
+.bow-head,
+.bow-face,
+.bow-hands {
   transform-box: view-box;
 }
-.bow-body {
-  transform-origin: 58px 118px;
-}
-.bow-arm {
-  transform-origin: 58px 56px;
+.bow-torso {
+  transform-origin: 80px 126px;
 }
 .bow-head {
-  transform-origin: 64px 54px;
+  transform-origin: 80px 42px;
+}
+.bow-face {
+  transform-origin: 80px 46px;
+}
+.bow-crown {
+  opacity: 0;
+}
+.bow-thanks {
+  transform: rotate(-7deg);
 }
 /* One full shorthand per part: the minifier folds a nameless shorthand into
    animation: none. */
 @media (prefers-reduced-motion: no-preference) {
-  .bow-body {
-    animation: bow-body 4.4s cubic-bezier(0.45, 0.05, 0.25, 1) 0.4s infinite;
-  }
-  .bow-arm {
-    animation: bow-arm 4.4s cubic-bezier(0.45, 0.05, 0.25, 1) 0.4s infinite;
+  .bow-torso {
+    animation: bow-torso 4.6s cubic-bezier(0.45, 0.05, 0.25, 1) 0.4s infinite;
   }
   .bow-head {
-    animation: bow-head 4.4s cubic-bezier(0.45, 0.05, 0.25, 1) 0.4s infinite;
+    animation: bow-head 4.6s cubic-bezier(0.45, 0.05, 0.25, 1) 0.4s infinite;
+  }
+  .bow-face {
+    animation: bow-face 4.6s cubic-bezier(0.45, 0.05, 0.25, 1) 0.4s infinite;
+  }
+  .bow-crown {
+    animation: bow-crown 4.6s cubic-bezier(0.45, 0.05, 0.25, 1) 0.4s infinite;
+  }
+  .bow-hands {
+    animation: bow-hands 4.6s cubic-bezier(0.45, 0.05, 0.25, 1) 0.4s infinite;
+  }
+  .bow-thanks {
+    animation: bow-thanks 4.6s cubic-bezier(0.45, 0.05, 0.25, 1) 0.4s infinite both;
   }
 }
 
