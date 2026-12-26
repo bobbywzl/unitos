@@ -13,6 +13,7 @@ import type { ReplyView } from "@/lib/types";
 import { useCollab } from "@/components/collab/collab-context";
 import { quoteLine, splitQuoteMessage } from "@/components/assistant/answer-tools";
 import { PersonBadge } from "@/components/collab/person-badge";
+import { ReplyIcon } from "@/components/icons";
 import { useLang, useT } from "@/components/lang-provider";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 
@@ -294,8 +295,9 @@ export function ReplyThread({
           }}
           data-track="reply"
           data-tip={t("common.replyTitle")}
-          className="self-start text-[11px] font-semibold text-sand-600 hover:text-clay-700"
+          className="flex items-center gap-1.5 self-start rounded-full border border-sand-300 bg-card px-3 py-1 text-[12.5px] font-semibold text-sand-800 hover:border-clay-300 hover:bg-clay-100 hover:text-clay-800"
         >
+          <ReplyIcon size={13} />
           {t("common.reply")}
         </button>
       )}

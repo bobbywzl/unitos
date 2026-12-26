@@ -258,6 +258,16 @@ export function CommentIcon(props: IconProps) {
   );
 }
 
+/** Reply: an arrow that turns back to the note, the edit, or the link above it. */
+export function ReplyIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="m9 17-5-5 5-5" />
+      <path d="M20 18v-2a4 4 0 0 0-4-4H4" />
+    </Icon>
+  );
+}
+
 // The clock-rewind glyph: the corpus History panel in the header.
 export function HistoryIcon(props: IconProps) {
   return (
