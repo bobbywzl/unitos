@@ -1027,8 +1027,8 @@ const NoteCardBody = memo(function NoteCardBody({
               ? t("outline.holdToMerge")
               : undefined)
         }
-        className={`group/edit relative flex flex-col pointer-coarse:has-[[data-note-assistant]]:overflow-y-auto ${pane ? "outline-2 -outline-offset-2" : "rounded-2xl bg-card shadow-soft outline-2"} ${
-          cardDrop.over || isMergeTarget ? "outline-sage-500" : "outline-clay-400"
+        className={`group/edit relative flex flex-col pointer-coarse:has-[[data-note-assistant]]:overflow-y-auto ${pane ? "outline-2 -outline-offset-2" : "rounded-2xl bg-card shadow-soft outline-2 -outline-offset-2"} ${
+          cardDrop.over || isMergeTarget ? "outline-sage-500" : note.pinned ? "outline-clay" : "outline-clay-400"
         } ${PADDING[variant]}${dropRing}`}
       >
         {linkButton}
@@ -1143,6 +1143,11 @@ const NoteCardBody = memo(function NoteCardBody({
     absorbed ? "note-absorb note-merged" : merged ? "note-merged" : "",
     noteDrop.over ? "outline-2 outline-dashed outline-clay-400" : "",
     cardDrop.over ? "outline-2 outline-sage-500" : "",
+    // A pinned note carries a border in the pin's own orange (SPEC.md §6);
+    // every other outline above wins while it shows.
+    note.pinned && !focused && !isMergeTarget && !isSelected && !noteDrop.over && !cardDrop.over
+      ? "outline-2 -outline-offset-2 outline-clay"
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
