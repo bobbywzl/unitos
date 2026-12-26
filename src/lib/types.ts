@@ -478,6 +478,18 @@ export type LinkNote = {
   text: string; // its first words
   /** The link was made with it: it is the end, or it rides the end's quote. */
   linked: boolean;
+  /** Its conversation, when it has one: the turns, oldest first. An
+      assistant conversation is its turns alone, and its text is empty. */
+  conversation?: LinkConversation;
+};
+
+/** The conversation of an annotation at a link's end. */
+export type LinkConversation = {
+  turns: { role: "user" | "assistant"; content: string }[];
+  /** Later turns are left out: the conversation is long. */
+  more: boolean;
+  /** Each block the turns cite, with its document. */
+  cited: Record<string, string>;
 };
 
 /** An annotation or a note that can be a link end, in one document

@@ -469,8 +469,8 @@ export function RecommendedLinkList({
     }
   }
 
-  function openDocument(documentId: string, linkId: string) {
-    graphNavigate(router, `/n/${notebookId}?doc=${documentId}&link=${linkId}`);
+  function openDocument(documentId: string, linkId: string, blockId?: string) {
+    graphNavigate(router, `/n/${notebookId}?doc=${documentId}${blockId ? `&block=${blockId}` : `&link=${linkId}`}`);
     onOpenDocument();
   }
 
@@ -518,7 +518,7 @@ export function RecommendedLinkList({
             <div className="mt-2">
               <LinkDetail
                 link={l}
-                onOpen={(documentId) => openDocument(documentId, l.id)}
+                onOpen={(documentId, blockId) => openDocument(documentId, l.id, blockId)}
                 edit={
                   canEdit
                     ? {

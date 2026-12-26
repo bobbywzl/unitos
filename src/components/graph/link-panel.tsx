@@ -199,8 +199,9 @@ export function LinkPanel({
     }
   }
 
-  function open(documentId: string, linkId?: string) {
-    graphNavigate(router, `/n/${notebookId}?doc=${documentId}${linkId ? `&link=${linkId}` : ""}`);
+  function open(documentId: string, linkId?: string, blockId?: string) {
+    const at = blockId ? `&block=${blockId}` : linkId ? `&link=${linkId}` : "";
+    graphNavigate(router, `/n/${notebookId}?doc=${documentId}${at}`);
     onOpenDocument();
   }
 
@@ -280,7 +281,7 @@ export function LinkPanel({
           <div className="mt-2.5">
             <LinkDetail
               link={l}
-              onOpen={(documentId) => open(documentId, l.id)}
+              onOpen={(documentId, blockId) => open(documentId, l.id, blockId)}
               edit={
                 !canEdit
                   ? undefined
