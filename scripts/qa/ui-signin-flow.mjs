@@ -54,7 +54,7 @@ async function open(context) {
   }
   return page;
 }
-const card = (page) => page.locator(".si-paper:not([role=dialog] *)");
+const card = (page) => page.locator(".si-card");
 
 for (const [name, options] of devices) {
   // The first screen, top to bottom.
