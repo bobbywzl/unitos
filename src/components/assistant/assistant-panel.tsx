@@ -1857,9 +1857,10 @@ function AssistantPanelBody({
         void addFiles([...(e.dataTransfer?.files ?? [])]);
       }}
       data-assistant-box
-      // md+: the form is the card. Below md the form is one row: the card
+      // md+: the form is the card, in a clay border that deepens while the
+      // field has the caret. Below md the form is one row: the card
       // with the box in it, and the big microphone beside it.
-      className={`cursor-text max-md:flex max-md:shrink-0 max-md:items-end max-md:gap-2 md:rounded-2xl md:bg-card md:p-2 md:shadow-soft ${
+      className={`cursor-text max-md:flex max-md:shrink-0 max-md:items-end max-md:gap-2 md:rounded-2xl md:border-2 md:border-clay-300 md:bg-card md:p-2 md:shadow-soft md:transition-colors md:focus-within:border-clay-500 ${
         boxFills ? "md:flex md:h-[45%] md:min-h-56 md:shrink-0 md:flex-col" : "shrink-0"
       } ${over ? "md:outline-2 md:outline-clay-300" : ""}`}
     >
@@ -1950,9 +1951,12 @@ function AssistantPanelBody({
         // finds; it grows with the words to ten lines, and fills the card
         // where the card fills the panel. Below md: one line between the
         // paperclip and Send, growing with the words; 16px, so iOS does not
-        // zoom the page on focus.
+        // zoom the page on focus. In the box of a new conversation the
+        // placeholder is 24px, so the box reads as the panel's centerpiece.
         className={`block w-full resize-none bg-transparent outline-none! placeholder:text-sand-500 max-md:order-2 max-md:max-h-40 max-md:min-h-10 max-md:min-w-0 max-md:flex-1 max-md:px-1.5 max-md:py-2 max-md:text-[16px] max-md:leading-6 md:min-h-[4.75rem] md:px-3 md:py-2.5 md:text-[15px] md:leading-6 ${
-          boxFills ? "md:min-h-0 md:flex-1" : "md:max-h-40"
+          boxFills
+            ? "md:min-h-0 md:flex-1 md:text-[17px] md:leading-7 md:placeholder:text-[24px] md:placeholder:leading-9 md:placeholder:font-semibold"
+            : "md:max-h-40"
         }`}
       />
       <div className="flex shrink-0 items-center gap-1 max-md:contents">
