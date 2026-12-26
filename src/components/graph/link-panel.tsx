@@ -13,6 +13,7 @@ import { graphNavigate } from "@/components/graph/graph-history";
 import { LinkDetail, LinkEndLabel, linkEndColor, linkEndSource, type LinkEndName } from "@/components/graph/link-detail";
 import { groupByDocument } from "@/lib/graph/link-parts";
 import { storeLinkPick } from "@/lib/links/pick";
+import { acceptBody, useReasonDrafts } from "@/lib/links/reason-drafts";
 import { AllLinksActions } from "@/components/graph/all-links";
 
 // The links panel (SPEC.md §13): the box at the right of the graph that a
@@ -105,6 +106,8 @@ export function LinkPanel({
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  // The descriptions typed on recommended links, sent with Accept.
+  const [drafts, setDraft] = useReasonDrafts(notebookId);
   // Add link: the annotations and the notes of the project a link can end
   // on, asked for once when the box first opens, and the document whose
   // list is open.
@@ -161,7 +164,7 @@ export function LinkPanel({
         </svg>
         {t(kind === "links" ? "panels.links" : "panes.linkRecommended")}
         <span className="text-[12px] font-normal text-sand-500">{n}</span>
-        {kind === "recommended" && canEdit && <AllLinksActions linkIds={ids} onError={setErrorText} />}
+        {kind === "recommended" && canEdit && <AllLinksActions linkIds={ids} drafts={drafts} onError={setErrorText} />}
       </h2>
     );
   }
@@ -242,10 +245,11 @@ export function LinkPanel({
     const isOpen = openId === l.id;
     // The link's title: its description, else its link title, else its
     // quote's first words until the title is written.
+    const draft = l.recommended ? drafts[l.id]?.trim() : undefined;
     const title =
-      l.reason ?? l.title ?? written[l.id] ?? clipWords(l.fromWhole ? (l.toQuotedText ?? l.toTitle) : l.quotedText, 80);
+      (draft || l.reason) ?? l.title ?? written[l.id] ?? clipWords(l.fromWhole ? (l.toQuotedText ?? l.toTitle) : l.quotedText, 80);
     // An editor's open link shows its description in the box under it.
-    const boxed = isOpen && canEdit && !l.recommended && Boolean(l.reason);
+    const boxed = isOpen && canEdit && Boolean(draft || l.reason);
     // An end that is an annotation or a note: the closed row names both ends.
     const noteEnded = linkEndSource(l.fromNotes) !== "document" || linkEndSource(l.toNotes) !== "document";
     return (
@@ -278,17 +282,24 @@ export function LinkPanel({
               link={l}
               onOpen={(documentId) => open(documentId, l.id)}
               edit={
-                canEdit && !l.recommended
-                  ? {
-                      busy,
-                      onReason: (reason) => void run(() => api(`/api/links/${l.id}`, "PATCH", { reason })),
-                      onPick: (end) => pick(l, end),
-                      onWhole: (end) =>
-                        void run(() =>
-                          api(`/api/links/${l.id}`, "PATCH", end === "from" ? { anchor: null } : { toAnchor: null }),
-                        ),
-                    }
-                  : undefined
+                !canEdit
+                  ? undefined
+                  : l.recommended
+                    ? // A recommended link: the description is a draft until Accept.
+                      {
+                        busy,
+                        draft: drafts[l.id],
+                        onDraft: (reason) => setDraft(l.id, reason.trim() === (l.reason ?? "") ? null : reason),
+                      }
+                    : {
+                        busy,
+                        onReason: (reason) => void run(() => api(`/api/links/${l.id}`, "PATCH", { reason })),
+                        onPick: (end) => pick(l, end),
+                        onWhole: (end) =>
+                          void run(() =>
+                            api(`/api/links/${l.id}`, "PATCH", end === "from" ? { anchor: null } : { toAnchor: null }),
+                          ),
+                      }
               }
             />
           </div>
@@ -298,7 +309,12 @@ export function LinkPanel({
             {l.recommended ? (
               <>
                 <button
-                  onClick={() => void run(() => api(`/api/links/${l.id}`, "PATCH", { accept: true }))}
+                  onClick={() =>
+                    void run(async () => {
+                      await api(`/api/links/${l.id}`, "PATCH", acceptBody(drafts, l.id));
+                      setDraft(l.id, null);
+                    })
+                  }
                   data-track="link-accept"
                   disabled={busy}
                   className="rounded-full bg-sage-600 px-3 py-1 text-[12px] font-semibold text-sage-fg hover:bg-sage-700 disabled:opacity-40"
@@ -306,7 +322,12 @@ export function LinkPanel({
                   {t("panes.acceptLink")}
                 </button>
                 <button
-                  onClick={() => void run(() => api(`/api/links/${l.id}`, "DELETE"))}
+                  onClick={() =>
+                    void run(async () => {
+                      await api(`/api/links/${l.id}`, "DELETE");
+                      setDraft(l.id, null);
+                    })
+                  }
                   data-track="link-dismiss"
                   disabled={busy}
                   className={PANEL_BUTTON}

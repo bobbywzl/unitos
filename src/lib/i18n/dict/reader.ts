@@ -328,6 +328,9 @@ export const en = {
   linkCard: "Link",
   linkAboutPlaceholder: "What is this link about?",
   linkAboutSaveTitle: "Save",
+  linkQuoteMore: "Add word",
+  linkQuoteLess: "Drop word",
+  linkQuoteSelect: "Select",
   // The font picker's sans option (reader-interactions.tsx)
   fontSans: "Sans",
   // A tool's run lands while another run holds its card (SPEC.md §6).

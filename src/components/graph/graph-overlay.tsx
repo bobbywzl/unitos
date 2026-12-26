@@ -21,6 +21,7 @@ import { Presence } from "@/components/presence";
 import { clipWords } from "@/lib/markdown-preview";
 import { GeneratedList } from "@/components/graph/generated-list";
 import { LinkDetail } from "@/components/graph/link-detail";
+import { acceptBody, useReasonDrafts } from "@/lib/links/reason-drafts";
 import { AllLinksActions } from "@/components/graph/all-links";
 import { createLink, LinkPanel, PANEL_BUTTON, PANEL_SHELL, PanelHead, type LinkSelection } from "@/components/graph/link-panel";
 import { readStitchPick, StitchBox, writeStitchPick } from "@/components/graph/stitch-box";
@@ -441,6 +442,8 @@ export function RecommendedLinkList({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  // The descriptions typed on the links, sent with Accept.
+  const [drafts, setDraft] = useReasonDrafts(notebookId);
   // An opened link shows from its top, as in the links panel.
   useEffect(() => {
     if (!openId) return;
@@ -479,7 +482,7 @@ export function RecommendedLinkList({
       <PanelHead title={t("panes.recommendedLinks")} count={links.length} onClose={onClose} />
       {canEdit && links.length > 1 && (
         <div className="flex px-1">
-          <AllLinksActions linkIds={links.map((l) => l.id)} onError={setErrorText} />
+          <AllLinksActions linkIds={links.map((l) => l.id)} drafts={drafts} onError={setErrorText} />
         </div>
       )}
       {errorText && <p className="px-1 text-[13px] text-red-600">{errorText}</p>}
@@ -496,7 +499,10 @@ export function RecommendedLinkList({
             aria-expanded={open}
             className="block w-full rounded-lg text-left hover:bg-clay-100/60"
           >
-            <p className="text-[12.5px] leading-normal font-semibold">{l.reason ?? l.title ?? clipWords(l.quotedText, 80)}</p>
+            {/* An editor's open link shows its description in the box under it. */}
+            {!(open && canEdit && (drafts[l.id]?.trim() || l.reason)) && (
+              <p className="text-[12.5px] leading-normal font-semibold">{(drafts[l.id]?.trim() || l.reason) ?? l.title ?? clipWords(l.quotedText, 80)}</p>
+            )}
             {!open && l.reason && (
               <p className="mt-1.5 line-clamp-2 border-l-2 border-clay-300 pl-2 text-xs text-sand-600">
                 {l.quotedText}
@@ -510,7 +516,19 @@ export function RecommendedLinkList({
           </button>
           {open && (
             <div className="mt-2">
-              <LinkDetail link={l} onOpen={(documentId) => openDocument(documentId, l.id)} />
+              <LinkDetail
+                link={l}
+                onOpen={(documentId) => openDocument(documentId, l.id)}
+                edit={
+                  canEdit
+                    ? {
+                        busy: busyId !== null,
+                        draft: drafts[l.id],
+                        onDraft: (reason) => setDraft(l.id, reason.trim() === (l.reason ?? "") ? null : reason),
+                      }
+                    : undefined
+                }
+              />
             </div>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -540,7 +558,10 @@ export function RecommendedLinkList({
               <span className="ml-auto flex items-center gap-2">
                 <button
                   onClick={() =>
-                    void mutate(l.id, () => api(`/api/links/${l.id}`, "PATCH", { accept: true }))
+                    void mutate(l.id, async () => {
+                      await api(`/api/links/${l.id}`, "PATCH", acceptBody(drafts, l.id));
+                      setDraft(l.id, null);
+                    })
                   }
                   data-track="link-accept"
                   disabled={busyId !== null}
@@ -550,7 +571,12 @@ export function RecommendedLinkList({
                   {t("panes.acceptLink")}
                 </button>
                 <button
-                  onClick={() => void mutate(l.id, () => api(`/api/links/${l.id}`, "DELETE"))}
+                  onClick={() =>
+                    void mutate(l.id, async () => {
+                      await api(`/api/links/${l.id}`, "DELETE");
+                      setDraft(l.id, null);
+                    })
+                  }
                   data-track="link-dismiss"
                   disabled={busyId !== null}
                   data-tip={t("panes.dismissLinkTitle")}

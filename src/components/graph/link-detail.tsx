@@ -251,22 +251,26 @@ export function LinkDetail({
   link: LinkDetailLink;
   /** Open the reader on this link, in the document of one end. */
   onOpen: (documentId: string) => void;
-  /** The links panel, for an editor: the description is typed here and an
-      end moves. Absent: the link is read only. */
+  /** For an editor: the description is typed here. In the links panel an
+      end of a link also moves (onPick, onWhole). On a recommended link the
+      typed words are a draft until Accept: `draft` is what was typed
+      before, and onDraft takes every change. Absent: the link is read only. */
   edit?: {
     busy: boolean;
-    onReason: (reason: string) => void;
-    onPick: (end: LinkEndName) => void;
-    onWhole: (end: LinkEndName) => void;
+    onReason?: (reason: string) => void;
+    draft?: string;
+    onDraft?: (reason: string) => void;
+    onPick?: (end: LinkEndName) => void;
+    onWhole?: (end: LinkEndName) => void;
   };
 }) {
   const t = useT();
-  const [reason, setReason] = useState(link.reason ?? "");
+  const [reason, setReason] = useState(edit?.draft ?? link.reason ?? "");
   // A link inside one document keeps a quote at each end.
   const sameDocument = link.fromDocumentId === link.toDocumentId;
   const toWhole = link.toQuotedText === null && !link.toNotes.some((n) => n.linked);
   const saveReason = () => {
-    if (edit && reason.trim() !== (link.reason ?? "")) edit.onReason(reason.trim());
+    if (edit?.onReason && reason.trim() !== (link.reason ?? "")) edit.onReason(reason.trim());
   };
   return (
     <div className="flex flex-col gap-2" data-track-surface="link-detail">
@@ -274,7 +278,10 @@ export function LinkDetail({
         // The description shows whole: the box grows with its words.
         <textarea
           value={reason}
-          onChange={(e) => setReason(e.target.value)}
+          onChange={(e) => {
+            setReason(e.target.value);
+            edit.onDraft?.(e.target.value);
+          }}
           onBlur={saveReason}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing) {
@@ -297,8 +304,8 @@ export function LinkDetail({
         blockText={link.fromBlockText}
         notes={link.fromNotes}
         onOpen={() => onOpen(link.fromDocumentId)}
-        onPick={edit && link.fromWhole ? () => edit.onPick("from") : undefined}
-        onWhole={edit && !link.fromWhole && !sameDocument ? () => edit.onWhole("from") : undefined}
+        onPick={edit?.onPick && link.fromWhole ? () => edit.onPick?.("from") : undefined}
+        onWhole={edit?.onWhole && !link.fromWhole && !sameDocument ? () => edit.onWhole?.("from") : undefined}
         busy={edit?.busy ?? false}
       />
       <LinkEnd
@@ -307,8 +314,8 @@ export function LinkDetail({
         blockText={link.toBlockText}
         notes={link.toNotes}
         onOpen={() => onOpen(link.toDocumentId)}
-        onPick={edit && toWhole ? () => edit.onPick("to") : undefined}
-        onWhole={edit && !toWhole && !sameDocument ? () => edit.onWhole("to") : undefined}
+        onPick={edit?.onPick && toWhole ? () => edit.onPick?.("to") : undefined}
+        onWhole={edit?.onWhole && !toWhole && !sameDocument ? () => edit.onWhole?.("to") : undefined}
         busy={edit?.busy ?? false}
       />
     </div>

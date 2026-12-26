@@ -175,7 +175,7 @@ import { linkOrigin, type LinkOrigin } from "@/lib/link-origin";
 import { LINK_NOTE_PARAM, type LinkEndNote } from "@/lib/links/end-note";
 import { flashQuote, quoteRange, scrollToRange, type LinkArrival } from "@/lib/links/quote-flash";
 import { PENDING_LINK_EVENT, readPendingLink, storePendingLink } from "@/lib/links/pending";
-import { LINK_PICK_EVENT, OPEN_GRAPH_EVENT, readLinkPick, storeLinkPick, type LinkPick } from "@/lib/links/pick";
+import { LINK_PICK_EVENT, OPEN_GRAPH_EVENT, OPEN_LINK_EVENT, readLinkPick, storeLinkPick, type LinkPick } from "@/lib/links/pick";
 import { NEW_GLOW_CLASS, NewPill, useNewFeature } from "@/components/new-feature";
 
 import type { PageSetup, RichNode } from "@/lib/docs/schema";
@@ -1076,14 +1076,23 @@ type SimplifyCard = ToolChat & {
   runError?: string | null; // a Regenerate that did not land: why, under the output that stands
 };
 
-// The card that opens once a link closes: the two ends, and a box for what
-// the link is about (stored as the link's reason; shown in the link's tip and
-// in the Annotations tab).
+// The link card: the two ends, and a box for what the link is about (stored
+// as the link's reason; shown in the link's tip and in the Annotations tab).
+// It opens once a link closes, and on a click on a link's words, where the
+// description is changed and the quote under the click grows, shrinks, or
+// is selected again.
 type LinkCard = {
   linkId: string;
   anchor: Anchor; // this document's end the card docks beside
   fromQuote: string;
   toQuote: string;
+  // The link's description when the card opened: "" on a link just made.
+  // The card has unsaved words while the draft differs from it.
+  saved: string;
+  // The card a click on a link's words opened (SPEC.md §13): which end of
+  // the link the words are, whether that end has a quote to change, and
+  // where the other end is.
+  opened?: { end: "from" | "to"; resizable: boolean; href: string };
   left: number;
   top: number;
   width: number;
@@ -1392,6 +1401,9 @@ export function ReaderInteractions({
       href: string;
       title: string;
       reason: string | null; // what the link is about, typed after Link here
+      linkEnd: "from" | "to"; // which end of the link these words are
+      otherQuote: string | null; // the quote at the other end; null = a document as a whole
+      whole?: true; // this end is the document as a whole
       origin?: true; // the passage a quote of a generated document copied (lib/link-origin.ts)
       note?: LinkEndNote; // the annotation or the note at this end (lib/links/end-note.ts)
       stitch?: "page" | "passage"; // a Stitch link's end (lib/links/stitch-link.ts)
@@ -3167,7 +3179,7 @@ export function ReaderInteractions({
       return null;
     });
     setCommentCard((c) => (c && !c.busy && c.draft === c.saved ? null : c));
-    setLinkCard((c) => (c && !c.busy && !c.draft.trim() ? null : c));
+    setLinkCard((c) => (c && !c.busy && c.draft.trim() === c.saved ? null : c));
     setAnnotationCard((c) => (c && !c.busy && c.draft === c.saved ? null : c));
     setExtractCard(null);
     setStackChooser(null);
@@ -5112,6 +5124,54 @@ export function ReaderInteractions({
     return () => window.removeEventListener("dissect:open-annotation", onOpen);
   }, [anchorOfSource, markTop]);
 
+  // A click on a link's words opens the link card beside them (SPEC.md
+  // §13). A viewer changes nothing on a link: the click goes to the other
+  // end, as the chain does.
+  const openLinkCardRef = useRef<(linkId: string, element: HTMLElement) => void>(() => {});
+  openLinkCardRef.current = (linkId, element) => {
+    const container = containerRef.current;
+    if (!container || !container.contains(element)) return;
+    let found: { blockId: string; link: (typeof linksByBlock)[string][number] } | null = null;
+    for (const [blockId, list] of Object.entries(linksByBlock)) {
+      const link = list.find((l) => l.linkId === linkId);
+      if (link) {
+        found = { blockId, link };
+        break;
+      }
+    }
+    if (!found) return;
+    const { blockId, link } = found;
+    if (!canEdit) {
+      window.location.assign(link.href);
+      return;
+    }
+    const quote = (blocks.find((b) => b.id === blockId)?.text ?? "").slice(link.start, link.end);
+    const anchor: Anchor = { blockId, startOffset: link.start, endOffset: link.end, quotedText: quote, prefix: "", suffix: "" };
+    const top = element.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+    const saved = (linkReasons[linkId] ?? link.reason ?? "").trim();
+    const other = link.otherQuote ?? link.title;
+    const slot = claimSideSlot("link", top, anchor);
+    setLinkCard({
+      linkId,
+      anchor,
+      fromQuote: link.linkEnd === "from" ? quote : other,
+      toQuote: link.linkEnd === "from" ? other : quote,
+      ...slot,
+      saved,
+      draft: saved,
+      busy: false,
+      opened: { end: link.linkEnd, resizable: !link.whole, href: link.href },
+    });
+  };
+  useEffect(() => {
+    const onOpenLink = (e: Event) => {
+      const d = (e as CustomEvent<{ linkId: string; element: HTMLElement }>).detail;
+      if (d?.linkId && d.element) openLinkCardRef.current(d.linkId, d.element);
+    };
+    window.addEventListener(OPEN_LINK_EVENT, onOpenLink);
+    return () => window.removeEventListener(OPEN_LINK_EVENT, onOpenLink);
+  }, []);
+
   // Side cards dock to the article's edge; the notes tray resizing or
   // collapsing, or the window resizing, moves that edge. Re-dock every open
   // card so they stay right next to the content body, and track whether the
@@ -6827,13 +6887,14 @@ export function ReaderInteractions({
     }
   }
 
-  // What the link is about: saved as the link's reason. Skip closes the card
-  // and leaves the link as it is.
+  // What the link is about: saved as the link's reason. ✕ closes the card
+  // and leaves the link as it is. On a card a click opened, an emptied box
+  // clears the description.
   async function saveLinkCard() {
     const card = linkCard;
     if (!card || card.busy) return;
     const reason = card.draft.trim();
-    if (!reason) {
+    if (reason === card.saved) {
       setLinkCard(null);
       return;
     }
@@ -6847,6 +6908,60 @@ export function ReaderInteractions({
       showError(err instanceof Error ? err.message : t("reader.saveFailed"));
       setLinkCard((c) => (c ? { ...c, busy: false } : c));
     }
+  }
+
+  // The quote under the link card takes the next word in at one side, or
+  // leaves its own word there out (lib/links/quote-resize.ts). The server
+  // makes the step and the mark repaints with the refresh.
+  async function resizeLinkQuote(side: "start" | "end", by: 1 | -1) {
+    const card = linkCard;
+    if (!card?.opened || card.busy) return;
+    const end = card.opened.end;
+    setLinkCard({ ...card, busy: true });
+    try {
+      const link = await api<{
+        fromBlockId: string;
+        startOffset: number;
+        endOffset: number;
+        quotedText: string;
+        toBlockId: string | null;
+        toStartOffset: number | null;
+        toEndOffset: number | null;
+        toQuotedText: string | null;
+      }>(`/api/links/${card.linkId}`, "PATCH", { resize: { end, side, by } });
+      const here =
+        end === "from"
+          ? { blockId: link.fromBlockId, startOffset: link.startOffset, endOffset: link.endOffset, quotedText: link.quotedText }
+          : {
+              blockId: link.toBlockId ?? card.anchor.blockId,
+              startOffset: link.toStartOffset ?? card.anchor.startOffset,
+              endOffset: link.toEndOffset ?? card.anchor.endOffset,
+              quotedText: link.toQuotedText ?? card.anchor.quotedText,
+            };
+      setLinkCard((c) =>
+        c && c.linkId === card.linkId
+          ? {
+              ...c,
+              busy: false,
+              anchor: { ...c.anchor, ...here },
+              ...(end === "from" ? { fromQuote: here.quotedText } : { toQuote: here.quotedText }),
+            }
+          : c,
+      );
+      router.refresh();
+    } catch (err) {
+      showError(err instanceof Error ? err.message : t("reader.saveFailed"));
+      setLinkCard((c) => (c ? { ...c, busy: false } : c));
+    }
+  }
+
+  // Select on the link card: the reader selects the end's new words here and
+  // Link here moves the end onto them (lib/links/pick.ts).
+  function pickLinkQuote() {
+    const card = linkCard;
+    if (!card?.opened) return;
+    storeLinkPick({ notebookId, linkId: card.linkId, end: card.opened.end, documentId, a: documentId, b: documentId, stay: true });
+    setLinkCard(null);
   }
 
   // DISTILL: one question, the whole article, the quotes that answer it
@@ -7506,6 +7621,7 @@ export function ReaderInteractions({
         fromQuote: from.quotedText,
         toQuote: to.quotedText,
         ...slot,
+        saved: "",
         draft: "",
         busy: false,
       });
@@ -7540,7 +7656,10 @@ export function ReaderInteractions({
       window.getSelection()?.removeAllRanges();
       markFreshSpan(to.blockId, to.startOffset, to.endOffset);
       router.refresh();
-      window.dispatchEvent(new CustomEvent(OPEN_GRAPH_EVENT, { detail: { a: pick.a, b: pick.b, linkId: pick.linkId } }));
+      // A pick the link card started stays on the document.
+      if (!pick.stay) {
+        window.dispatchEvent(new CustomEvent(OPEN_GRAPH_EVENT, { detail: { a: pick.a, b: pick.b, linkId: pick.linkId } }));
+      }
       return true;
     } catch (err) {
       showError(err instanceof Error ? err.message : t("reader.linkFailed"));
@@ -12939,14 +13058,66 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             </button>
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <p className="line-clamp-2 border-l-2 border-sage-300 pl-2 text-xs text-sand-500">
-              {linkCard.fromQuote}
-            </p>
-            <p className="mt-1.5 line-clamp-2 border-l-2 border-sage-300 pl-2 text-xs text-sand-500">
-              {linkCard.toQuote}
-            </p>
+            {(["from", "to"] as const).map((end) => {
+              const here = linkCard.opened?.end === end;
+              return (
+                <div key={end} className={end === "to" ? "mt-1.5" : undefined}>
+                  <p
+                    data-link-card-quote={here ? "here" : "other"}
+                    className={`border-l-2 pl-2 text-xs ${here ? "line-clamp-4 border-sage-500 text-ink" : "line-clamp-2 border-sage-300 text-sand-500"}`}
+                  >
+                    {end === "from" ? linkCard.fromQuote : linkCard.toQuote}
+                  </p>
+                  {/* The quote under the click: a word more or a word less
+                      at each side, or Select for other words. */}
+                  {here && linkCard.opened?.resizable && (
+                    <div data-link-card-resize className="mt-1.5 flex items-center gap-1 pl-2">
+                      {(["start", "end"] as const).map((side) => (
+                        <span key={side} className={`flex items-center gap-0.5${side === "end" ? " order-last ml-auto" : ""}`}>
+                          {(side === "start" ? ([1, -1] as const) : ([-1, 1] as const)).map((by) => (
+                            <button
+                              key={by}
+                              onClick={() => void resizeLinkQuote(side, by)}
+                              disabled={linkCard.busy}
+                              data-track={`link-card-quote-${side}-${by === 1 ? "more" : "less"}`}
+                              data-link-card-step={`${side}:${by}`}
+                              aria-label={t(by === 1 ? "reader.linkQuoteMore" : "reader.linkQuoteLess")}
+                              data-tip={t(by === 1 ? "reader.linkQuoteMore" : "reader.linkQuoteLess")}
+                              className="flex size-6 items-center justify-center rounded-full bg-sand-100 text-[13px] leading-none font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40"
+                            >
+                              {by === 1 ? "+" : "−"}
+                            </button>
+                          ))}
+                        </span>
+                      ))}
+                      <button
+                        onClick={pickLinkQuote}
+                        disabled={linkCard.busy}
+                        data-track="link-card-quote-select"
+                        data-link-card-select
+                        className="mx-auto rounded-full bg-sand-100 px-2.5 py-0.5 text-[11px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40"
+                      >
+                        {t("reader.linkQuoteSelect")}
+                      </button>
+                    </div>
+                  )}
+                  {linkCard.opened && !here && (
+                    <a
+                      href={linkCard.opened.href}
+                      data-track="link-card-open-other"
+                      data-link-card-open
+                      className="mt-1 ml-2 inline-block rounded-full bg-sand-100 px-2.5 py-0.5 text-[11px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
+                    >
+                      {t("panes.linkOpenDocument")}
+                    </a>
+                  )}
+                </div>
+              );
+            })}
             <textarea
-              ref={focusQuietly}
+              // A card a click opened leaves the focus where it is: the
+              // click may have placed the caret in the page.
+              ref={linkCard.opened ? undefined : focusQuietly}
               value={linkCard.draft}
               onChange={(e) => setLinkCard((c) => (c ? { ...c, draft: e.target.value } : c))}
               {...ime.props}
@@ -12974,7 +13145,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
               <button
                 onClick={() => void saveLinkCard()}
                 data-track="link-card-save"
-                disabled={linkCard.busy || !linkCard.draft.trim()}
+                disabled={linkCard.busy || linkCard.draft.trim() === linkCard.saved}
                 data-tip={t("reader.linkAboutSaveTitle")}
                 className="rounded-full bg-clay px-3 py-1 text-[11px] font-semibold text-clay-fg hover:bg-clay-600 disabled:opacity-40"
               >

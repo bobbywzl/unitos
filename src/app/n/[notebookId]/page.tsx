@@ -796,6 +796,12 @@ export default async function NotebookPage(props: {
         href: string;
         title: string;
         reason: string | null; // what the link is about, shown in the mark's tip
+        // The link card a click on the words opens (SPEC.md §13): which end
+        // of the link these words are, the quote at the other end, and
+        // whether this end is the document as a whole (no quote to change).
+        linkEnd: "from" | "to";
+        otherQuote: string | null;
+        whole?: true;
         // This end is the passage a quote of a generated document copied:
         // arriving through the link opens the annotation or the note the
         // passage belongs to (lib/link-origin.ts).
@@ -930,6 +936,9 @@ export default async function NotebookPage(props: {
         href: linkHref(link.toDocumentId, link.id, link.toQuotedText !== null, linkNote(link.toNoteId, link.toDocumentId)),
         title: link.toDocument.title,
         reason: link.reason,
+        linkEnd: "from" as const,
+        otherQuote: link.toQuotedText,
+        ...(link.fromWhole ? { whole: true as const } : {}),
         note: linkNote(link.fromNoteId, document.id),
         ...(isStitchLink(link, document.generatedCommand !== null) ? { stitch: "page" as const } : {}),
       });
@@ -1022,6 +1031,8 @@ export default async function NotebookPage(props: {
         href: `/n/${notebookId}?doc=${link.fromDocumentId}&link=${link.id}`,
         title: link.fromDocument.title,
         reason: link.reason,
+        linkEnd: "to" as const,
+        otherQuote: link.fromWhole ? null : link.quotedText,
         ...(link.fromDocument.generatedCommand !== null ? { origin: true as const } : {}),
         note: linkNote(link.toNoteId, document.id),
         ...(isStitchLink(link, link.fromDocument.generatedCommand !== null) ? { stitch: "passage" as const } : {}),

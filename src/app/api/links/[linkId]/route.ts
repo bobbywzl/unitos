@@ -5,6 +5,7 @@ import { documentBlocks, resolveAnchor } from "@/lib/anchors/resolve";
 import { bumpDocument, documentAccess } from "@/lib/collab";
 import { db } from "@/lib/db";
 import { serverT } from "@/lib/i18n/server";
+import { resizeQuote } from "@/lib/links/quote-resize";
 import { rememberDismissal } from "@/lib/links/recommend";
 import { isStitchLink } from "@/lib/links/stitch-link";
 import { parseBody } from "@/lib/validate";
@@ -24,17 +25,32 @@ const anchorSchema = z.object({
 // about — the reader types it after Close link, in the Annotations tab, or
 // in the links panel. anchor / toAnchor: an end moves to a quote the reader
 // selected in that end's document, or, with null, becomes the document as a
-// whole (SPEC.md §13).
+// whole (SPEC.md §13). accept with reason: the reader changed the
+// description of a recommended link, then accepted it. resize: an end's
+// quote takes the next word in at one side, or leaves its own word there
+// out (lib/links/quote-resize.ts).
 const patchSchema = z
   .object({
     accept: z.literal(true).optional(),
     reason: z.string().max(2000).optional(),
     anchor: anchorSchema.nullable().optional(),
     toAnchor: anchorSchema.nullable().optional(),
+    resize: z
+      .object({
+        end: z.enum(["from", "to"]),
+        side: z.enum(["start", "end"]),
+        by: z.union([z.literal(1), z.literal(-1)]),
+      })
+      .optional(),
   })
   .refine(
-    (d) => d.accept !== undefined || d.reason !== undefined || d.anchor !== undefined || d.toAnchor !== undefined,
-    { message: "Provide accept, reason, anchor, or toAnchor" },
+    (d) =>
+      d.accept !== undefined ||
+      d.reason !== undefined ||
+      d.anchor !== undefined ||
+      d.toAnchor !== undefined ||
+      d.resize !== undefined,
+    { message: "Provide accept, reason, anchor, toAnchor, or resize" },
   );
 
 // Accept a recommended link: it becomes a normal link — it paints in the text
@@ -54,7 +70,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ linkId: strin
   if (data.anchor !== undefined || data.toAnchor !== undefined) {
     return moveEnds(link, data, t);
   }
-  if (data.reason !== undefined) {
+  if (data.resize) return resizeEnd(link, data.resize, t);
+  if (data.reason !== undefined && !data.accept) {
     const reason = data.reason.trim();
     const updated = await db.docLink.update({
       where: { id: linkId },
@@ -64,11 +81,24 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ linkId: strin
     return NextResponse.json(updated);
   }
   if (!link.recommended && !isStitchLink(link, link.fromDocument.generatedCommand !== null)) {
-    return NextResponse.json(link);
+    // Accepted already (another tab, a collaborator): the description typed
+    // with this Accept is still kept.
+    if (data.reason === undefined) return NextResponse.json(link);
+    const described = await db.docLink.update({ where: { id: linkId }, data: { reason: data.reason.trim() || null } });
+    await bumpDocument(link.fromDocumentId);
+    return NextResponse.json(described);
   }
 
   const [accepted] = await db.$transaction([
-    db.docLink.update({ where: { id: linkId }, data: { recommended: false, acceptedAt: new Date() } }),
+    db.docLink.update({
+      where: { id: linkId },
+      data: {
+        recommended: false,
+        acceptedAt: new Date(),
+        // The description the reader gave the link before Accept.
+        ...(data.reason !== undefined ? { reason: data.reason.trim() || null } : {}),
+      },
+    }),
     db.blockEdit.create({
       data: {
         documentId: link.fromDocumentId,
@@ -86,6 +116,90 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ linkId: strin
   ]);
   await bumpDocument(link.fromDocumentId);
   return NextResponse.json(accepted);
+}
+
+/** An end's quote grows or shrinks by one word at one side. The quote is
+    found where it stands now (SPEC.md §5), the step is made inside its
+    block, and the end's fields are written again; a step that cannot be
+    made — no word left to take in, a quote of one word, an end with no
+    quote — is refused and the link stays as it is. */
+async function resizeEnd(
+  link: {
+    id: string;
+    fromDocumentId: string;
+    fromBlockId: string;
+    startOffset: number;
+    endOffset: number;
+    quotedText: string;
+    prefix: string;
+    suffix: string;
+    fromWhole: boolean;
+    toDocumentId: string;
+    toBlockId: string | null;
+    toStartOffset: number | null;
+    toEndOffset: number | null;
+    toQuotedText: string | null;
+    toPrefix: string | null;
+    toSuffix: string | null;
+  },
+  resize: { end: "from" | "to"; side: "start" | "end"; by: 1 | -1 },
+  t: Awaited<ReturnType<typeof serverT>>,
+) {
+  const refused = () => NextResponse.json({ error: t("api.linkQuoteNoStep") }, { status: 400 });
+  const from = resize.end === "from";
+  if (from ? link.fromWhole : link.toBlockId === null || link.toQuotedText === null) return refused();
+  const documentId = from ? link.fromDocumentId : link.toDocumentId;
+  const blocks = await documentBlocks(documentId);
+  const now = resolveAnchor(
+    blocks,
+    from
+      ? {
+          blockId: link.fromBlockId,
+          startOffset: link.startOffset,
+          endOffset: link.endOffset,
+          quotedText: link.quotedText,
+          prefix: link.prefix,
+          suffix: link.suffix,
+        }
+      : {
+          blockId: link.toBlockId!,
+          startOffset: link.toStartOffset ?? 0,
+          endOffset: link.toEndOffset ?? 0,
+          quotedText: link.toQuotedText!,
+          prefix: link.toPrefix ?? "",
+          suffix: link.toSuffix ?? "",
+        },
+  );
+  if (!now) return NextResponse.json({ error: t("api.anchorNotResolvedInDocument") }, { status: 400 });
+  const text = blocks.find((b) => b.id === now.blockId)?.text ?? "";
+  const range = resizeQuote(text, now.startOffset, now.endOffset, resize.side, resize.by);
+  const next = range ? resolveAnchor(blocks, { blockId: now.blockId, startOffset: range.start, endOffset: range.end }) : null;
+  if (!next) return refused();
+  const updated = await db.docLink.update({
+    where: { id: link.id },
+    data: from
+      ? {
+          fromBlockId: next.blockId,
+          startOffset: next.startOffset,
+          endOffset: next.endOffset,
+          quotedText: next.quotedText,
+          prefix: next.prefix,
+          suffix: next.suffix,
+          fromOrphaned: false,
+        }
+      : {
+          toBlockId: next.blockId,
+          toStartOffset: next.startOffset,
+          toEndOffset: next.endOffset,
+          toQuotedText: next.quotedText,
+          toPrefix: next.prefix,
+          toSuffix: next.suffix,
+          toOrphaned: false,
+        },
+  });
+  await bumpDocument(link.fromDocumentId);
+  if (link.toDocumentId !== link.fromDocumentId) await bumpDocument(link.toDocumentId);
+  return NextResponse.json(updated);
 }
 
 /** An end moves to a quote, or becomes its document as a whole. A quote
