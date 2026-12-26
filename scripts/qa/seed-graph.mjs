@@ -77,6 +77,11 @@ async function main() {
     link(market, 1, q117, 1, { reason: "Paid clicks and cost per click" }),
     link(q417, 7, q317, 7, { reason: "Other Bets milestones" }),
     link(notes, 1, q417, 1),
+    // AI links: recommended links a reader accepted. One pair with links a
+    // reader made, AI links, and a recommended link; one pair with AI links alone.
+    ...[3, 7].map((i) => link(q216, i, q416, 4, { acceptedAt: new Date(), reason: `Accepted, block ${i}` })),
+    link(q317, 4, q417, 4, { acceptedAt: new Date(), reason: "Accepted, costs" }),
+    ...[1, 6].map((i) => link(q217, i, q317, i, { acceptedAt: new Date(), reason: `Accepted, a quarter apart, block ${i}` })),
     // Recommended links, as Stitch proposes them.
     ...[3, 6].map((i) => link(q416, i, q117, i, { recommended: true, reason: `Investment, block ${i}` })),
     ...[1, 4, 7].map((i) => link(q117, i, q217, i, { recommended: true, reason: `A quarter apart, block ${i}` })),

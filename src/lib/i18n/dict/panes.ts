@@ -514,6 +514,7 @@ export const en = {
   graphRecommended: "{n} recommended links",
   graphRecommendedOne: "1 recommended link",
   graphKeyLink: "Link",
+  graphKeyAi: "AI link",
   graphKeyRecommended: "Recommended link",
   graphArrange: "Arrange",
   graphRecommendedHide: "Hide recommended links",

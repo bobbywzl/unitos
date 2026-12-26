@@ -80,11 +80,14 @@ const CanvasContext = createContext<{
 
 type Box = { x: number; y: number; width: number; height: number };
 
-// A pair draws up to two curves: `a|b` for its links, `a|b|r` for its
-// recommended links. Both light together.
-const RECOMMENDED_SUFFIX = "|r";
-const pairOf = (edgeId: string) =>
-  edgeId.endsWith(RECOMMENDED_SUFFIX) ? edgeId.slice(0, -RECOMMENDED_SUFFIX.length) : edgeId;
+// A pair draws up to three curves: `a|b` for the links readers made, `a|b|ai`
+// for its AI links, `a|b|r` for its recommended links. They light together.
+type CurveKind = "link" | "ai" | "recommended";
+const CURVE_SUFFIX: Record<CurveKind, string> = { link: "", ai: "|ai", recommended: "|r" };
+const pairOf = (edgeId: string) => {
+  const suffix = [CURVE_SUFFIX.ai, CURVE_SUFFIX.recommended].find((s) => edgeId.endsWith(s));
+  return suffix ? edgeId.slice(0, -suffix.length) : edgeId;
+};
 
 type DocumentNodeData = {
   title: string;
@@ -95,9 +98,10 @@ type DocumentNodeData = {
   picked: boolean; // picked for Stitch (SPEC.md §22)
 };
 
-/** One curve: the pair's links, or its recommended links. `both`: the pair
-    draws the two curves, so each bows to its own side. */
-type LinkEdgeData = { count: number; recommended: boolean; both: boolean };
+/** One curve: the pair's links a reader made, its AI links, or its
+    recommended links. `kinds`: every curve the pair draws, so each bows to
+    its own place. */
+type LinkEdgeData = { count: number; kind: CurveKind; kinds: CurveKind[] };
 
 function DocumentNode({ id, data }: NodeProps<DocumentNodeData>) {
   const t = useT();
@@ -170,20 +174,28 @@ function DocumentNode({ id, data }: NodeProps<DocumentNodeData>) {
   );
 }
 
-// The clay of a solid curve from the pair's link count, depth 0..1: one link
-// a light line, eight or more the deepest.
-function edgeTone(depth: number): string {
-  return `color-mix(in srgb, var(--clay-400) ${Math.round((1 - depth) * 100)}%, var(--clay-900))`;
+// The color of a solid curve from the pair's link count, depth 0..1: one link
+// a light line, eight or more the deepest. A link a reader made is the
+// link's slate; an AI link is the assistant's clay (the kind colors).
+function edgeTone(kind: CurveKind, depth: number): string {
+  const light = Math.round((1 - depth) * 100);
+  return kind === "link"
+    ? `color-mix(in srgb, ${SLATE_LIGHT} ${light}%, ${SLATE_DEEP})`
+    : `color-mix(in srgb, var(--clay-400) ${light}%, var(--clay-900))`;
 }
+const SLATE_LIGHT = "color-mix(in srgb, var(--kind-link) 70%, var(--paper))";
+const SLATE_DEEP = "color-mix(in srgb, var(--kind-link) 55%, var(--ink))";
+/** The clay of a dotted curve and of its count pill. */
+const DOTTED_CLAY = "var(--clay-500)";
 
 // A dotted curve: round dots, the same at any count. The count is the pill.
 const DOTS = "0.01 7";
 
 // One curve between two documents, from node center to node center (the
 // nodes cover its ends), bowed to one side of the straight line. A solid
-// curve is the pair's links and says how many by its width. A dotted curve
-// is the pair's recommended links and carries their count on a pill at its
-// middle. A loop (source === target, SPEC.md §13) is the links inside one
+// curve is the pair's links and says how many by its width: slate for the
+// links a reader made, clay for the AI links. A dotted curve is the pair's
+// recommended links and carries their count on a pill at its middle. A loop (source === target, SPEC.md §13) is the links inside one
 // document: the curve rises over the node's top and returns.
 const LOOP_HEIGHT = 150;
 const LOOP_HALF_WIDTH = 70;
@@ -192,23 +204,35 @@ const LOOP_TOP = 0.75;
 
 /** The shape of one curve between two node centers: the control point of
     its bow, across the line between the two nodes, and a loop's size. The
-    two curves of one pair bow to opposite sides, so neither covers the
-    other, and a dotted loop stands outside a solid one. */
+    curves of one pair each bow to their own place, so none covers another,
+    and a loop stands outside the loops before it. */
 function curveOf(
   pair: string,
-  recommended: boolean,
-  both: boolean,
+  kind: CurveKind,
+  kinds: CurveKind[],
   sourceX: number,
   sourceY: number,
   targetX: number,
   targetY: number,
 ): { controlX: number; controlY: number; loopHeight: number; loopHalf: number } {
   const side = seeded(pair, 3) < 0 ? -1 : 1;
-  const bow = both ? (recommended ? -side * 46 : side * 16) : seeded(pair, 3) * 34;
+  const solids = kinds.filter((k) => k !== "recommended").length;
+  const bow =
+    kinds.length < 2
+      ? seeded(pair, 3) * 34
+      : kind === "recommended"
+        ? -side * (solids > 1 ? 58 : 46)
+        : solids < 2
+          ? side * 16
+          : kind === "link"
+            ? side * 36
+            : kinds.length > 2
+              ? -side * 6
+              : -side * 36;
   const dx = targetX - sourceX;
   const dy = targetY - sourceY;
   const length = Math.hypot(dx, dy) || 1;
-  const loopScale = recommended && both ? 1.4 : 1;
+  const loopScale = 1 + kinds.indexOf(kind) * (kinds.length > 2 ? 0.3 : 0.4);
   return {
     controlX: (sourceX + targetX) / 2 + (-dy / length) * bow,
     controlY: (sourceY + targetY) / 2 + (dx / length) * bow,
@@ -248,7 +272,7 @@ function placePills(curves: FlowEdge<LinkEdgeData>[], boxes: Map<string, Box>): 
     );
   const apart = (p: Point) => ![...pills.values()].some((q) => Math.hypot(p.x - q.x, p.y - q.y) < PILL_APART);
   for (const curve of curves) {
-    if (!curve.data?.recommended) continue;
+    if (curve.data?.kind !== "recommended") continue;
     const from = boxes.get(curve.source);
     const to = boxes.get(curve.target);
     if (!from || !to) continue;
@@ -256,7 +280,7 @@ function placePills(curves: FlowEdge<LinkEdgeData>[], boxes: Map<string, Box>): 
     const sy = from.y + from.height / 2;
     const tx = to.x + to.width / 2;
     const ty = to.y + to.height / 2;
-    const shape = curveOf(pairOf(curve.id), true, curve.data.both, sx, sy, tx, ty);
+    const shape = curveOf(pairOf(curve.id), "recommended", curve.data.kinds, sx, sy, tx, ty);
     if (curve.source === curve.target) {
       pills.set(curve.id, { x: sx, y: sy - shape.loopHeight * LOOP_TOP });
       continue;
@@ -270,8 +294,8 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
   const t = useT();
   const { hoverId, litIds, selection, onHover, onPair, pills } = useContext(CanvasContext);
   const count = data?.count ?? 1;
-  const recommended = data?.recommended ?? false;
-  const both = data?.both ?? false;
+  const kind = data?.kind ?? "link";
+  const recommended = kind === "recommended";
   const pair = pairOf(id);
   const selected =
     selection !== null &&
@@ -281,7 +305,7 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
   const lit = selected || (hoverId !== null && (pairOf(hoverId) === pair || source === hoverId || target === hoverId));
   const dim = !lit && (litIds !== null || hoverId !== null);
   const loop = source === target;
-  const { controlX, controlY, loopHeight, loopHalf } = curveOf(pair, recommended, both, sourceX, sourceY, targetX, targetY);
+  const { controlX, controlY, loopHeight, loopHalf } = curveOf(pair, kind, data?.kinds ?? [kind], sourceX, sourceY, targetX, targetY);
   const mid =
     pills.get(id) ??
     (loop
@@ -302,7 +326,7 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
   return (
     <g
       data-graph-edge={id}
-      data-graph-edge-kind={recommended ? "recommended" : "link"}
+      data-graph-edge-kind={kind}
       style={{
         opacity: dim ? 0.12 : 1,
         transition: "opacity 0.2s ease",
@@ -312,7 +336,7 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
       <path
         d={path}
         fill="none"
-        stroke={recommended ? (lit ? "var(--clay)" : "var(--sand-500)") : edgeTone(lit ? Math.max(depth, 0.5) : depth)}
+        stroke={recommended ? (lit ? "var(--clay)" : DOTTED_CLAY) : edgeTone(kind, lit ? Math.max(depth, 0.5) : depth)}
         strokeLinecap="round"
         strokeDasharray={recommended ? DOTS : undefined}
         style={{
@@ -336,7 +360,7 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
             onMouseEnter={() => onHover(id)}
             onMouseLeave={() => onHover(null)}
             className={`nodrag nopan absolute flex h-[19px] min-w-[19px] items-center justify-center rounded-full border border-dotted px-1 text-[10.5px] leading-none font-semibold tabular-nums transition-[opacity,background-color,color] duration-200 ${
-              lit ? "border-clay bg-clay text-clay-fg" : "border-sand-500 bg-paper text-sand-700"
+              lit ? "border-clay bg-clay text-clay-fg" : "border-clay-500 bg-paper text-clay-700"
             }`}
             style={{
               transform: `translate(-50%, -50%) translate(${midX}px, ${midY}px)`,
@@ -352,8 +376,8 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
   );
 }
 
-// The key at the foot of the canvas: what a solid curve, a dotted curve, and
-// the number on a dotted curve mean.
+// The key at the foot of the canvas: what a slate curve, a clay curve, a
+// dotted curve, and the number on a dotted curve mean.
 function GraphKey() {
   const t = useT();
   return (
@@ -363,21 +387,27 @@ function GraphKey() {
     >
       <span className="flex items-center gap-1.5">
         <svg width="30" height="8" aria-hidden>
-          <path d="M 2 4 H 28" stroke="var(--clay-600)" strokeWidth="3" strokeLinecap="round" />
+          <path d="M 2 4 H 28" stroke="var(--kind-link)" strokeWidth="3" strokeLinecap="round" />
         </svg>
         {t("panes.graphKeyLink")}
       </span>
       <span className="flex items-center gap-1.5">
         <svg width="30" height="8" aria-hidden>
+          <path d="M 2 4 H 28" stroke="var(--clay-600)" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+        {t("panes.graphKeyAi")}
+      </span>
+      <span className="flex items-center gap-1.5">
+        <svg width="30" height="8" aria-hidden>
           <path
             d="M 2 4 H 28"
-            stroke="var(--sand-500)"
+            stroke={DOTTED_CLAY}
             strokeWidth="2.4"
             strokeLinecap="round"
             strokeDasharray={DOTS}
           />
         </svg>
-        <span className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full border border-dotted border-sand-500 bg-paper px-1 text-[10px] font-semibold text-sand-700">
+        <span className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full border border-dotted border-clay-500 bg-paper px-1 text-[10px] font-semibold text-clay-700">
           2
         </span>
         {t("panes.graphKeyRecommended")}
@@ -557,19 +587,17 @@ function GraphCanvas({
   const flowEdges = useMemo<FlowEdge<LinkEdgeData>[]>(
     () =>
       edges.flatMap((e) => {
-        const both = e.accepted > 0 && e.recommended > 0;
-        const curve = (recommended: boolean): FlowEdge<LinkEdgeData> => ({
-          id: `${e.a}|${e.b}${recommended ? RECOMMENDED_SUFFIX : ""}`,
+        const count: Record<CurveKind, number> = { link: e.accepted - e.ai, ai: e.ai, recommended: e.recommended };
+        const kinds = (["link", "ai", "recommended"] as const).filter((k) => count[k] > 0);
+        const curve = (kind: CurveKind): FlowEdge<LinkEdgeData> => ({
+          id: `${e.a}|${e.b}${CURVE_SUFFIX[kind]}`,
           source: e.a,
           target: e.b,
           type: "link",
-          data: {
-            count: recommended ? e.recommended : e.accepted,
-            recommended,
-            both,
-          },
+          data: { count: count[kind], kind, kinds },
         });
-        return [...(e.recommended > 0 ? [curve(true)] : []), ...(e.accepted > 0 ? [curve(false)] : [])];
+        // The dotted curve first: the solid curves draw over it.
+        return [...kinds].reverse().map(curve);
       }),
     [edges],
   );
