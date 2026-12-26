@@ -39,6 +39,7 @@ import {
   useAnswerSelection,
   type AnswerComment,
 } from "@/components/assistant/answer-tools";
+import { AttachmentTile, storeVideoFrame } from "@/components/assistant/attachment-tile";
 import { useThinking } from "@/components/assistant/thinking-chips";
 import { proposeEdits, type EditCommand } from "@/lib/assistant/edit-notice";
 import { queuedKey } from "@/components/assistant/queued-list";
@@ -65,7 +66,7 @@ import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
 import { SaveAsNote } from "@/components/assistant/save-as-note";
 import { splitActionsFence } from "@/lib/assistant/fence";
 import { RatingButtons } from "@/components/rating-buttons";
-import { LoadingDots, ThinkingIndicator } from "@/components/thinking";
+import { ThinkingIndicator } from "@/components/thinking";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 import { deleteConversationWithUndo } from "@/components/assistant/conversation-delete";
 import { callFailure, callLine, failureLine, modelFetch, noReason } from "@/components/assistant/failure";
@@ -93,7 +94,7 @@ const BOX_MAX_HEIGHT = 160;
 // being read; a pending one cannot be sent.
 type Attachment =
   | { key: string; kind: "image"; name: string; id: string; url: string; pending?: false }
-  | { key: string; kind: "file"; name: string; text: string; pending?: false }
+  | { key: string; kind: "file"; name: string; text: string; preview?: string; pending?: false }
   | { key: string; kind: "pending"; name: string; pending: true };
 
 // One turn of the conversation as the panel holds it: the reader's message
@@ -104,7 +105,7 @@ type Turn = {
   role: "user" | "assistant";
   content: string;
   images?: { id: string; url: string; name: string }[];
-  files?: { name: string; text?: string }[];
+  files?: { name: string; text?: string; preview?: string }[];
   // The plan the answer came with (SPEC.md §7, This page scope): the actions
   // the reader approves in the plan card, and the warnings for the ones the
   // server dropped. Not saved: the conversation keeps the answer alone.
@@ -207,7 +208,7 @@ type StoredTurn = {
   role: "user" | "assistant";
   content: string;
   images?: { id: string; name: string }[];
-  files?: { name: string }[];
+  files?: { name: string; preview?: string }[];
 };
 type StoredConversation = {
   conversationNoteId?: string | null;
@@ -246,7 +247,7 @@ type OutgoingMessage = {
   question: string;
   quote: string | null;
   images: { id: string; url: string; name: string }[];
-  files: { name: string; text: string }[];
+  files: { name: string; text: string; preview?: string }[];
 };
 // A message queued while an answer runs (SPEC.md §7): it sends, in order,
 // once the answer lands. The key removes it from the queue.
@@ -454,15 +455,15 @@ const TASK_NOUN: Record<Task, TKey> = {
 
 // A PDF becomes text on the server (POST /api/assistant/attach); the text
 // rides in the message. Throws with the server's plain reason.
-async function attachToText(file: File, t: TFunc): Promise<string> {
+async function attachToText(file: File, t: TFunc): Promise<{ text: string; preview?: string }> {
   const res = await fetch("/api/assistant/attach", {
     method: "POST",
     headers: { "Content-Type": file.type || "application/octet-stream" },
     body: file,
   });
-  const json = (await res.json().catch(() => null)) as { text?: string; error?: string } | null;
+  const json = (await res.json().catch(() => null)) as { text?: string; preview?: string; error?: string } | null;
   if (!res.ok || typeof json?.text !== "string") throw callFailure(res, json, t("common.notLoaded"));
-  return json.text;
+  return { text: json.text, preview: json.preview };
 }
 
 // A video or audio file becomes its transcript on the server (SPEC.md §7).
@@ -494,7 +495,7 @@ async function attachMediaToText(file: File, t: TFunc): Promise<string> {
 // video or audio, a stored image for an image. Throws with the server's
 // plain reason.
 type DriveAttached =
-  | { kind: "file"; name: string; text: string }
+  | { kind: "file"; name: string; text: string; preview?: string }
   | { kind: "image"; name: string; id: string; url: string };
 async function attachDriveFile(file: DrivePickedFile, token: string, t: TFunc): Promise<DriveAttached> {
   const res = await fetch("/api/assistant/attach-drive", {
@@ -746,7 +747,7 @@ function AssistantPanelBody({
     if (plain && m.quote) setQuote(m.quote);
     const back: Attachment[] = [
       ...m.images.map((img) => ({ key: `${m.key}-${img.id}`, kind: "image" as const, name: img.name, id: img.id, url: img.url })),
-      ...m.files.map((f, i) => ({ key: `${m.key}-f${i}`, kind: "file" as const, name: f.name, text: f.text })),
+      ...m.files.map((f, i) => ({ key: `${m.key}-f${i}`, kind: "file" as const, name: f.name, text: f.text, preview: f.preview })),
     ];
     if (back.length > 0) setAttachments((list) => [...list, ...back]);
   }
@@ -1146,7 +1147,7 @@ function AssistantPanelBody({
               role: turn.role,
               content: turn.content.slice(0, TURN_MAX_CHARS),
               images: turn.images?.map((img) => ({ id: img.id, name: img.name })),
-              files: turn.files?.map((f) => ({ name: f.name })),
+              files: turn.files?.map((f) => ({ name: f.name, preview: f.preview })),
             })),
           }),
         });
@@ -1345,14 +1346,21 @@ function AssistantPanelBody({
         const stored = await uploadImage(file);
         done = { key, kind: "image", name, id: stored.id, url: stored.url };
       } else {
-        const text =
-          kind === "pdf"
-            ? await attachToText(file, t)
-            : kind === "media"
-              ? await attachMediaToText(file, t)
-              : capFileText(await file.text());
+        // A PDF's preview is its first page, drawn on the server; a video's
+        // is its first frame, drawn here while the transcript is written.
+        let text: string;
+        let preview: string | undefined;
+        if (kind === "pdf") {
+          ({ text, preview } = await attachToText(file, t));
+        } else if (kind === "media") {
+          const frame = storeVideoFrame(file);
+          text = await attachMediaToText(file, t);
+          preview = (await frame) ?? undefined;
+        } else {
+          text = capFileText(await file.text());
+        }
         if (!text.trim()) throw new Error(t("api.attachmentEmpty"));
-        done = { key, kind: "file", name, text };
+        done = { key, kind: "file", name, text, preview };
       }
       setAttachments((list) => list.map((a) => (a.key === key ? done : a)));
     } catch (err) {
@@ -1408,7 +1416,7 @@ function AssistantPanelBody({
           const chip: Attachment =
             done.kind === "image"
               ? { key, kind: "image", name: done.name, id: done.id, url: done.url }
-              : { key, kind: "file", name: done.name, text: done.text };
+              : { key, kind: "file", name: done.name, text: done.text, preview: done.preview };
           setAttachments((list) => list.map((a) => (a.key === key ? chip : a)));
         } catch (err) {
           setAttachments((list) => list.filter((a) => a.key !== key));
@@ -1455,7 +1463,9 @@ function AssistantPanelBody({
       images: attachments.flatMap((a) =>
         a.kind === "image" ? [{ id: a.id, url: a.url, name: a.name }] : [],
       ),
-      files: attachments.flatMap((a) => (a.kind === "file" ? [{ name: a.name, text: a.text }] : [])),
+      files: attachments.flatMap((a) =>
+        a.kind === "file" ? [{ name: a.name, text: a.text, preview: a.preview }] : [],
+      ),
     };
     // The words leave the box and stay in the draft, held, until the
     // answer is saved.
@@ -1498,7 +1508,7 @@ function AssistantPanelBody({
             role: "user",
             content: turn.content.slice(0, TURN_MAX_CHARS),
             images: turn.images?.map((img) => ({ id: img.id, name: img.name })),
-            files: turn.files?.map((f) => ({ name: f.name })),
+            files: turn.files?.map((f) => ({ name: f.name, preview: f.preview })),
           }
         : { role: "assistant", content: withProposed(turn).slice(0, TURN_MAX_CHARS) },
     );
@@ -1870,45 +1880,10 @@ function AssistantPanelBody({
         }`}
       >
       {attachments.length > 0 && (
-        <div className="mb-1.5 flex flex-wrap gap-1.5 px-1 pt-1 max-md:basis-full">
-          {attachments.map((a) =>
-            a.kind === "image" ? (
-              <span key={a.key} className="relative">
-                {/* eslint-disable-next-line @next/next/no-img-element -- a stored image, its own size */}
-                <img src={a.url} alt={a.name} className="size-12 rounded-lg object-cover" />
-                <button
-                  type="button"
-                  onClick={() => removeAttachment(a.key)}
-                  data-track="assistant-attachment-remove"
-                  aria-label={t("assistant.removeAttachment", { name: a.name })}
-                  data-tip={t("assistant.removeAttachment", { name: a.name })}
-                  className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-ink text-xs text-paper"
-                >
-                  ✕
-                </button>
-              </span>
-            ) : (
-              <span
-                key={a.key}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-sand-100 px-2.5 py-0.5 text-[13px] text-sand-700"
-              >
-                {a.kind === "pending" && <LoadingDots label={t("assistant.reading", { name: a.name })} />}
-                <span className="truncate">{a.name}</span>
-                {a.kind === "file" && (
-                  <button
-                    type="button"
-                    onClick={() => removeAttachment(a.key)}
-                    data-track="assistant-attachment-remove"
-                    aria-label={t("assistant.removeAttachment", { name: a.name })}
-                    data-tip={t("assistant.removeAttachment", { name: a.name })}
-                    className="text-sand-500 hover:text-clay-800"
-                  >
-                    ✕
-                  </button>
-                )}
-              </span>
-            ),
-          )}
+        <div className="mb-2 flex flex-wrap gap-2 px-1 pt-2 max-md:basis-full">
+          {attachments.map((a) => (
+            <AttachmentTile key={a.key} attachment={a} onRemove={() => removeAttachment(a.key)} />
+          ))}
         </div>
       )}
       {/* A side chat's header already shows the quote it started on. */}
@@ -2147,29 +2122,13 @@ function AssistantPanelBody({
           {activeTurns.map((turn, i) =>
             turn.role === "user" ? (
               <div key={i} className="ml-8 flex flex-col items-end gap-1.5">
-                {turn.images && turn.images.length > 0 && (
-                  <div className="flex flex-wrap justify-end gap-1.5">
-                    {turn.images.map((img) => (
-                      // eslint-disable-next-line @next/next/no-img-element -- a stored image, its own size
-                      <img
-                        key={img.id}
-                        src={imageUrl(img.id)}
-                        alt={img.name}
-                        className="max-h-40 max-w-full rounded-xl bg-card object-contain"
-                      />
+                {((turn.images?.length ?? 0) > 0 || (turn.files?.length ?? 0) > 0) && (
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {turn.images?.map((img) => (
+                      <AttachmentTile key={img.id} attachment={{ kind: "image", name: img.name, url: imageUrl(img.id) }} />
                     ))}
-                  </div>
-                )}
-                {turn.files && turn.files.length > 0 && (
-                  <div className="flex flex-wrap justify-end gap-1">
-                    {turn.files.map((f, j) => (
-                      <span
-                        key={j}
-                        className="inline-flex max-w-full items-center gap-1 rounded-full bg-sand-100 px-2.5 py-0.5 text-[13px] text-sand-700"
-                      >
-                        <PaperclipIcon size={11} />
-                        <span className="truncate">{f.name}</span>
-                      </span>
+                    {turn.files?.map((f, j) => (
+                      <AttachmentTile key={j} attachment={{ kind: "file", name: f.name, preview: f.preview }} />
                     ))}
                   </div>
                 )}
@@ -2294,15 +2253,10 @@ function AssistantPanelBody({
                     {(m.images.length > 0 || m.files.length > 0) && (
                       <div className="flex flex-wrap justify-end gap-1">
                         {m.images.map((img) => (
-                          <span key={img.id} className="rounded-full bg-sand-100 px-2.5 py-0.5 text-[13px] text-sand-700">
-                            {img.name}
-                          </span>
+                          <AttachmentTile key={img.id} small attachment={{ kind: "image", name: img.name, url: img.url }} />
                         ))}
                         {m.files.map((f, j) => (
-                          <span key={j} className="inline-flex items-center gap-1 rounded-full bg-sand-100 px-2.5 py-0.5 text-[13px] text-sand-700">
-                            <PaperclipIcon size={11} />
-                            {f.name}
-                          </span>
+                          <AttachmentTile key={j} small attachment={{ kind: "file", name: f.name, preview: f.preview }} />
                         ))}
                       </div>
                     )}

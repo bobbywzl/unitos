@@ -7,7 +7,7 @@ import type { TKey } from "@/lib/i18n/dictionaries";
 import type { Person } from "@/lib/person";
 import { PersonBadge } from "@/components/collab/person-badge";
 import { useT } from "@/components/lang-provider";
-import { PaperclipIcon } from "@/components/icons";
+import { AttachmentTile } from "@/components/assistant/attachment-tile";
 import { Markdown } from "@/components/markdown";
 
 // One conversation of the assistant history page (SPEC.md §7). A user turn
@@ -39,7 +39,7 @@ export type HistoryConversation = {
         role: "user";
         content: string;
         images: { id: string; name: string }[];
-        files: { name: string }[];
+        files: { name: string; preview?: string }[];
       }
   )[];
 };
@@ -165,29 +165,13 @@ export function AssistantHistory({
               {c.turns.map((turn, i) =>
                 turn.role === "user" ? (
                   <div key={i} className="ml-10 flex flex-col items-end gap-1.5">
-                    {turn.images.length > 0 && (
-                      <div className="flex flex-wrap justify-end gap-1.5">
+                    {(turn.images.length > 0 || turn.files.length > 0) && (
+                      <div className="flex flex-wrap justify-end gap-2">
                         {turn.images.map((img) => (
-                          // eslint-disable-next-line @next/next/no-img-element -- a stored image, its own size
-                          <img
-                            key={img.id}
-                            src={imageUrl(img.id)}
-                            alt={img.name}
-                            className="max-h-40 max-w-full rounded-xl bg-sand-100 object-contain"
-                          />
+                          <AttachmentTile key={img.id} attachment={{ kind: "image", name: img.name, url: imageUrl(img.id) }} />
                         ))}
-                      </div>
-                    )}
-                    {turn.files.length > 0 && (
-                      <div className="flex flex-wrap justify-end gap-1">
                         {turn.files.map((f, j) => (
-                          <span
-                            key={j}
-                            className="inline-flex max-w-full items-center gap-1 rounded-full bg-sand-100 px-2.5 py-0.5 text-xs text-sand-700"
-                          >
-                            <PaperclipIcon size={11} />
-                            <span className="truncate">{f.name}</span>
-                          </span>
+                          <AttachmentTile key={j} attachment={{ kind: "file", name: f.name, preview: f.preview }} />
                         ))}
                       </div>
                     )}
