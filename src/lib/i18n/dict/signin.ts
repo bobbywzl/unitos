@@ -97,4 +97,12 @@ export const en = {
   errExpired: "Sign-in expired or already used — try again",
   errPasswordShort: "Password must be at least 8 characters",
   errPasswordMatch: "Passwords do not match",
+  // An invitation (lib/invitations.ts): the email's subject and heading, and
+  // the line on the lit sign-in card.
+  inviteLine: "{name} invited you to {project}",
+  inviteCta: "Open project",
+  // An invitation opened by another account (app/invite/page.tsx).
+  inviteFor: "This invitation is for {email}",
+  inviteSignedInAs: "You are signed in as {email}",
+  inviteSwitch: "Switch account",
 };

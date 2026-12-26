@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { authEnabled } from "@/lib/auth";
+import { appOrigin, authEnabled } from "@/lib/auth";
 import { bumpNotebook, notebookAccess } from "@/lib/collab";
 import { db } from "@/lib/db";
-import { serverT } from "@/lib/i18n/server";
+import { currentLang, serverT } from "@/lib/i18n/server";
+import { invite } from "@/lib/invitations";
 import { personOf, type Person } from "@/lib/person";
 import { parseBody } from "@/lib/validate";
 
 // Share management (Google Docs pattern): the owner adds collaborators by
 // email with a role — editor writes like the owner, viewer reads only. Rows key
-// on the email, so an invite works before the account exists. The owner manages
+// on the email, so an invite works before the account exists. A new
+// collaborator gets one invitation email (lib/invitations.ts). The owner manages
 // the list; a collaborator can read it and remove themself (leave).
 
 const MAX_COLLABORATORS = 30;
@@ -98,6 +100,17 @@ export async function POST(req: Request, ctx: { params: Promise<{ notebookId: st
       addedById: access.user.id,
     },
   });
+  // A new collaborator gets the invitation email; a role change sends none.
+  if (!existing) {
+    await invite({
+      notebookId,
+      email: data.email,
+      role: data.role === "editor" ? "EDITOR" : "VIEWER",
+      inviter: access.user,
+      origin: appOrigin(req),
+      lang: await currentLang(),
+    }).catch((err) => console.error("[invitations] not recorded:", err));
+  }
   await bumpNotebook(notebookId);
   const list = await collaboratorList(notebookId);
   return NextResponse.json({ ...list, myRole: access.role }, { status: existing ? 200 : 201 });
