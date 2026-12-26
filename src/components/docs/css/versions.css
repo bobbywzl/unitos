@@ -101,11 +101,29 @@
   outline: 1px solid var(--docs-page-border);
   box-shadow: var(--elev-sm);
 }
+.docs-versions-page {
+  /* The ground a pinned table row paints (frame.css). */
+  --docs-ground: var(--docs-page);
+}
 .docs-versions-page[data-pageless] {
+  --docs-ground: var(--docs-canvas);
   padding-top: 59px;
   background: none;
   outline: none;
   box-shadow: none;
+}
+/* The shell's name without the shell's own box: a version stands on the
+   version page. */
+.docs-versions-shell {
+  position: static;
+  min-height: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+}
+/* A pageless table fills the text column, as on the page (import.css). */
+.docs-versions-page[data-pageless] .docs-prose table {
+  min-width: 100%;
 }
 .docs-versions-status {
   padding: 24px;

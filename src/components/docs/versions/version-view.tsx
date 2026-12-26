@@ -259,6 +259,11 @@ export function VersionView({
           : node;
       const html = DOMSerializer.fromSchema(schema).serializeFragment(shown.content);
       html.querySelectorAll("[data-block-id]").forEach((n) => n.removeAttribute("data-block-id"));
+      // A blank line is as tall as a line, as the page editor draws it: a
+      // paragraph with no words gets the line break the editor gives it.
+      html.querySelectorAll("p, h1, h2, h3, h4, h5, h6").forEach((n) => {
+        if (!n.firstChild) n.appendChild(document.createElement("br"));
+      });
       html.querySelectorAll<HTMLElement>("[data-latex]").forEach((n) =>
         katex.render(n.dataset.latex ?? "", n, {
           displayMode: n.dataset.type === "block-math",
@@ -385,6 +390,8 @@ export function VersionView({
   // to the pane's width); a narrower canvas scrolls.
   const fit = (canvasWidth - (narrow ? 24 : 64)) / frame.width;
   const scale = Math.min(1, narrow ? fit : Math.max(0.5, fit));
+  // What the page is an import of, as the page editor's shell says it.
+  const importKind = editor.view.dom.closest(".docs-shell")?.getAttribute("data-import") ?? undefined;
   const white = setup.pageless || /^#f{3}(f{3})?$/i.test(setup.color);
   const pageStyle: React.CSSProperties = setup.pageless
     ? { width: pagelessWidth(canvasWidth, 1, textWidth) }
@@ -393,6 +400,7 @@ export function VersionView({
         minHeight: frame.height,
         padding: `${frame.top}px ${frame.right}px ${frame.bottom}px ${frame.left}px`,
         background: white ? undefined : setup.color,
+        ...(white ? {} : { "--docs-ground": setup.color }),
         zoom: scale < 1 ? scale : undefined,
       };
   const visible = namedOnly ? entries.filter((e) => e.current || e.name) : entries;
@@ -460,7 +468,12 @@ export function VersionView({
           {ready ? (
             <article className="docs-versions-page" data-pageless={setup.pageless || undefined} data-white={white || undefined} style={pageStyle}>
               <style ref={styleRef} />
-              <div ref={proseRef} className="docs-prose" data-docs-styles="version" />
+              {/* The page editor's shell by name, so the rules a page draws
+                  with (a table's header cells, an import's headings) draw a
+                  version too. */}
+              <div className="docs-shell docs-versions-shell" data-import={importKind}>
+                <div ref={proseRef} className="docs-prose" data-docs-styles="version" />
+              </div>
             </article>
           ) : (
             !error && <p className="docs-versions-status">{t("common.loading")}</p>
