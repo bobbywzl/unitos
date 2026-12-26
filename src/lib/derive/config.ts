@@ -384,6 +384,14 @@ export const STARTER_MODEL = CLAUDE_HAIKU_5_5;
 export const STARTER_EFFORT: KimiEffort = "low";
 export const STARTER_MAX_OUTPUT_TOKENS = 512;
 
+// The intent of the words typed in the assistant's box in the graph (SPEC.md
+// §22): Ask or Task, shown while the reader types. It runs at each pause in
+// the typing, before the reader has sent anything, so the cheapest Claude at
+// the lowest effort, and a one-word answer.
+export const INTENT_MODEL = CLAUDE_HAIKU_5_5;
+export const INTENT_EFFORT: KimiEffort = "low";
+export const INTENT_MAX_OUTPUT_TOKENS = 256;
+
 // The clean-up of voice typing (SPEC.md §6): the words just typed by voice,
 // written again without the fillers, the false starts, and the repeats. It
 // runs when the microphone turns off and the reader waits for it, so the

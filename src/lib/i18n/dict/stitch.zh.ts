@@ -57,7 +57,10 @@ export const zh: Record<keyof typeof en, string> = {
   stitchDocumentConversionNone: "未读：手写文档还没有转换为文本",
   stitchDocumentNoText: "未读：没有文本",
   search: "搜索",
-  searchAsk: "提问",
+  // The intent of the words typed (lib/graph/intent.ts): the search panel's
+  // first row and the Send button read it.
+  intentAsk: "提问",
+  intentTask: "任务",
   searchDocuments: "文档",
   searchLinks: "链接",
   searchText: "正文",
