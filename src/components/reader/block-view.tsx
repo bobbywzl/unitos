@@ -15,6 +15,7 @@ import {
 import { useCollab } from "@/components/collab/collab-context";
 import { useT } from "@/components/lang-provider";
 import dynamic from "next/dynamic";
+import { OPEN_LINK_EVENT } from "@/lib/links/pick";
 import { useReplicaEdit } from "@/components/reader/replica-edit";
 import { MediaHtml } from "@/components/reader/figure-media";
 import {
@@ -330,7 +331,7 @@ function caretAt(x: number, y: number): { node: Node; offset: number } | null {
 /** A press on a link mark. The browser starts no selection on a link, so a
     drag that starts there selects its words here: the selection follows the
     pointer until it lifts, and the selection toolbar opens on the words as
-    for any drag (SPEC.md §6). A plain click still follows the link. */
+    for any drag (SPEC.md §6). A plain click opens the link card. */
 function pressLink(e: React.MouseEvent<HTMLAnchorElement>): void {
   pressMark(e);
   if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -421,9 +422,20 @@ export function markedText(blockId: string, text: string, highlights: Highlight[
           draggable={false}
           onMouseDown={pressLink}
           onClick={(e) => {
-            if (!clickEndsDrag(e)) return;
+            if (clickEndsDrag(e)) {
+              e.preventDefault();
+              e.stopPropagation();
+              return;
+            }
+            // A plain click opens the link card (SPEC.md §13); the chain at
+            // the words' end goes to the other end, and so does a click
+            // with Ctrl, ⌘, or Shift held, as on any link.
+            if (!link.linkId || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
             e.preventDefault();
             e.stopPropagation();
+            window.dispatchEvent(
+              new CustomEvent(OPEN_LINK_EVENT, { detail: { linkId: link.linkId, element: e.currentTarget } }),
+            );
           }}
           className={`link-mark${link.stitchLink ? " link-mark-stitch" : ""} rounded-[4px]${link.fresh ? " mark-sweep" : ""}${selectionClass}${editedClass}`}
           onAnimationEnd={

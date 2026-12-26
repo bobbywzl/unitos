@@ -20,10 +20,13 @@ import { wholeBlockSource } from "@/lib/anchors/passage";
 import { resolveDocumentSources } from "@/lib/anchors/resolve";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { awayChanges } from "@/lib/history/away";
 import { historyPage } from "@/lib/history/list";
+import { stampVisit } from "@/lib/visit";
 import { documentsGraph, listGenerated } from "@/lib/graph/view";
 import { isStitchLink } from "@/lib/links/stitch-link";
 import { LINK_NOTE_PARAM, type LinkEndNote } from "@/lib/links/end-note";
+import { noteLinksOf } from "@/lib/links/note-links";
 import type { LinkArrival } from "@/lib/links/quote-flash";
 import {
   corpusDistillationList,
@@ -793,6 +796,12 @@ export default async function NotebookPage(props: {
         href: string;
         title: string;
         reason: string | null; // what the link is about, shown in the mark's tip
+        // The link card a click on the words opens (SPEC.md §13): which end
+        // of the link these words are, the quote at the other end, and
+        // whether this end is the document as a whole (no quote to change).
+        linkEnd: "from" | "to";
+        otherQuote: string | null;
+        whole?: true;
         // This end is the passage a quote of a generated document copied:
         // arriving through the link opens the annotation or the note the
         // passage belongs to (lib/link-origin.ts).
@@ -927,6 +936,9 @@ export default async function NotebookPage(props: {
         href: linkHref(link.toDocumentId, link.id, link.toQuotedText !== null, linkNote(link.toNoteId, link.toDocumentId)),
         title: link.toDocument.title,
         reason: link.reason,
+        linkEnd: "from" as const,
+        otherQuote: link.toQuotedText,
+        ...(link.fromWhole ? { whole: true as const } : {}),
         note: linkNote(link.fromNoteId, document.id),
         ...(isStitchLink(link, document.generatedCommand !== null) ? { stitch: "page" as const } : {}),
       });
@@ -1019,6 +1031,8 @@ export default async function NotebookPage(props: {
         href: `/n/${notebookId}?doc=${link.fromDocumentId}&link=${link.id}`,
         title: link.fromDocument.title,
         reason: link.reason,
+        linkEnd: "to" as const,
+        otherQuote: link.fromWhole ? null : link.quotedText,
         ...(link.fromDocument.generatedCommand !== null ? { origin: true as const } : {}),
         note: linkNote(link.toNoteId, document.id),
         ...(isStitchLink(link, link.fromDocument.generatedCommand !== null) ? { stitch: "passage" as const } : {}),
@@ -1287,6 +1301,7 @@ export default async function NotebookPage(props: {
     historyFirst,
     generated,
     positionRows,
+    away,
   ] =
     await Promise.all([
       activeId ? paneData(activeId) : null,
@@ -1333,6 +1348,12 @@ export default async function NotebookPage(props: {
             .findMany({ where: { userId: user.id, documentId: { in: positionIds } } })
             .catch(() => [])
         : [],
+      // The change bars (SPEC.md §12): what collaborators changed in the open
+      // document while the account was away. A project shared with nobody
+      // has no collaborator's change to mark.
+      authEnabled() && notebook.collaborators.length > 0
+        ? stampVisit(notebookId, user.id).then((window) => (activeId ? awayChanges(activeId, user.id, window) : []))
+        : [],
     ]);
   const paneTwo = paneTwoId === null ? null : paneTwoId === activeId ? paneOne : paneTwoOwn;
   // A media document's article (SPEC.md §11) is its own document: its reader
@@ -1343,6 +1364,14 @@ export default async function NotebookPage(props: {
   const articleOne = await articleData(paneOne);
   const articleTwo = paneTwo === paneOne ? articleOne : await articleData(paneTwo);
 
+  // The links each note is an end of (SPEC.md §13).
+  const noteLinks = await noteLinksOf(
+    notebookId,
+    notebook.sections.flatMap((s) =>
+      s.notes.map((n) => ({ id: n.id, content: n.content, documentId: n.documentId, annotation: s.hidden, sources: n.sources })),
+    ),
+    new Map(notebook.documents.map((nd) => [nd.document.id, nd.document.title])),
+  );
   const toView = (s: (typeof notebook.sections)[number]): SectionView => ({
     id: s.id,
     title: s.title,
@@ -1368,6 +1397,7 @@ export default async function NotebookPage(props: {
         orphaned: resolutionById.get(src.id)?.orphaned ?? src.orphaned,
       })),
       replies: toReplyViews(n.replies),
+      ...(noteLinks.has(n.id) ? { links: noteLinks.get(n.id) } : {}),
     })),
     children: [],
   });
@@ -1454,6 +1484,7 @@ export default async function NotebookPage(props: {
     if (entry.userId) authorIds.add(entry.userId);
     for (const r of entry.edit?.replies ?? []) authorIds.add(r.userId);
   }
+  for (const change of away) authorIds.add(change.userId);
   for (const link of recommendedLinks) {
     if (link.createdById) authorIds.add(link.createdById);
     for (const r of link.replies) authorIds.add(r.userId);
@@ -1637,6 +1668,7 @@ export default async function NotebookPage(props: {
       }}
       history={history}
       documentHistory={documentHistory}
+      awayChanges={away}
       liveBlockIds={paneOne?.document.blocks.map((b) => b.id) ?? []}
       corpusDistillations={corpusDistillations}
       assistant={

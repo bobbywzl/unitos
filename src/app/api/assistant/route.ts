@@ -27,14 +27,15 @@ import { callForJson, httpFailure, modelErrorMessage } from "@/lib/derive/json-c
 import { failureLine, wordedReason } from "@/app/api/assistant/failure-line";
 import { importShared } from "@/lib/docs/server";
 import { takesSuggestions } from "@/lib/docs/suggest-ops";
+import { carriedOptions, type Carry } from "@/lib/derive/paused-turn";
 import { HEARTBEAT_MS, streamTextTo } from "@/lib/derive/text-stream";
 import { ensureDigest } from "@/lib/digest/ensure";
 import { rankDocumentsForQuestion } from "@/lib/digest/rank";
-import { corpusLayers, corpusPickedLayers, documentMaterial, documentReadsWhole, documentSystem } from "@/lib/digest/render";
+import { corpusBudget, corpusLayers, corpusPickedLayers, documentMaterial, documentReadsWhole, documentSystem, LAYERS_BUDGET } from "@/lib/digest/render";
 import { documentLayer, markConversation, materialLayer, rulesLayer, stableLayer } from "@/lib/assistant/context";
 import { steadyRequest, turnEffortFailed } from "@/lib/claude";
 import { isClaudeId } from "@/lib/model-call";
-import { projectPicks } from "@/lib/assistant/project-reading";
+import { projectPicks, projectReadsWhole } from "@/lib/assistant/project-reading";
 import { LOOKUP_STEPS, projectOverview, projectSkeletons, projectTools } from "@/lib/assistant/project-lookup";
 import { chooseScope } from "@/lib/assistant/scope";
 import { GOOGLE_SEARCH_TOOL } from "@/lib/web-search";
@@ -178,10 +179,6 @@ async function handle(req: Request, t: TFunc) {
 
   const profile = await loadProfile(data.notebookId);
   const maxOutputTokens = MAX_OUTPUT_TOKENS.SYNTHESIS;
-  // How hard this message runs (SPEC.md §7): the reader's choice, or Auto's
-  // reading of the message (lib/assistant/depth.ts).
-  const depthInput = { message: question, turns: data.history?.length ?? 0, attachments: images.length + files.length, scope: data.scope };
-  const effort = thinkingEffort(data.thinking, depthInput);
 
   // The digest is the scope context, sent in the context layers (SPEC.md §2,
   // lib/assistant/context.ts): what changes least first, each layer marked
@@ -191,8 +188,25 @@ async function handle(req: Request, t: TFunc) {
   // kept as long, and before what the reader made.
   let rulesAt: number;
   let scopeLabel: string;
+  // Project scope over more than one document: the answer follows the rule
+  // on documents (lib/prompts/synthesis.ts).
+  let acrossDocuments = false;
   const digest = await ensureDigest(data.notebookId);
   if (!digest) return NextResponse.json({ error: t("api.corpusNotFound") }, { status: 404 });
+  // A message that names another document of the project by its title
+  // reads across documents (lib/assistant/scope.ts): Project scope.
+  if (sent.scope === "auto" && data.scope === "document" && data.task === "ask") {
+    data.scope = chooseScope({
+      message: question,
+      open: true,
+      previous: [...(data.history ?? [])].reverse().find((turn) => turn.role === "user")?.content,
+      otherTitles: digest.parts.documents.filter((d) => d.id !== data.documentId).map((d) => d.title),
+    });
+  }
+  // How hard this message runs (SPEC.md §7): the reader's choice, or Auto's
+  // reading of the message (lib/assistant/depth.ts).
+  const depthInput = { message: question, turns: data.history?.length ?? 0, attachments: images.length + files.length, scope: data.scope };
+  const effort = thinkingEffort(data.thinking, depthInput);
   // The project lookup (lib/assistant/project-lookup.ts): where a message
   // does not read every document whole, the other documents ride as their
   // gists and parts, and the model reads more through the tools when it
@@ -251,9 +265,12 @@ async function handle(req: Request, t: TFunc) {
       }
     }
   } else {
-    // Past the whole threshold, the message reads the blocks it needs, found
-    // from the documents' skeletons (lib/assistant/project-reading.ts).
-    const picks = await projectPicks({
+    // Every document whole, in one prompt, while the documents fit it
+    // (ASSISTANT_WHOLE_TOKENS). Past that, the message reads the blocks it
+    // needs, found from the documents' skeletons
+    // (lib/assistant/project-reading.ts).
+    const fits = projectReadsWhole(digest.parts.documents);
+    const picks = fits ? null : await projectPicks({
       notebookId: data.notebookId,
       documents: digest.parts.documents,
       question,
@@ -262,7 +279,7 @@ async function handle(req: Request, t: TFunc) {
       userId: access.user.id,
       signal: req.signal,
     }).catch((err: unknown) => {
-      // A reading that fails reads the project whole, as before.
+      // A reading that fails reads the digest, cut at the text budget.
       console.warn("[assistant] project reading failed, reading the digest whole:", err);
       return null;
     });
@@ -274,6 +291,7 @@ async function handle(req: Request, t: TFunc) {
       rulesAt = 0;
       scopeLabel =
         "this project: each document's gist and the blocks picked for this message, and every note, annotation, distillation, extraction, and summary in it";
+      acrossDocuments = digest.parts.documents.length > 1;
       // The picks are a first read: the tools read what they missed.
       if (data.task === "ask") {
         const skeletons = await projectSkeletons(data.notebookId);
@@ -288,8 +306,11 @@ async function handle(req: Request, t: TFunc) {
     } else {
       // Past the text budget, the documents render in the order the question
       // needs them (lib/digest/rank.ts), so the cut falls on the rest.
-      const documents = await rankDocumentsForQuestion(digest.parts.documents, question, access.user.id);
-      const whole = corpusLayers({ ...digest.parts, documents });
+      // A project that fits is never cut and never ranked: its documents
+      // stay in one order, so the cache reads them.
+      const documents = fits ? digest.parts.documents : await rankDocumentsForQuestion(digest.parts.documents, question, access.user.id);
+      const whole = corpusLayers({ ...digest.parts, documents }, fits ? { text: Infinity, layers: LAYERS_BUDGET } : corpusBudget());
+      acrossDocuments = digest.parts.documents.length > 1;
       layers = [stableLayer(whole.documents), materialLayer(whole.material)];
       rulesAt = 1;
       scopeLabel =
@@ -426,6 +447,7 @@ async function handle(req: Request, t: TFunc) {
       profile,
       lang,
       scopeLabel,
+      acrossDocuments,
       question,
       web: data.web,
       continued: history.length > 0,
@@ -478,8 +500,10 @@ async function handle(req: Request, t: TFunc) {
     let steady = false;
     // The answer on one model: with the web, or without it when the web
     // turn failed before any words came (below). plain: the request as it
-    // was built, the effort at its top.
-    const startAsk = (call: ModelCall, tools: ToolSet | null, askMessages: ModelMessage[], plain = false) => {
+    // was built, the effort at its top. carry: the call continues a turn the
+    // call before left open (lib/derive/paused-turn.ts); what that call
+    // wrote follows the request as it was sent, nothing before it changed.
+    const startAsk = (call: ModelCall, tools: ToolSet | null, askMessages: ModelMessage[], plain = false, carry?: Carry) => {
       usageMeta.model = call.modelId;
       const request =
         !plain && isClaudeId(call.modelId)
@@ -494,14 +518,15 @@ async function handle(req: Request, t: TFunc) {
       return streamText({
       model: call.model,
       maxOutputTokens,
-      providerOptions: request.providerOptions,
+      providerOptions: carriedOptions(request.providerOptions, carry),
       headers: { ...gatewayHeaders(usageMeta), ...request.headers },
       allowSystemInMessages: true,
-      messages: request.messages,
+      messages: carry ? [...request.messages, ...carry.messages] : request.messages,
       ...(allTools
         ? {
             tools: allTools,
             stopWhen: isStepCount(steps),
+            ...(carry?.answerNow ? { toolChoice: "none" as const } : {}),
             // The turn's effort stays the last message of every step
             // (steadyRequest), after the lookups' results.
             ...(withLookup && request.steady
@@ -515,9 +540,9 @@ async function handle(req: Request, t: TFunc) {
       // Stop aborts here too (SPEC.md §6): the client disconnecting stops the
       // model call, not just the response the client would have read.
       abortSignal: req.signal,
-      onEnd: ({ usage, providerMetadata }) => {
+      onEnd: ({ usage, providerMetadata, finishReason, rawFinishReason }) => {
         console.log(
-          `[assistant] ask scope=${data.scope} thinking=${depthNote(data.thinking, depthInput)} web=${web} turns=${turns} images=${images.length} files=${files.length} searches=${searches} lookups=${lookups} lookupChars=${lookupChars} chars=${systemChars} cacheRead=${usage.inputTokenDetails.cacheReadTokens ?? 0} ` +
+          `[assistant] ask finish=${finishReason}${rawFinishReason && rawFinishReason !== finishReason ? `(${rawFinishReason})` : ""} scope=${data.scope} thinking=${depthNote(data.thinking, depthInput)} web=${web} turns=${turns} images=${images.length} files=${files.length} searches=${searches} lookups=${lookups} lookupChars=${lookupChars} chars=${systemChars} cacheRead=${usage.inputTokenDetails.cacheReadTokens ?? 0} ` +
             `cacheWrite=${usage.inputTokenDetails.cacheWriteTokens ?? 0} output=${usage.outputTokens ?? 0}`,
         );
         const tokens = sdkTokens(usage, providerMetadata);
@@ -652,14 +677,24 @@ async function handle(req: Request, t: TFunc) {
             if (isSearchCall(part)) searches++;
             pages.read(part);
           };
+          // A turn the call left open runs on, on the same model with the
+          // same tools (lib/derive/paused-turn.ts).
+          const resumeOn =
+            (call: ModelCall, tools: ToolSet | null, askMessages: ModelMessage[], plain = false) =>
+            (carry: Carry) =>
+              startAsk(call, tools, askMessages, plain, carry);
           let full: string;
           try {
-            full = await streamTextTo(result, relay, { t, onPart }).catch((err: unknown) => {
+            full = await streamTextTo(result, relay, { t, onPart, resume: resumeOn(chat, webTurn?.tools ?? null, messages) }).catch((err: unknown) => {
               // The API refused the per-message effort before any words
               // came: the same call again, the effort at its top.
               if (req.signal.aborted || relayed.trim() !== "" || !steady) throw err;
               if (!turnEffortFailed(httpFailure(err)?.status, "assistant:ask")) throw err;
-              return streamTextTo(startAsk(chat, webTurn?.tools ?? null, messages, true), relay, { t, onPart });
+              return streamTextTo(startAsk(chat, webTurn?.tools ?? null, messages, true), relay, {
+                t,
+                onPart,
+                resume: resumeOn(chat, webTurn?.tools ?? null, messages, true),
+              });
             });
           } catch (err) {
             // The model failed before any words came (the search refused, the
@@ -691,11 +726,12 @@ async function handle(req: Request, t: TFunc) {
                 relay(chunk);
               };
               try {
-                answered = await streamTextTo(
-                  startAsk(retry.call, retry.tools, withoutWeb ? [...messages, NO_WEB_MESSAGE] : messages),
-                  relayAfterHead,
-                  { t, onPart },
-                );
+                const retryMessages = withoutWeb ? [...messages, NO_WEB_MESSAGE] : messages;
+                answered = await streamTextTo(startAsk(retry.call, retry.tools, retryMessages), relayAfterHead, {
+                  t,
+                  onPart,
+                  resume: resumeOn(retry.call, retry.tools, retryMessages),
+                });
                 break;
               } catch (retryErr) {
                 failure = retryErr;

@@ -1,11 +1,20 @@
 import { Caveat, Noto_Serif_Display } from "next/font/google";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { FunnelStepMark } from "@/components/funnel-step";
 import { LangSwitcher } from "@/components/lang-switcher";
 import { Logo } from "@/components/logo";
 import { isAdmin } from "@/lib/admin-auth";
-import { appleEnabled, authEnabled, currentUser, emailEnabled, googleEnabled } from "@/lib/auth";
+import {
+  appleEnabled,
+  authEnabled,
+  currentUser,
+  emailEnabled,
+  googleEnabled,
+  readPendingSignup,
+  SIGNUP_COOKIE,
+} from "@/lib/auth";
 import { billingOn } from "@/lib/billing/switch";
 import { serverT } from "@/lib/i18n/server";
 import { PlansStory } from "@/app/plans/plans-story";
@@ -100,9 +109,10 @@ function UnitosButton({ label }: { label: string }) {
 // then the mark at the top left; the lines go and the mark stays. Then the
 // page loads in: one line plastered across the top, and under it two equal
 // halves. The left half is the sign-in card alone, as wide as its half: a
-// sheet of paper held by a strip of tape (the email alone, Start now, then
-// Sign in, Google, and Apple), and under it one handwritten line: no card
-// needed, two months free. The right half is the reader deck alone: the
+// sheet of paper held by a strip of tape (one flow for sign in and sign up:
+// the email, Continue, then Google and Apple; the email or the provider
+// decides the next step), and under it one handwritten line: no card needed,
+// two months free. The right half is the reader deck alone: the
 // tour, eight screens of the app that play in order. Under the fold, when
 // billing is on, the plans story (app/plans/plans-story.tsx) follows on its
 // own cream. The wrapper carries --on-light, so the light theme's tokens
@@ -110,13 +120,29 @@ function UnitosButton({ label }: { label: string }) {
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; sent?: string; mode?: string }>;
+  searchParams: Promise<{ error?: string; sent?: string; mode?: string; email?: string; via?: string }>;
 }) {
-  const { error, sent, mode: rawMode } = await searchParams;
-  // The Unitos-account block has three modes: sign up (default), sign in
-  // (email + password), forgot (email → reset link).
-  const mode = rawMode === "in" || rawMode === "forgot" ? rawMode : "up";
+  const { error, sent, mode: rawMode, email: rawEmail, via } = await searchParams;
   const enabled = authEnabled();
+  // The email Continue carried to the next step.
+  const email = typeof rawEmail === "string" ? rawEmail.slice(0, 200) : "";
+  // Google or Apple verified an email with no account yet (lib/auth.ts, the
+  // pending sign-up): the sign-up box shows that email, and Start now
+  // creates the account.
+  const pending =
+    rawMode === "up" && (via === "google" || via === "apple")
+      ? readPendingSignup((await cookies()).get(SIGNUP_COOKIE)?.value)
+      : null;
+  // The card has four modes. first: one screen for sign in and sign up —
+  // the email, Continue, then Google and Apple. in: the sign-in step, email
+  // and password. up: the sign-up box, for an email with no account (from
+  // Continue, or from Google or Apple). forgot: email → reset link.
+  const mode =
+    rawMode === "in" || rawMode === "forgot"
+      ? rawMode
+      : rawMode === "up" && (email || pending)
+        ? "up"
+        : "first";
   if (enabled && (await currentUser())) redirect("/");
   const t = await serverT();
   // The plans story under the fold (SPEC.md §24): while the billing switch
@@ -138,6 +164,7 @@ export default async function SignInPage({
     "This account has no password yet — use Forgot password to set one":
       t("signin.errNoPassword"),
     "This email is blocked": t("signin.errBlocked"),
+    "Sign-in expired or already used — try again": t("signin.errExpired"),
   };
 
   const inputCls =
@@ -152,7 +179,9 @@ export default async function SignInPage({
       ? t("signin.signinTitle")
       : mode === "forgot"
         ? t("signin.forgotTitle")
-        : t("signin.ctaTitle");
+        : mode === "up"
+          ? t("signin.ctaTitle")
+          : t("signin.firstTitle");
 
   return (
     <div
@@ -227,11 +256,11 @@ export default async function SignInPage({
                 ) : enabled ? (
                   <div className={paperCls}>
                     <p className="mb-4 font-hand text-[32px] leading-tight text-ink sm:text-[36px]">{cardTitle}</p>
-                    {emailEnabled() && mode === "up" && (
-                      // Sign-up is the email alone: the confirmation link
-                      // opens the account on the dashboard, and no card is
-                      // asked for.
-                      <form action="/api/auth/email/start" method="post" className="space-y-2.5">
+                    {emailEnabled() && mode === "first" && (
+                      // One field for sign in and sign up: Continue sends
+                      // the email, and the email decides the next step
+                      // (api/auth/email/continue).
+                      <form action="/api/auth/email/continue" method="post" className="space-y-2.5">
                         <input
                           name="email"
                           type="email"
@@ -242,7 +271,38 @@ export default async function SignInPage({
                           aria-label={t("signin.emailLabel")}
                           className={inputCls}
                         />
+                        <UnitosButton label={t("signin.continue")} />
+                      </form>
+                    )}
+                    {mode === "up" && (pending || emailEnabled()) && (
+                      // The sign-up box, for an email with no account. From
+                      // Continue: Start now sends the confirmation link,
+                      // which opens the account on the dashboard. From
+                      // Google or Apple: the email is verified, and Start
+                      // now creates the account. No card is asked for.
+                      <form
+                        action={pending ? "/api/auth/signup" : "/api/auth/email/start"}
+                        method="post"
+                        className="space-y-2.5"
+                      >
+                        <input
+                          name="email"
+                          type="email"
+                          required
+                          readOnly={Boolean(pending)}
+                          autoComplete="email"
+                          maxLength={200}
+                          defaultValue={pending ? pending.email : email}
+                          placeholder={t("signin.emailLabel")}
+                          aria-label={t("signin.emailLabel")}
+                          className={inputCls}
+                        />
                         <UnitosButton label={t("signin.startNow")} />
+                        <p className="text-center text-xs text-sand-600">
+                          <Link href="/signin" className={link}>
+                            {t("signin.sentBack")}
+                          </Link>
+                        </p>
                       </form>
                     )}
                     {emailEnabled() && mode === "in" && (
@@ -253,6 +313,7 @@ export default async function SignInPage({
                           required
                           autoComplete="email"
                           maxLength={200}
+                          defaultValue={email}
                           placeholder={t("signin.emailLabel")}
                           aria-label={t("signin.emailLabel")}
                           className={inputCls}
@@ -261,6 +322,7 @@ export default async function SignInPage({
                           name="password"
                           type="password"
                           required
+                          autoFocus={Boolean(email)}
                           autoComplete="current-password"
                           maxLength={200}
                           placeholder={t("signin.passwordLabel")}
@@ -269,11 +331,14 @@ export default async function SignInPage({
                         />
                         <UnitosButton label={t("signin.signIn")} />
                         <p className="flex justify-between text-xs text-sand-600">
-                          <Link href="/signin?mode=forgot" className={link}>
+                          <Link
+                            href={email ? `/signin?mode=forgot&email=${encodeURIComponent(email)}` : "/signin?mode=forgot"}
+                            className={link}
+                          >
                             {t("signin.forgot")}
                           </Link>
                           <Link href="/signin" className={link}>
-                            {t("signin.toSignup")}
+                            {t("signin.sentBack")}
                           </Link>
                         </p>
                       </form>
@@ -286,38 +351,33 @@ export default async function SignInPage({
                           required
                           autoComplete="email"
                           maxLength={200}
+                          defaultValue={email}
                           placeholder={t("signin.emailLabel")}
                           aria-label={t("signin.emailLabel")}
                           className={inputCls}
                         />
                         <UnitosButton label={t("signin.sendReset")} />
                         <p className="text-center text-xs text-sand-600">
-                          <Link href="/signin?mode=in" className={link}>
-                            {t("signin.toSignin")}
+                          <Link
+                            href={email ? `/signin?mode=in&email=${encodeURIComponent(email)}` : "/signin?mode=in"}
+                            className={link}
+                          >
+                            {t("signin.signIn")}
                           </Link>
                         </p>
                       </form>
                     )}
-                    {emailEnabled() && (mode === "up" || googleEnabled() || appleEnabled()) && (
+                    {mode === "first" && emailEnabled() && (googleEnabled() || appleEnabled()) && (
                       <div className="my-3.5 flex items-center gap-3 text-[11px] text-sand-600">
                         <span className="h-px flex-1 bg-ink/10" />
                         {t("signin.or")}
                         <span className="h-px flex-1 bg-ink/10" />
                       </div>
                     )}
+                    {/* Google and Apple, on the first screen alone: an account
+                        signs in, a new email goes to the sign-up box. */}
                     <div className="space-y-2.5">
-                      {/* Someone with an account sees where to go at once:
-                          Sign in, first under "or", as tall as Start now,
-                          on every device and in the app. */}
-                      {emailEnabled() && mode === "up" && (
-                        <Link
-                          href="/signin?mode=in"
-                          className="flex h-[50px] w-full items-center justify-center rounded-full border border-ink/20 bg-ink/[0.04] text-[15px] font-bold text-ink hover:bg-ink/[0.09] active:scale-[0.99]"
-                        >
-                          {t("signin.signIn")}
-                        </Link>
-                      )}
-                      {googleEnabled() && (
+                      {mode === "first" && googleEnabled() && (
                         <a
                           href="/api/auth/login"
                           className="flex h-12 items-center justify-center gap-2.5 rounded-full border border-ink/15 bg-white text-sm font-semibold text-[#3c4043] hover:bg-[#f1eee9] active:scale-[0.99]"
@@ -326,7 +386,7 @@ export default async function SignInPage({
                           {t("signin.google")}
                         </a>
                       )}
-                      {appleEnabled() && (
+                      {mode === "first" && appleEnabled() && (
                         <a
                           href="/api/auth/apple/login"
                           className="flex h-12 items-center justify-center gap-2.5 rounded-full bg-ink text-sm font-semibold text-paper hover:brightness-95 active:scale-[0.99]"
@@ -336,7 +396,6 @@ export default async function SignInPage({
                         </a>
                       )}
                     </div>
-                    <p className="mt-3 text-center text-[11px] leading-relaxed text-sand-600">{t("signin.accountNote")}</p>
                   </div>
                 ) : (
                   <div className={paperCls}>

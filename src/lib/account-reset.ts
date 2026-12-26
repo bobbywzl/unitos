@@ -69,6 +69,7 @@ export async function resetAccount(userId: string): Promise<AccountResetCounts |
   await db.readerProfile.deleteMany({ where: { userId } });
   await db.notebookDigest.deleteMany({ where: { userId } });
   await db.notebookPresence.deleteMany({ where: { userId } });
+  await db.notebookVisit.deleteMany({ where: { userId } });
   await db.readingPosition.deleteMany({ where: { userId } });
   await db.lastDocument.deleteMany({ where: { userId } });
   await db.keptChat.deleteMany({ where: { userId } });

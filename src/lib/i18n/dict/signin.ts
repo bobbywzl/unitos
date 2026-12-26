@@ -9,24 +9,24 @@ export const en = {
   heroB: "Unitos",
   // The line across the top of the page, in capitals.
   topLine: "Make things simple. See everything.",
+  // The first screen of the card: one flow for sign in and sign up.
+  firstTitle: "Sign in or sign up",
+  continue: "Continue",
   ctaTitle: "New here? Start your first project",
   signinTitle: "Welcome back",
   forgotTitle: "Reset your password",
-  // The sign-up card: the email alone, then Start now. No card, no name:
-  // the confirmation link opens the account.
+  // The sign-up box, for an email with no account: the email, then Start
+  // now. No card, no name: the confirmation link opens the account.
   startNow: "Start now — it's free",
   signIn: "Sign in",
   emailLabel: "Email",
   passwordLabel: "Password",
   confirmPasswordLabel: "Confirm password",
   forgot: "Forgot password?",
-  toSignin: "Already have an account? Sign in",
-  toSignup: "New here? Create one",
   sendReset: "Send the reset link",
   or: "or",
   google: "Continue with Google",
   apple: "Continue with Apple",
-  accountNote: "Sign-in creates your account and keeps your projects yours.",
   // The line under the card.
   noCard: "No card needed. Try everything for 2 months free.",
 
@@ -94,6 +94,7 @@ export const en = {
   errBadLogin: "Wrong email or password",
   errNoPassword: "This account has no password yet — use Forgot password to set one",
   errBlocked: "This email is blocked",
+  errExpired: "Sign-in expired or already used — try again",
   errPasswordShort: "Password must be at least 8 characters",
   errPasswordMatch: "Passwords do not match",
 };

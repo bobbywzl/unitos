@@ -4,6 +4,7 @@ export const zh: Record<keyof typeof en, string> = {
   bookmarkBlock: "拖到笔记",
   leftOffHere: "你上次读到这里",
   // Selection popover
+  copy: "复制",
   copied: "已复制",
   copyFailed: "无法复制。浏览器阻止了此操作。",
   define: "定义",
@@ -240,6 +241,8 @@ export const zh: Record<keyof typeof en, string> = {
   thisDocument: "本文档",
   anotherDocument: "另一文档",
   pickBanner: "选中引文，再按“链接到这里”",
+  linkActivated: "链接已激活",
+  linkActivatedBanner: "链接已激活。选一条笔记。",
   cancelLink: "取消",
 
   // Toasts and errors
@@ -301,6 +304,9 @@ export const zh: Record<keyof typeof en, string> = {
   linkCard: "链接",
   linkAboutPlaceholder: "这个链接是关于什么的？",
   linkAboutSaveTitle: "保存",
+  linkQuoteMore: "多一个词",
+  linkQuoteLess: "少一个词",
+  linkQuoteSelect: "重选",
   fontSans: "无衬线",
   explanationReady: "解释已完成",
   analysisReady: "分析已完成",

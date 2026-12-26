@@ -1,3 +1,4 @@
+import { featureConfigured } from "@/lib/feature-models";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { notebookAccess } from "@/lib/collab";
@@ -8,7 +9,6 @@ import { stageToken } from "@/lib/derive/stages";
 import { stitch } from "@/lib/graph/stitch";
 import { STITCH_TURN_MAX } from "@/lib/graph/stitch-limits";
 import { currentLang, serverT } from "@/lib/i18n/server";
-import { kimiConfigured } from "@/lib/kimi";
 import { parseBody } from "@/lib/validate";
 
 export const maxDuration = 300;
@@ -61,7 +61,7 @@ function pageText(blocks: { type: string; text: string; html: string | null }[])
 export async function POST(req: Request, ctx: { params: Promise<{ notebookId: string }> }) {
   const t = await serverT();
   const { notebookId } = await ctx.params;
-  if (!kimiConfigured()) {
+  if (!(await featureConfigured("stitch"))) {
     return NextResponse.json({ error: t("api.assistantNeedsKey") }, { status: 503 });
   }
   const { data, error } = await parseBody(req, requestSchema);

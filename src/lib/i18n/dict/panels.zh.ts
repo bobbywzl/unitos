@@ -1,6 +1,8 @@
 import type { en } from "@/lib/i18n/dict/panels";
 
 export const zh: Record<keyof typeof en, string> = {
+  searchAnnotations: "搜索批注",
+  noAnnotationsMatch: "没有匹配“{query}”的批注。",
   annotationsEmpty: "还没有批注。在阅读器中选中文字即可高亮、评论或链接。",
   annotationsFullPage: "整页批注",
   annotationsFullPageTitle: "整页",
@@ -18,18 +20,12 @@ export const zh: Record<keyof typeof en, string> = {
   renameSectionTitle: "重命名",
   deleteSection: "删除章节",
   deleteSectionConfirm: "删除这个章节？其中的批注会保留。",
-  scopeArticle: "文章",
-  scopeProject: "项目",
-  scopeAll: "全部项目",
   dragToSection: "拖到章节",
   takeOutOfSection: "移出章节",
   dropToTakeOut: "拖到这里移出",
-  byType: "类型",
   bySection: "章节",
-  byDocument: "文档",
   listByType: "按类型",
   listInOrder: "按顺序",
-  sortByTitle: "分组",
   dropHere: "拖到这里",
   projectGroup: "项目",
   projectGroupHint: "项目对话",

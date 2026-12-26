@@ -4,6 +4,9 @@ export const zh: Record<keyof typeof en, string> = {
   heroA: "你的第二大脑",
   heroB: "Unitos",
   topLine: "化繁为简，一览全部。",
+  // The first screen of the card: one flow for sign in and sign up.
+  firstTitle: "登录或注册",
+  continue: "继续",
   ctaTitle: "第一次来？创建你的第一个项目",
   signinTitle: "欢迎回来",
   forgotTitle: "重置密码",
@@ -13,13 +16,10 @@ export const zh: Record<keyof typeof en, string> = {
   passwordLabel: "密码",
   confirmPasswordLabel: "确认密码",
   forgot: "忘记密码？",
-  toSignin: "已有账户？登录",
-  toSignup: "第一次来？创建账户",
   sendReset: "发送重置链接",
   or: "或",
   google: "使用 Google 继续",
   apple: "使用 Apple 继续",
-  accountNote: "登录会创建你的账户，你的项目只属于你。",
   noCard: "无需银行卡。免费试用全部功能两个月。",
 
   // The beta notice: opens once per tab when the page loads.
@@ -81,6 +81,7 @@ export const zh: Record<keyof typeof en, string> = {
   errBadLogin: "邮箱或密码不正确",
   errNoPassword: "该账户还没有密码——请用“忘记密码”设置一个",
   errBlocked: "该邮箱已被封禁",
+  errExpired: "登录已过期或已使用——请重试",
   errPasswordShort: "密码至少 8 个字符",
   errPasswordMatch: "两次输入的密码不一致",
 };

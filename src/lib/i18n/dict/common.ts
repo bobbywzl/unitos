@@ -23,6 +23,7 @@
 //   recommended link 推荐链接 · graph 图谱 · history 历史 ·
 //   floating card 浮动卡片 ·
 //   starter(助手栏空框里的建议问题，按 Tab 采用) 开场问题 ·
+//   intent(图谱输入框里所输入文字的意图) 意图：Ask 提问 · Task 任务 ·
 //   attach(加入项目) 加入 · detach 移出 · figure 插图 · passage 片段 ·
 //   key term 关键术语 · Edits(页签) 编辑记录 · notes tray 笔记栏 ·
 //   define(选中一个词的工具) 定义 · definition 定义 ·
@@ -89,6 +90,8 @@ export const en = {
   appDescription: "Notes-centric app for deep reading",
   works: "Projects",
   back: "Back",
+  more: "More",
+  less: "Less",
   settings: "Settings",
   signOut: "Sign out",
   cancel: "Cancel",

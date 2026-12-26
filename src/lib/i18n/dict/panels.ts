@@ -3,6 +3,8 @@
 
 export const en = {
   // Annotations tab
+  searchAnnotations: "Search annotations",
+  noAnnotationsMatch: "No annotations match “{query}”.",
   annotationsEmpty: "No annotations yet. Select text in the reader to highlight, comment, or link.",
   // The annotations full page (SPEC.md §6): every annotation of the project, grouped by document.
   annotationsFullPage: "Annotations full page",
@@ -21,18 +23,12 @@ export const en = {
   renameSectionTitle: "Rename",
   deleteSection: "Delete section",
   deleteSectionConfirm: "Delete this section? Its annotations stay.",
-  scopeArticle: "Article",
-  scopeProject: "Project",
-  scopeAll: "All projects",
   dragToSection: "Drag to a section",
   takeOutOfSection: "Take out of section",
   dropToTakeOut: "Drop here to take out",
-  byType: "Type",
   bySection: "Section",
-  byDocument: "Document",
   listByType: "By type",
   listInOrder: "In order",
-  sortByTitle: "Group by",
   dropHere: "Drop here",
   projectGroup: "Project",
   projectGroupHint: "Project conversations",

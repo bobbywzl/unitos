@@ -190,7 +190,7 @@ export function FolderPicker({
             data-tip={row.title}
           >
             {row.id !== null && <FolderIcon size={13} className="shrink-0 text-sand-400" />}
-            <span className="overflow-hidden">{clipWords(row.title, 40)}</span>
+            <span className="min-w-0 truncate">{clipWords(row.title, 40)}</span>
             {here && <CheckIcon size={12} className="shrink-0 text-sand-500" />}
           </button>
         );
@@ -303,7 +303,7 @@ function Flyout({
     >
       <div
         ref={setCard}
-        className="menu-in flex w-80 max-w-[calc(100vw-96px)] flex-col overflow-y-auto overscroll-contain rounded-2xl bg-card py-1.5 shadow-float"
+        className="menu-in flex w-80 max-w-[calc(100vw-96px)] flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-card py-1.5 shadow-float"
         style={{ maxHeight: place.maxHeight }}
       >
         <PanelContext.Provider value={card}>{children}</PanelContext.Provider>
@@ -509,7 +509,9 @@ const ROW_ACTION =
     (clipWords at `max`) or by the row's width. Read as the pointer comes in,
     before the tooltip shows (tooltip.tsx reads data-tip then). */
 export function tipWhenCut(el: HTMLElement, title: string, max: number) {
-  const cut = clipWords(title, max) !== title || el.scrollWidth > el.clientWidth + 1;
+  // The title's own box where the row has one (it ends in "…" when cut).
+  const box = el.querySelector<HTMLElement>("[data-row-title]") ?? el;
+  const cut = clipWords(title, max) !== title || box.scrollWidth > box.clientWidth + 1;
   el.setAttribute("data-tip", cut ? title : "");
 }
 
@@ -715,7 +717,7 @@ function FolderRow({
             onPointerEnter={(e) => tipWhenCut(e.currentTarget, folder.title, 40)}
           >
             <FolderIcon size={14} className="shrink-0 text-sand-500" />
-            <span className="min-w-0 flex-1 overflow-hidden">{clipWords(folder.title, 40)}</span>
+            <span className="min-w-0 flex-1 truncate" data-row-title>{clipWords(folder.title, 40)}</span>
             {count > 0 && (
               <span className="shrink-0 rounded-full bg-sand-200 px-1.5 text-[11px] font-normal text-sand-600 tabular-nums">
                 {count}

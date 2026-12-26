@@ -25,6 +25,7 @@ import { annotationKindColor, LINK_KIND_VAR } from "@/lib/annotations/kind";
 import { HOLD_TOLERANCE_PX } from "@/lib/hold-drag";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 import { MARK_SWEPT_EVENT, type MarkSweptDetail } from "@/lib/mark-sweep";
+import { OPEN_LINK_EVENT } from "@/lib/links/pick";
 
 // The Unitos layer over the page editor (SPEC.md §29): the reader's marks —
 // notes, annotations, links, and extractions — painted
@@ -161,6 +162,9 @@ function segmentAttrs(covering: Highlight[], blockId: string, t: TFunc, editing:
     // The linked words stay text to edit; the chain at their end goes to the
     // other end.
     if (link.linkId) attrs["data-link-id"] = link.linkId;
+    // A click on the words opens the link card (SPEC.md §13), unless the
+    // words are an annotation's, a note's, or an extraction's too.
+    if (link.linkId && !attrs["data-docs-open"]) attrs["data-docs-open"] = "link-card";
     const tip = [link.linkTitle ? t("panes.linkedTo", { title: link.linkTitle }) : null, link.linkReason]
       .filter((s): s is string => Boolean(s))
       .join("\n");
@@ -721,7 +725,7 @@ function clickMark(event: MouseEvent): boolean {
   if (!(window.getSelection()?.isCollapsed ?? true)) return false;
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest("[data-anchor-skip]")) return false;
-  const mark = target?.closest<HTMLElement>('[data-docs-open="annotation"]');
+  const mark = target?.closest<HTMLElement>('[data-docs-open="annotation"], [data-docs-open="link-card"]');
   if (!mark) return false;
   return openMarkAt(mark, { x: event.clientX, y: event.clientY });
 }
@@ -804,6 +808,10 @@ export function openMarkAt(target: EventTarget | null, at?: { x: number; y: numb
     window.dispatchEvent(
       new CustomEvent("dissect:extract-chip", { detail: { extractId: el.dataset.extractId, element: el } }),
     );
+    return true;
+  }
+  if (kind === "link-card" && el.dataset.linkId) {
+    window.dispatchEvent(new CustomEvent(OPEN_LINK_EVENT, { detail: { linkId: el.dataset.linkId, element: el } }));
     return true;
   }
   if (kind === "link" && el.dataset.href) {

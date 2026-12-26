@@ -1,5 +1,6 @@
 "use client";
 
+import { NoteSelectionLink } from "@/components/links/note-link-start";
 import Link, { useLinkStatus } from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -8,6 +9,7 @@ import type {
   CorpusDistillationView,
   GraphEdge,
   GraphNode,
+  AwayChange,
   HistoryEntry,
   GeneratedDocumentView,
   NotebookView,
@@ -34,6 +36,7 @@ import {
 import { ClickTracker } from "@/components/click-tracker";
 import { FunnelStepMark } from "@/components/funnel-step";
 import { CollabProvider, type CollabState } from "@/components/collab/collab-context";
+import { AwayBars } from "@/components/collab/away-bars";
 import { HistoryPanel } from "@/components/collab/history-control";
 import { FEEDBACK_OPEN_EVENT } from "@/components/feedback-button";
 import { ShareControl } from "@/components/collab/share-control";
@@ -181,6 +184,7 @@ export function Workspace({
   graph,
   history,
   documentHistory,
+  awayChanges,
   liveBlockIds,
   corpusDistillations,
 }: {
@@ -218,6 +222,9 @@ export function Workspace({
   // History's This document: the open document's edits, and its blocks
   // (an edit reverts while its block is there).
   documentHistory: HistoryEntry[];
+  // The change bars: what collaborators changed in the open document while
+  // the account was away (lib/history/away.ts).
+  awayChanges: AwayChange[];
   liveBlockIds: string[];
   corpusDistillations: CorpusDistillationView[];
 }) {
@@ -985,6 +992,7 @@ export function Workspace({
     // print: the shell flattens to plain flow so the whole document prints,
     // not one screen of the scroll pane; chrome and trays hide.
     <CollabProvider value={collab}>
+      <AwayBars changes={awayChanges} />
     <OpenDocumentProvider value={activeDocumentId}>
     {/* Click telemetry (SPEC.md §7): the header, the rail, and the tray are
         the surfaces; every control in them carries data-track. */}
@@ -1268,6 +1276,7 @@ export function Workspace({
                 hidden={tab !== "notes"}
                 className={tab === "notes" ? "panel-in min-h-0 flex-1 overflow-y-auto" : undefined}
               >
+                <NoteSelectionLink notebookId={notebook.id} />
                 <NotesTray
                   tree={tree}
                   pending={pending}

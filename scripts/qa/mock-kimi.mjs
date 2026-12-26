@@ -262,10 +262,23 @@ function buildResponse(all) {
         : [];
     // An annotation or a note is listed: one more link, from the first one
     // noteListed to the first paragraph of another document.
-    const noteListed = /\[note (N\d+)\] (?:annotation|note) (?:on|in) ([A-Z]+)/.exec(all);
+    const noteListed = /\[note (N\d+)\] (?:\((?:reader|AI)\) )?(?:annotation|note) (?:on|in) ([A-Z]+)/.exec(all);
     if (noteListed) {
       const other = firstParagraph.find((b) => b && !b.id.startsWith(noteListed[2]));
       if (other) links.push({ fromNoteId: noteListed[1], toBlockId: other.id, toQuote: other.text.slice(0, 60), reason: "Mock: the passage answers the annotation." });
+    }
+    // MOCK-MANY: a model that floods. Every paragraph of the first document (the seed's documents repeat one text, so paragraph i goes to paragraph i + 2: the same paragraph twice is a copy, which the route drops)
+    // linked to a paragraph of the second, 14 at the most; the route keeps
+    // STITCH_LINKS_MAX and spreads them (lib/graph/link-pick.ts).
+    if (command.includes("MOCK-MANY") && headers.length >= 2) {
+      const paragraphsOf = (i) => {
+        const end = i + 1 < headers.length ? headers[i + 1].index : all.length;
+        return parseBlocks(all.slice(headers[i].index, end)).filter((b) => b.type === "PARAGRAPH" && b.text.length > 40);
+      };
+      const [first, second] = [paragraphsOf(0), paragraphsOf(1)];
+      for (let i = 0; i < 14 && i < first.length && second.length > 0; i++) {
+        links.push({ fromBlockId: first[i].id, toBlockId: second[(i + 2) % second.length].id, reason: `Mock: flood link ${i + 1}.` });
+      }
     }
     const outside = /MOCK-OUTSIDE:(\S+)/.exec(command)?.[1];
     if (one && outside) links.push({ fromBlockId: one.id, toBlockId: outside, reason: "Mock: a link to a block that was not read." });
@@ -513,16 +526,15 @@ function buildResponse(all) {
     return JSON.stringify({ parts });
   }
 
-  // HABITS (lib/prompts/habits.ts): asks named for the open project.
-  if (all.includes('"habits"') && all.includes("The open project:")) {
-    const project = /The open project: ([^\n]*)/.exec(all)?.[1] ?? "this project";
-    return JSON.stringify({
-      habits: [
-        { kind: "plain meaning", ask: `Explain the main claim of ${project} in one plain sentence` },
-        { kind: "business angle", ask: "What is the business reason behind this?" },
-        { kind: "check my reading", ask: "Would you say my reading of the argument is right?" },
-      ],
-    });
+  // The intent of the words typed in the graph's box (lib/prompts/intent.ts):
+  // Task for words to tidy, link, write, or remove that are not a question.
+  // "tidy" is a word the box's own rules do not know, so a Task there is the
+  // model's reading.
+  if (all.includes("Say the intent of the words typed so far.")) {
+    const typed = all.match(/The words typed so far \(the reader may not be done\):\n([^\n]*)/)?.[1] ?? "";
+    const intent = /tidy|link|write|remove/i.test(typed) && !/\?\s*$/.test(typed) ? "task" : "ask";
+    console.log("[mock intent]", intent, typed.slice(0, 60));
+    return JSON.stringify({ intent });
   }
   // Similar links (lib/prompts/similar-links.ts): one similar link in each
   // of the first four documents shown, on the second block of each, so the
@@ -772,6 +784,9 @@ const usage = () => ({ prompt_tokens: 100, completion_tokens: 50, total_tokens: 
 // whole answer that long, the deadline's case.
 const FAIL = process.env.MOCK_KIMI_FAIL ?? "";
 const DELAY_MS = Number(process.env.MOCK_KIMI_DELAY_MS ?? 0);
+// MOCK_CLAUDE_PAUSE=done|pending: a Claude call with the web search pauses its turn (anthropicMessage).
+const PAUSE = process.env.MOCK_CLAUDE_PAUSE ?? "";
+const PAUSE_LINE = "I'll check the document's proof against standard sources, then write the full explanation.";
 const REASONING = "The mock reasons until the output budget is spent.";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -891,20 +906,70 @@ async function anthropicMessage(body, res) {
         usage,
       },
     });
+    // MOCK_CLAUDE_PAUSE: a call that carries Claude's web search stops as the
+    // API stops a turn whose server tool ran long: an opening line, the
+    // search, and stop_reason "pause_turn". "done" pauses after the search's
+    // result; "pending" pauses before it, and the next call opens with it.
+    // The call that continues the turn (its last message is the assistant's)
+    // answers as usual.
+    const searches = (body.tools ?? []).some((tool) => String(tool.type ?? "").startsWith("web_search"));
+    const last = (body.messages ?? []).filter((m) => m.role !== "system").at(-1);
+    const SEARCH_RESULT = {
+      type: "web_search_tool_result",
+      tool_use_id: "srvtoolu_mock",
+      content: [
+        {
+          type: "web_search_result",
+          url: "https://example.com/cayley",
+          title: "Cayley's theorem",
+          encrypted_content: "mock",
+          page_age: null,
+        },
+      ],
+    };
+    if (PAUSE && searches && last?.role !== "assistant") {
+      const block = (index, content_block, delta) => {
+        send("content_block_start", { type: "content_block_start", index, content_block });
+        if (delta) send("content_block_delta", { type: "content_block_delta", index, delta });
+        send("content_block_stop", { type: "content_block_stop", index });
+      };
+      block(0, { type: "text", text: "" }, { type: "text_delta", text: PAUSE_LINE });
+      block(
+        1,
+        { type: "server_tool_use", id: "srvtoolu_mock", name: "web_search", input: {} },
+        { type: "input_json_delta", partial_json: JSON.stringify({ query: "Cayley's theorem proof" }) },
+      );
+      if (PAUSE !== "pending") block(2, SEARCH_RESULT, null);
+      send("message_delta", {
+        type: "message_delta",
+        delta: { stop_reason: "pause_turn", stop_sequence: null },
+        usage: { output_tokens: 20 },
+      });
+      send("message_stop", { type: "message_stop" });
+      res.end();
+      console.log("[mock claude] paused the turn");
+      return;
+    }
+    let first = 0;
+    if (PAUSE === "pending" && searches && last?.role === "assistant") {
+      send("content_block_start", { type: "content_block_start", index: 0, content_block: SEARCH_RESULT });
+      send("content_block_stop", { type: "content_block_stop", index: 0 });
+      first = 1;
+    }
     send("content_block_start", {
       type: "content_block_start",
-      index: 0,
+      index: first,
       content_block: { type: "text", text: "" },
     });
     if (DELAY_MS) await sleep(DELAY_MS);
     for (let i = 0; i < text.length; i += 40) {
       send("content_block_delta", {
         type: "content_block_delta",
-        index: 0,
+        index: first,
         delta: { type: "text_delta", text: text.slice(i, i + 40) },
       });
     }
-    send("content_block_stop", { type: "content_block_stop", index: 0 });
+    send("content_block_stop", { type: "content_block_stop", index: first });
     send("message_delta", {
       type: "message_delta",
       delta: { stop_reason: "end_turn", stop_sequence: null },

@@ -1,31 +1,28 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
-import { currentUser } from "@/lib/auth";
+import { appOrigin, authEnabled, currentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { sendFeedbackEmail } from "@/lib/feedback/email";
+import { attachmentFields, messageField, ownedAttachments } from "@/lib/feedback/store";
 import { serverT } from "@/lib/i18n/server";
 import { parseBody } from "@/lib/validate";
 
 const MAX_PER_DAY = 50;
 
-const MAX_FEEDBACK_IMAGES = 6;
-const MAX_FEEDBACK_LINKS = 10;
-
 const createSchema = z.object({
   category: z.enum(["bug", "idea", "other"]),
-  message: z.string().min(1).max(4000),
+  message: messageField,
   page: z.string().max(300).optional(),
-  // Photos: ids the images route answered with (POST /api/images), uploaded
-  // by this account. Links: absolute http(s) URLs.
-  images: z.array(z.string().min(1).max(64)).max(MAX_FEEDBACK_IMAGES).optional(),
-  links: z
-    .array(z.string().trim().url().max(2000).refine((u) => /^https?:\/\//i.test(u), { message: "http(s) only" }))
-    .max(MAX_FEEDBACK_LINKS)
-    .optional(),
+  ...attachmentFields,
 });
 
 // User feedback. Context is captured server-side; the admin inbox triages it.
 // The account that files it is recorded, so the admin can reply (SPEC.md §18).
-// Signed out, the feedback still lands, with no account to reply to.
+// Signed out, the feedback still lands, with no account to reply to. Every
+// feedback is emailed to the operator at once (lib/feedback/email.ts), after
+// the response: the send waits on no mail server. The answer carries the
+// feedback's id: the sender's later messages and the assistant's replies go
+// to /api/feedback/<id>/messages and /api/feedback/<id>/reply.
 export async function POST(req: Request) {
   const t = await serverT();
   const { data, error } = await parseBody(req, createSchema);
@@ -38,28 +35,43 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: t("api.feedbackLimit") }, { status: 429 });
   }
 
-  // Every photo must be one this account uploaded: an id nobody else's
-  // feedback can point at.
-  const imageIds = [...new Set(data.images ?? [])];
-  if (imageIds.length > 0) {
-    const owned = await db.imageAsset.count({
-      where: { id: { in: imageIds }, userId: user?.id ?? null, documentId: null },
-    });
-    if (owned !== imageIds.length) {
-      return NextResponse.json({ error: t("api.imageNotFound") }, { status: 400 });
-    }
+  const attached = await ownedAttachments(data, user?.id ?? null, t);
+  if (attached instanceof NextResponse) return attached;
+  const message = data.message.trim();
+  // A message says something: words, a photo, or a file.
+  if (!message && attached.images.length === 0 && attached.files.length === 0) {
+    return NextResponse.json({ error: t("api.validationFailed") }, { status: 400 });
   }
 
-  await db.feedback.create({
+  const feedback = await db.feedback.create({
     data: {
       category: data.category,
-      message: data.message,
-      images: imageIds,
-      links: [...new Set(data.links ?? [])],
+      message,
+      images: attached.images,
+      files: attached.files,
+      links: attached.links,
       page: data.page ?? null,
       userAgent: (req.headers.get("user-agent") ?? "").slice(0, 300) || null,
       userId: user?.id ?? null,
     },
+    select: { id: true },
   });
-  return NextResponse.json({ ok: true }, { status: 201 });
+
+  const origin = appOrigin(req);
+  after(() =>
+    sendFeedbackEmail({
+      origin,
+      feedbackId: feedback.id,
+      category: data.category,
+      firstMessage: message || "(no words)",
+      message: message || "(no words)",
+      followUp: false,
+      ...attached,
+      page: data.page ?? null,
+      // The local reader (sign-in off) has no mailbox.
+      sender: user && authEnabled() ? { name: user.name, email: user.email } : null,
+    }),
+  );
+  // conversation: this account can add to the feedback and get replies.
+  return NextResponse.json({ ok: true, id: feedback.id, conversation: Boolean(user) }, { status: 201 });
 }

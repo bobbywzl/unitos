@@ -26,8 +26,9 @@ export function ownWords(content: string): string {
 
 /** The annotations and the notes of the project that stand in the documents
     named: each one once per document it quotes, or under the document it
-    was written in when it quotes none. Newest first, `perDocument` at the
-    most for a document. Left out: a rejected or pending note, a side chat,
+    was written in when it quotes none. What the reader wrote first, then a
+    tool's output, newest first in each, `perDocument` at the most for a
+    document. Left out: a rejected or pending note, a side chat,
     an assistant conversation (its text is a transcript), a resolved
     comment, and a highlight that is only its quote. */
 export async function projectLinkEnds(
@@ -69,6 +70,10 @@ export async function projectLinkEnds(
       },
     },
   });
+  // The reader's own words before a tool's output, newest first in each:
+  // a document's places go to what the reader wrote.
+  const written = (note: { derivationType: string | null }) => note.derivationType === null || note.derivationType === "VOICE";
+  notes.sort((a, b) => Number(written(b)) - Number(written(a)));
   const inReach = new Set(documentIds);
   const count = new Map<string, number>();
   const out: LinkEndChoice[] = [];
@@ -102,6 +107,7 @@ export async function projectLinkEnds(
         id: note.id,
         documentId,
         kind,
+        written: written(note),
         color: note.color,
         text,
         quote: quote ? clipWords(quote.quotedText, QUOTE_CHARS) : null,

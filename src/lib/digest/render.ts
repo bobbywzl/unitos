@@ -335,6 +335,12 @@ export function corpusLayers(parts: DigestParts, budget: RenderBudget = corpusBu
       ...SHARED_INSTRUCTIONS,
     ].join("\n"),
     `# Project: ${parts.corpusTitle} [project ${parts.corpusId}]`,
+    // The list of the documents, before their text: with twenty documents
+    // below, the model sees how many there are and what each is called
+    // before it reads the first.
+    ...(parts.documents.length > 1
+      ? [[`The project's ${parts.documents.length} documents, in the order they follow:`, ...parts.documents.map((doc, i) => `${i + 1}. ${doc.title} [document ${doc.id}]`)].join("\n")]
+      : []),
     ...(parts.documents.length === 0
       ? ["(no documents attached)"]
       : parts.documents.map((doc) => [documentHead(doc), documentText(doc, budget)].join("\n\n"))),

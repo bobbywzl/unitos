@@ -167,6 +167,7 @@ model Notebook {
   digest        NotebookDigest?
   collaborators NotebookCollaborator[]
   presence      NotebookPresence[]
+  visits        NotebookVisit[]
   events        NotebookEvent[]
   linkScanRuns  LinkScanRun[]
   createdAt     DateTime               @default(now())
@@ -226,6 +227,24 @@ model NotebookPresence {
 
   @@unique([notebookId, userId])
   @@index([lastSeenAt])
+}
+
+// An account's visits to a project (SPEC.md §12, lib/visit.ts): one row per
+// project per account, kept. seenAt is the last stamp (the page's render or
+// the sync poll). A stamp more than ten minutes after seenAt starts a new
+// visit: awayFrom takes the old seenAt and visitAt the new time. The change
+// bars mark what collaborators edited between awayFrom and visitAt. awayFrom
+// null = the first visit.
+model NotebookVisit {
+  id         String    @id @default(cuid())
+  notebookId String
+  notebook   Notebook  @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+  userId     String
+  seenAt     DateTime  @default(now())
+  visitAt    DateTime  @default(now())
+  awayFrom   DateTime?
+
+  @@unique([notebookId, userId])
 }
 
 // The digest: the stored context the assistant reads (SPEC.md §7). One row per
@@ -738,6 +757,10 @@ model DocLink {
   // Null = the end is the quote, or the document, alone.
   fromNoteId     String?
   toNoteId       String?
+  // The words of the note the link starts on, when the reader started the
+  // link on words selected inside the note (SPEC.md §13). Null = the note as
+  // a whole, and on rows made before the field.
+  fromNoteQuote  String?
   // The from end is the document as a whole (a link drawn in the graph,
   // SPEC.md §13): its anchor sits on the document's first block with words,
   // so the link paints there. False on rows made before the field; the
@@ -1087,6 +1110,14 @@ model Feedback {
   // /api/images/<id>. Links attached: absolute http(s) URLs as typed.
   images    String[]       @default([])
   links     String[]       @default([])
+  // Files attached (SPEC.md §18): FeedbackFile ids — a file, a PDF, a screen
+  // recording — read at /api/feedback/files/<id>.
+  files     String[]       @default([])
+  // The conversation after the first message (SPEC.md §18): the sender's
+  // later messages and the assistant's replies, in order (lib/feedback.ts,
+  // FeedbackTurn). Null = a feedback with its first message alone, as every
+  // row was before this column.
+  thread    Json?
   page      String? // pathname where it was filed
   userAgent String?
   // The account that filed it: a soft reference like Notebook.userId ("user-1"
@@ -1100,6 +1131,20 @@ model Feedback {
   createdAt DateTime       @default(now())
 
   @@index([status, createdAt])
+}
+
+// One file attached to feedback (SPEC.md §18): a file, a PDF, or a screen
+// recording, stored as it was uploaded. Only the account that uploaded it
+// and the admin read it.
+model FeedbackFile {
+  id        String   @id @default(cuid())
+  name      String
+  mimeType  String
+  size      Int
+  data      Bytes
+  // Account that uploaded it; null = sent signed out.
+  userId    String?
+  createdAt DateTime @default(now())
 }
 
 // One notification the admin sends to accounts (SPEC.md §18): kind, title,

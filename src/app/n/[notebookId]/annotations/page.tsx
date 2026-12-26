@@ -2,7 +2,6 @@ import { notFound, redirect } from "next/navigation";
 import { authEnabled, currentUser } from "@/lib/auth";
 import { billingLinks } from "@/lib/billing/switch";
 import { peopleByIds } from "@/lib/collab";
-import { db } from "@/lib/db";
 import { loadProjectAnnotations, type ProjectAnnotations } from "@/lib/annotations/load";
 import { accountTier, holdsUltra } from "@/lib/tiers";
 import { AccountGuard } from "@/components/account-guard";
@@ -10,49 +9,25 @@ import { ActiveTimeClock } from "@/components/active-time-clock";
 import type { CollabState } from "@/components/collab/collab-context";
 import { FeedbackHeaderButton } from "@/components/feedback-button";
 import { BackToReader } from "@/components/back-to-reader";
-import { AnnotationsFullPage, type AnnotationScope, type ProjectView } from "@/components/panels/annotations-full-page";
+import { AnnotationsFullPage, type ProjectView } from "@/components/panels/annotations-full-page";
 
 export const dynamic = "force-dynamic";
 
-// The annotations full page (SPEC.md §6): the annotations as tiles in boxes
-// — one box per annotation section, per kind, or per document. The scope is
-// the open article, the project, or every project of the account
-// (?scope=article|project|all; ?doc is the article). lib/annotations/load.ts
-// reads one project's annotations.
+// The annotations full page (SPEC.md §6): every annotation of the project
+// as a tile, one box per document. ?doc is the document Back opens. An old
+// ?scope is not read: the page is always the project.
 export default async function AnnotationsPage(props: {
   params: Promise<{ notebookId: string }>;
-  searchParams: Promise<{ scope?: string; doc?: string }>;
+  searchParams: Promise<{ doc?: string }>;
 }) {
   const { notebookId } = await props.params;
-  const { scope: scopeParam, doc } = await props.searchParams;
+  const { doc } = await props.searchParams;
   const user = await currentUser();
   if (!user) redirect("/signin");
   const [home, billing] = await Promise.all([loadProjectAnnotations(notebookId, user), billingLinks()]);
   if (!home) notFound();
 
-  const docId = doc && home.groups.some((g) => g.documentId === doc) ? doc : null;
-  const scope: AnnotationScope =
-    scopeParam === "all" ? "all" : scopeParam === "article" && docId ? "article" : "project";
-
-  // Every project of the account: its own, then the ones shared with it.
-  let loaded: ProjectAnnotations[] = [home];
-  if (scope === "all") {
-    const [own, shared] = await Promise.all([
-      db.notebook.findMany({
-        where: authEnabled() ? { userId: user.id } : undefined,
-        orderBy: { updatedAt: "desc" },
-        select: { id: true },
-      }),
-      authEnabled()
-        ? db.notebookCollaborator.findMany({ where: { email: user.email }, select: { notebookId: true } })
-        : [],
-    ]);
-    const ids = [...new Set([...own.map((n) => n.id), ...shared.map((c) => c.notebookId)])].filter(
-      (id) => id !== notebookId,
-    );
-    const others = await Promise.all(ids.map((id) => loadProjectAnnotations(id, user)));
-    loaded = [home, ...others.filter((p): p is ProjectAnnotations => p !== null && p.groups.length > 0)];
-  }
+  const loaded: ProjectAnnotations[] = [home];
 
   const tier = accountTier(user, authEnabled());
   const people = await peopleByIds(new Set(loaded.flatMap((p) => p.authorIds)));
@@ -75,8 +50,7 @@ export default async function AnnotationsPage(props: {
       title: p.notebook.title,
       collab,
       sections: p.sections,
-      groups:
-        scope === "article" && p.notebook.id === notebookId ? p.groups.filter((g) => g.documentId === docId) : p.groups,
+      groups: p.groups,
     };
   });
 
@@ -94,8 +68,6 @@ export default async function AnnotationsPage(props: {
       <AnnotationsFullPage
         notebookId={home.notebook.id}
         rev={home.notebook.rev}
-        scope={scope}
-        docId={docId}
         projects={projects}
       />
     </main>

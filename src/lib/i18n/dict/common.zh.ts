@@ -5,6 +5,8 @@ export const zh: Record<keyof typeof en, string> = {
   appDescription: "以笔记为中心的深度阅读应用",
   works: "全部项目",
   back: "返回",
+  more: "更多",
+  less: "收起",
   settings: "设置",
   signOut: "退出登录",
   cancel: "取消",

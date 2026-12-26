@@ -13,6 +13,7 @@ import {
   type RichNode,
 } from "@/lib/docs/schema";
 import { keepVersion } from "@/lib/docs/versions";
+import { placeAnchor, type ParseMap } from "@/lib/reparse/map";
 
 // One save of a document with rich text, a blank document or an import
 // (SPEC.md §29): the rich text is stored and its paragraph index — the
@@ -186,9 +187,17 @@ type Moves = {
   /** An import or a re-parse: every figure has new media, so a figure's
       anchor may find its figure by the caption. */
   bulk: boolean;
+  /** A re-parse: the map from the old rows to the new rows (lib/reparse/map.ts). */
+  map: ParseMap | null;
 };
 
-function movesOf(old: OldBlock[], derived: DerivedBlock[], newById: Map<string, DerivedBlock>, bulk: boolean): Moves {
+function movesOf(
+  old: OldBlock[],
+  derived: DerivedBlock[],
+  newById: Map<string, DerivedBlock>,
+  bulk: boolean,
+  map: ParseMap | null = null,
+): Moves {
   return {
     old,
     oldIndex: new Map(old.map((b, i) => [b.id, i])),
@@ -198,6 +207,7 @@ function movesOf(old: OldBlock[], derived: DerivedBlock[], newById: Map<string, 
     stable: new Set(old.filter((b) => newById.get(b.id)?.text === b.text).map((b) => b.id)),
     runs: new Map(),
     bulk,
+    map,
   };
 }
 
@@ -380,6 +390,14 @@ function onFigure(m: Moves, blockId: string): boolean {
 
 /** Where an anchor's words are after the save. */
 function relocate(anchor: Anchor, m: Moves): Placed {
+  // A re-parse: the map knows what each old row became — the same row with
+  // better math, two rows joined, two images drawn as one figure — so the
+  // anchor goes there before its words are looked for anywhere else.
+  if (m.map) {
+    const span = placeAnchor(m.map, anchor);
+    const to = span ? m.newById.get(span.blockId) : undefined;
+    if (span && to && span.end <= to.text.length) return placedAt(span, to.text);
+  }
   if (onFigure(m, anchor.blockId)) return refindFigure(anchor, m);
   const run = runAround(m, anchor.blockId);
   const mapped = run ? mapInRun(run, anchor) : "inside";
@@ -429,6 +447,9 @@ function refindFigure(anchor: Anchor, m: Moves): Placed {
     target = same[Math.min(Math.max(rank, 0), same.length - 1)];
   }
   if (!target) return orphanedAt(anchor);
+  // An anchor a re-parse moved onto a figure with no caption covers no
+  // words: it stays with its figure.
+  if (anchor.quote === "") return placedAt({ blockId: target.id, start: 0, end: 0 }, target.text);
   const found = resolveAnchor([target], {
     blockId: target.id,
     startOffset: anchor.startOffset,
@@ -458,6 +479,7 @@ export async function syncRichText({
   richText: given,
   edit,
   bulk = false,
+  reparse = null,
   tx: outer,
 }: {
   documentId: string;
@@ -466,6 +488,8 @@ export async function syncRichText({
   richText?: RichNode;
   edit?: (current: RichNode) => RichNode | null;
   bulk?: boolean;
+  /** A re-parse's map from the stored rows to `richText`'s rows. */
+  reparse?: ParseMap | null;
   tx?: Prisma.TransactionClient;
 }): Promise<SyncResult> {
   const save = async (tx: Prisma.TransactionClient): Promise<SyncResult> => {
@@ -548,7 +572,7 @@ export async function syncRichText({
     // paragraphs whose words changed or came back.
     const affected = [...textChanged.map((k) => k.d.id), ...removed.map((b) => b.id)];
     const returned = [...textChanged.map((k) => k.d.id), ...created.map(({ d }) => d.id)];
-    const moves = movesOf(old, derived, newById, bulk);
+    const moves = movesOf(old, derived, newById, bulk, reparse);
     let marksChanged = false;
     if (affected.length > 0 || returned.length > 0) {
       // An orphan that covered its whole block (a figure's anchor, a whole

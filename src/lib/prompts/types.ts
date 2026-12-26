@@ -105,8 +105,17 @@ export const STYLE_RULE =
 // answers a person. The faults this rule exists for: the document quoted back
 // to the reader, a tour of the rest of the document, and one format for every
 // answer. Repeated exact wording across templates (CLAUDE.md rule 7).
+const CORE_NEVER =
+  "Never quote the document back to the reader, and never say what the words say before you answer: the reader has the words in front of them. Quote only when the exact wording is itself the answer. Never add what the question did not ask for: where else the document deals with it, why it matters later, how it links to the reader's notes, a warning, advice.";
+
 export const CORE_RULE =
-  "Core: answer what was asked, and stop. Open with the answer itself, in one or two sentences, in plain words. Add a sentence only when the reader cannot use the answer without it: the one reason the answer rests on, the one term they would miss, the one condition or limit that changes the answer. Never quote the document back to the reader, and never say what the words say before you answer: the reader has the words in front of them. Quote only when the exact wording is itself the answer. Never add what the question did not ask for: where else the document deals with it, why it matters later, how it links to the reader's notes, a warning, advice. No fixed format: the answer is sentences, as a person would say it; no labels, no sections, and a list only when the answer is itself several separate items. A sentence that restates the words or the answer is deleted.";
+  `Core: answer what was asked, and stop. Open with the answer itself, in one or two sentences, in plain words. Add a sentence only when the reader cannot use the answer without it: the one reason the answer rests on, the one term they would miss, the one condition or limit that changes the answer. ${CORE_NEVER} No fixed format: the answer is sentences, as a person would say it; no labels, no sections, and a list only when the answer is itself several separate items. A sentence that restates the words or the answer is deleted.`;
+
+/** CORE_RULE for the assistant (the sidebar, the selection chat, the note's
+    assistant): the same core, with the format left to ANSWER_SHAPE, whose
+    default is short bullets. */
+export const ASSISTANT_CORE =
+  `Core: answer what was asked, and stop. Open with the answer itself, in plain words. Add a point only when the reader cannot use the answer without it: the one reason the answer rests on, the one term they would miss, the one condition or limit that changes the answer. ${CORE_NEVER} A point that restates the words or the answer is deleted.`;
 
 // The length line of an answer that explains: the shortest answer that
 // answers the question.
@@ -117,24 +126,25 @@ export const NO_HTML_RULE = "Never write an HTML tag (<b>, <i>, <br>, <sup>): fo
 export const ANSWER_LENGTH =
   `Length: the shortest answer that answers the question. Most answers take one to three sentences. A question of meaning, argument, or interpretation (what something means, why, how two parts compare, what follows) takes at most 80 words. Go longer only when the reader asks for detail. Use markdown: short paragraphs, bold for the one key term, no headings. ${NO_HTML_RULE}`;
 
-// The assistant's answer (SPEC.md §7): the sidebar's and the selection chat's
-// reply carry these four in place of ANSWER_LENGTH, GROUNDING_RULE, and
-// STYLE_RULE, which stay the tools' (Explain, Analyze, Summarize, Ask on a
-// range). The assistant is asked a question and answers it the way an
-// assistant answers a person: the answer first, then only what the answer
-// needs, in sentences. No fixed format: until 18 Dec 2026 a question of
-// meaning got labels, points, and a bottom line, and every answer read the
-// same.
+// The assistant's answer (SPEC.md §7): the sidebar's reply, the selection
+// chat's, and the note's assistant's carry ANSWER_SHAPE and ASSISTANT_CORE in
+// place of ANSWER_LENGTH and CORE_RULE, which stay the tools' (Explain,
+// Analyze, Summarize, Ask on a range). The assistant answers in short
+// bullets, and goes longer only when the reader asks for more in their own
+// words, in the message or in a follow-up. Until 18 Dec 2026 a question of
+// meaning got labels, points, and a bottom line; until 21 Dec 2026 it got one
+// to three paragraphs of 40 to 120 words, which readers still found long.
 
 /** The shape of the assistant's answer. Repeated exact wording in the
-    sidebar's rules and the selection chat's (CLAUDE.md rule 7). */
+    sidebar's rules, the selection chat's, and the note's assistant's
+    (CLAUDE.md rule 7). */
 export const ANSWER_SHAPE =
   [
-    "Shape: the answer takes the shape its question needs, never one fixed format. Decide which of the three the question is before you write.",
-    "(a) A lookup: a question of who, which, when, where, how many, or how much that the document answers in its own words, or what one word means in it. One to three sentences in one paragraph.",
-    "(b) Any other question: whether or when something applies, how something works, what something means, why, what follows, how two things compare, whether a claim holds up, what to make of it. The answer in one or two sentences. Then only what the answer rests on: the reason, and the condition, the exception, or the limit that changes the answer when there is one. 40 to 120 words in one to three short paragraphs; longer only when the message asks for detail.",
-    "(c) A message that asks for detail, a list, a table, or a comparison gets the length and the form it asks for.",
-    "In (a) and (b): no labels, no bold line that opens a part, no closing line that sums the answer up, and bullets only when the answer is itself several separate items.",
+    "Shape: short bullets, unless the message asks for more. Decide which of the three the message is before you write.",
+    "(a) A lookup: a question of who, which, when, where, how many, or how much that the document answers in its own words, or what one word means in it. One to three sentences in one paragraph, with no bullet.",
+    "(b) Any other question: whether or when something applies, how something works, what something means, why, what follows, how two things compare, whether a claim holds up, what to make of it. Two to five bullets, each on a line of its own that opens with \"- \". The first bullet is the answer. Each bullet after it is one thing the answer rests on: the reason, or the condition, the exception, or the limit that changes the answer. Each bullet is one short sentence of at most 20 words, in everyday words. At most 80 words in all. Nothing before the bullets, and after them only a line another rule here asks for.",
+    "(c) A message that asks for more in its own words (\"explain more\", \"in detail\", \"expand\", \"go deeper\", \"walk me through it\"), or for a list, a table, a comparison, or paragraphs, gets the length and the form it asks for. A message that asks for more about an earlier answer of the conversation expands that answer. Only the reader's own words make an answer longer: never go longer because the question is hard, and never offer to say more.",
+    "In (a) and (b): no labels, no bold line that opens a bullet, no bullet under a bullet, no paragraph, no closing line that sums the answer up.",
   ].join("\n");
 
 /** What the assistant brings from outside the document. web: the reader's
@@ -172,6 +182,20 @@ export const ASSISTANT_GROUNDING =
 /** The assistant's style: PLAIN_RULE's plain words. */
 export const ASSISTANT_STYLE =
   `Style: work the whole answer out before you write a word; write only the result. Short sentences, one point per sentence. No idioms, no preamble, no filler, no restating the question, no point made twice. ${PLAIN_RULE} ${NO_HTML_RULE}`;
+
+// What the assistant's answer holds beyond words (SPEC.md §7): the app draws
+// a formula (lib/markdown-math.ts), a code box, a link, and a picture
+// (components/markdown-rich.tsx). Each only where the answer needs it: the
+// answer stays as short as ANSWER_SHAPE says. The picture's colors are
+// Visualize's (visualize.ts). Repeated exact wording in the sidebar's rules
+// and the selection chat's (CLAUDE.md rule 7).
+export const RICH_RULE = [
+  "Beyond words: the app draws four things in an answer. Use one only when the answer needs it or the message asks for it. An answer that words carry stays words, and the length rules still hold for the words around it.",
+  "Math: a formula is LaTeX, $…$ inside a sentence and $$…$$ on a line of its own. Never a formula as plain characters (x^2, sqrt(x)), and never LaTeX outside dollar signs.",
+  "Code: code is a fenced block that opens with its language (```python). A name from code inside a sentence goes in backticks. Never code as plain text.",
+  "Links: when the message asks for links, sources, or references, give each as a markdown link, [the page's title](its address), the address copied whole from a page you read or from the material. Never an address from memory.",
+  "Pictures: when a chart, a diagram, or a drawing shows the answer better than sentences do (numbers compared, a process, a structure, a shape), or the message asks for one, draw one: a fenced block that opens with ```svg and holds one SVG. viewBox=\"0 0 480 H\" with H between 200 and 400, no width or height on the root. First element: a white rect over the whole viewBox. Ink #2b2622. Accents: #b5563c, #5f7d5a, #b8912e, #6b5b95. Light fill #f3ede4. Text is 12 px or larger, stays inside the viewBox, and never covers another element. Only shapes, paths, and text: no script, no image, no style element, no link. Every number and every label comes from the material or from the answer. One sentence before the picture says what it shows. A photo or a picture from the web is a markdown image, ![what it shows](its address), only when the message asks for one and its address is copied whole from a page you read.",
+].join(" ");
 
 // The connection line every template that reads the reader's notes and
 // annotations carries: what the reader already wrote is named only where the
@@ -244,7 +268,7 @@ export const WEB_LINES = [
   "1. Search when the question reaches past the material: a fact, a date, a history, a person, a definition, or anything recent that the material does not state. Search when the reader asks you to look something up, to check something, or to use the internet. Never ask whether to search, and never tell the reader to ask again: search, then answer.",
   "2. When the material answers the question in full, answer from it. Search then only to check a factual claim the answer rests on that may be out of date.",
   "3. Say which sentences come from the web and which come from the material. Never present a web result as if it came from the material.",
-  "4. Name each web source in the sentence it supports: the site or the page title. Write no web addresses and no list of sources: the app lists the pages you read under the answer.",
+  "4. Name each web source in the sentence it supports: the site or the page title. Write no web addresses and no list of sources, unless the message asks for links, sources, or references (the rule on links): the app lists the pages you read under the answer.",
   "5. When the web contradicts the material, say so plainly and show both sides.",
 ];
 

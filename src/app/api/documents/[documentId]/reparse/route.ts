@@ -19,7 +19,8 @@ export const maxDuration = 300;
 // plus a margin.
 const REPARSE_STALE_MS = (maxDuration + 60) * 1000;
 
-// The body is optional: no body re-parses in the document's shape; `as` flips
+// The body is optional: no body re-parses in the document's shape (what the
+// document menu sends); `as` flips
 // a PDF between article and handwritten (SPEC.md §16) — the escape hatch when
 // Import PDF judged it wrong. replaceEdits: the reader said yes to replacing
 // an import's edits since it was imported (SPEC.md §29; the document menu

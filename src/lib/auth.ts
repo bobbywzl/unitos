@@ -107,6 +107,58 @@ export function stateValid(state: string | null | undefined): boolean {
   }
 }
 
+// ── The pending sign-up ─────────────────────────────────────────────────────
+// Google or Apple verified an email that has no account yet: the callback
+// makes no account. It keeps the verified profile in a signed cookie and
+// opens the sign-up box (/signin?mode=up&via=…); Start now there creates the
+// account (POST /api/auth/signup). The cookie is the profile and its expiry
+// in base64url, then the HMAC: 15 minutes, httpOnly.
+
+export const SIGNUP_COOKIE = "dissect-signup";
+const SIGNUP_MINUTES = 15;
+export type PendingSignup = { email: string; name: string; picture: string };
+
+export function setPendingSignup(res: NextResponse, profile: PendingSignup): void {
+  const body = Buffer.from(
+    JSON.stringify({ ...profile, exp: Date.now() + SIGNUP_MINUTES * 60_000 }),
+  ).toString("base64url");
+  res.cookies.set(SIGNUP_COOKIE, `${body}.${hmac(`signup.${body}`)}`, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: SIGNUP_MINUTES * 60,
+  });
+}
+
+export function clearPendingSignup(res: NextResponse): void {
+  res.cookies.set(SIGNUP_COOKIE, "", { path: "/", maxAge: 0 });
+}
+
+/** The verified profile a signed, unexpired cookie value holds, else null. */
+export function readPendingSignup(value: string | null | undefined): PendingSignup | null {
+  if (!value) return null;
+  const [body, sig] = value.split(".");
+  if (!body || !sig) return null;
+  try {
+    if (!timingSafeEqual(Buffer.from(sig), Buffer.from(hmac(`signup.${body}`)))) return null;
+    const data: unknown = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    if (typeof data !== "object" || data === null) return null;
+    const { email, name, picture, exp } = data as Record<string, unknown>;
+    if (typeof email !== "string" || typeof name !== "string" || typeof picture !== "string") return null;
+    if (typeof exp !== "number" || exp < Date.now()) return null;
+    return { email, name, picture };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether an account holds this email. */
+export async function accountExists(email: string): Promise<boolean> {
+  const user = await db.user.findUnique({ where: { email: email.toLowerCase() }, select: { id: true } });
+  return Boolean(user);
+}
+
 // The app's own origin, for OAuth redirect URIs (proxy-aware on Vercel).
 export function appOrigin(req: Request): string {
   if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");

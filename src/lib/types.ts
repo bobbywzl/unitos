@@ -21,6 +21,18 @@ export type SourceChip = {
   orphaned: boolean;
 };
 
+/** One link a note is an end of, as the note's card lists it (SPEC.md §13,
+    lib/links/note-links.ts): the other end's words and where it opens. */
+export type NoteLinkView = {
+  id: string; // link id
+  /** What the other end is made of. */
+  kind: "note" | "annotation" | "document";
+  /** The annotation or the note at the other end; null = a passage or a document. */
+  noteId: string | null;
+  text: string;
+  href: string;
+};
+
 export type NoteView = {
   id: string;
   content: string;
@@ -43,6 +55,9 @@ export type NoteView = {
   documentId: string | null;
   sources: SourceChip[];
   replies: ReplyView[];
+  // The links the note is an end of (SPEC.md §13). Absent = none, and on a
+  // note made in this tab before the refresh lands.
+  links?: NoteLinkView[];
   // Saved on this device and waiting for the offline queue to sync (SPEC.md
   // §17, lib/offline/queued-notes.ts): drawn from the queue, not the server.
   queued?: boolean;
@@ -359,6 +374,16 @@ export type HistoryEntry = {
   createdAt: string; // ISO
 };
 
+/** One block a collaborator changed while the account was away (SPEC.md §12,
+    lib/history/away.ts): the change bars draw one bar beside it. */
+export type AwayChange = {
+  blockId: string;
+  userId: string; // the last collaborator to change the block
+  // The block's words before the first edit, when text edits alone changed
+  // it: the bar stands beside the changed lines. Null: beside the block.
+  before: string | null;
+};
+
 // ── Stitch (SPEC.md §22): the assistant over the project's documents, from the graph ──
 
 /** One generated document of the project (SPEC.md §22): Stitch wrote it
@@ -461,6 +486,8 @@ export type LinkEndChoice = {
   id: string; // note id
   documentId: string;
   kind: AnnotationItem["kind"] | "note";
+  /** The reader wrote it (typed or spoken); false for a tool's output. */
+  written: boolean;
   color: string | null; // a highlight's hue
   text: string; // its own words, clipped
   /** The words it is anchored to in the document; null = it quotes none there. */
