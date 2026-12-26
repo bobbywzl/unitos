@@ -3,18 +3,20 @@
 import { useRouter } from "@/lib/held-router";
 import { formatTimeRange } from "@/lib/video/types";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { isImeKey } from "@/lib/ime";
 import type { AnnotationItem, SectionView } from "@/lib/types";
 import type { AnnotationGroup } from "@/lib/annotations/load";
 import { ANNOTATION_KIND_KEY, annotationKindColor } from "@/lib/annotations/kind";
+import { annotationHit, annotationSearchWords } from "@/lib/annotations/search";
+import { markWords } from "@/lib/graph/search";
 import { deleteNoteWithUndo, deletedKey, useRemovedNotes } from "@/lib/notes/undo-pill";
 import { refreshWhenOnline } from "@/lib/offline/queue";
 import { TOOL_KINDS, type ToolKind } from "@/lib/conversation";
-import type { TKey } from "@/lib/i18n/dictionaries";
 import { stripSimplifyMarkers } from "@/lib/sentences";
 import { CollabProvider, type CollabState } from "@/components/collab/collab-context";
 import { SyncRefresh } from "@/components/collab/sync-refresh";
-import { FilmIcon, SparkleIcon } from "@/components/icons";
+import { SearchIcon, SparkleIcon } from "@/components/icons";
 import { PinButton } from "@/components/pin-button";
 import { setAnnotationPinned, useAnnotationPins, withPins } from "@/lib/annotations/pins";
 import { pinnedFirst } from "@/lib/notes/pinned";
@@ -37,19 +39,12 @@ import { ConversationView } from "@/components/reader/conversation-view";
 import { PostedUndoPill } from "@/components/outline/merge-undo";
 import type { CollapsedViewModel } from "@/components/use-collapsed-view";
 
-// The annotations full page (SPEC.md §6). Every annotation is a tile; the
-// tiles stand in boxes. The switch at the top right says what a box is: a
-// document (the default: its tiles in the document's order, top to bottom),
-// a kind of annotation (the same order inside each kind), or, as built, an
-// annotation section. By section, a tile drags from
-// box to box: a drop on a section places the annotation in it, a drop on No
-// section takes it out. The scope is the open article, the project, or
-// every project of the account — a section spans them all. A press on a
-// tile opens the annotation's card over the page, with its menu and its
-// plus. A document's resolved comments list last in its box.
-
-export type AnnotationScope = "article" | "project" | "all";
-type SortBy = "type" | "document";
+// The annotations full page (SPEC.md §6). Every annotation of the project
+// is a tile; the tiles stand in boxes, one box per document, in the
+// document's order, top to bottom. The search at the top keeps the tiles
+// that hold every word typed, each in its document's box, the matched words
+// lit. A press on a tile opens the annotation's card over the page, with
+// its menu. A document's resolved comments list last in its box.
 
 export type ProjectView = {
   notebookId: string;
@@ -66,7 +61,8 @@ type Tile = {
   pinned: boolean;
   project: ProjectView;
   documentId: string | null;
-  documentTitle: string;
+  /** A search's match: the words the tile shows in place of its gist. */
+  hit?: string;
 };
 
 type Box = {
@@ -75,38 +71,19 @@ type Box = {
   tiles: Tile[];
 };
 
-const SORT_STORE = "unitos-annotations-sort";
-const KIND_ORDER: { kind: AnnotationItem["kind"]; labelKey: TKey }[] = [
-  { kind: "highlight", labelKey: "panels.highlights" },
-  { kind: "comment", labelKey: "panels.comments" },
-  { kind: "explain", labelKey: "panels.explanations" },
-  { kind: "analyze", labelKey: "panels.analyses" },
-  { kind: "visualize", labelKey: "panels.visualizations" },
-  { kind: "assistant", labelKey: "panels.assistant" },
-  { kind: "simplify", labelKey: "panels.simplified" },
-];
 const OPEN_VIEW: CollapsedViewModel = {
   view: "expanded",
   isCollapsed: () => false,
   toggle: () => {},
   setView: () => {},
 };
-const pill = "rounded-full px-3 py-1 text-[12.5px] font-semibold";
-const pillOn = `${pill} bg-clay text-clay-fg`;
-const pillOff = `${pill} text-sand-700 hover:bg-clay-100 hover:text-clay-800`;
-
 export function AnnotationsFullPage({
   notebookId,
   rev,
-  scope,
-  docId,
   projects,
 }: {
   notebookId: string;
   rev: number;
-  scope: AnnotationScope;
-  /** The article the page was opened from; null: no Article scope. */
-  docId: string | null;
   projects: ProjectView[];
 }) {
   const router = useRouter();
@@ -115,29 +92,10 @@ export function AnnotationsFullPage({
   const [openId, setOpenId] = useState<string | null>(null);
   // The annotation read as a full conversation over the page (SPEC.md §21).
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  // What a box is: a document or a type. The reader's own choice is kept in
-  // this browser; by document until there is one, so the tiles read in the
-  // document's order. A browser that kept By section (annotation sections
-  // are gone from the app) reads as the default.
-  const [chosen, setChosen] = useState<SortBy | null>(null);
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(SORT_STORE);
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (stored === "type" || stored === "document") setChosen(stored);
-    } catch {
-      // storage unavailable: the default stands
-    }
-  }, []);
-  const sortBy: SortBy = chosen ?? "document";
-  function choose(next: SortBy) {
-    setChosen(next);
-    try {
-      localStorage.setItem(SORT_STORE, next);
-    } catch {
-      // storage unavailable: the choice lasts until the page reloads
-    }
-  }
+  // The search: in memory, gone on reload.
+  const [query, setQuery] = useState("");
+  const words = annotationSearchWords(query);
+  const searching = query.trim() !== "";
 
   // A deleted annotation's tile goes at once; Undo brings it back.
   const removed = useRemovedNotes();
@@ -149,42 +107,20 @@ export function AnnotationsFullPage({
       project.groups.flatMap((g) =>
         withPins(g.items, pins)
           .filter((a) => !removed.has(a.id))
-          .map((item) => ({ item, pinned: item.pinned, project, documentId: g.documentId, documentTitle: g.title })),
+          .map((item) => ({ item, pinned: item.pinned, project, documentId: g.documentId})),
       ),
     ),
   );
-  const tiles = every;
-  const several = projects.length > 1;
+  // A search keeps the tiles that hold every word typed.
+  const tiles = searching
+    ? every.flatMap((x) => {
+        const hit = annotationHit(x.item, query);
+        return hit === null ? [] : [{ ...x, hit }];
+      })
+    : every;
 
-  let boxes: Box[];
-  if (sortBy === "type") {
-    // Video annotations (SPEC.md §11) have a box of their own, first.
-    const onVideo = tiles.filter((x) => x.item.video !== null && !x.item.resolved);
-    const rest = tiles.filter((x) => x.item.video === null || x.item.resolved);
-    const videoBox: Box = {
-      key: "video",
-      title: (
-        <span className="flex items-center gap-2">
-          <FilmIcon size={15} />
-          {t("panels.videoAnnotations")}
-        </span>
-      ),
-      tiles: onVideo,
-    };
-    boxes = [videoBox, ...KIND_ORDER.map(({ kind, labelKey }) => ({
-      key: kind,
-      title: (
-        <span className="flex items-center gap-2">
-          <span style={{ color: kind === "highlight" ? undefined : annotationKindColor(kind, null) }}>
-            <AnnotationKindIcon kind={kind} size={15} />
-          </span>
-          {t(labelKey)}
-        </span>
-      ),
-      tiles: rest.filter((x) => x.item.kind === kind),
-    }))].filter((b) => b.tiles.length > 0);
-  } else {
-    boxes = projects.flatMap((project) =>
+  const boxes: Box[] = projects
+    .flatMap((project) =>
       project.groups.map((g) => ({
         key: `${project.notebookId}:${g.documentId ?? "project"}`,
         title: g.documentId ? (
@@ -204,8 +140,8 @@ export function AnnotationsFullPage({
           // A document's resolved comments list last.
           .sort((a, b) => Number(a.item.resolved) - Number(b.item.resolved)),
       })),
-    ).filter((b) => b.tiles.length > 0);
-  }
+    )
+    .filter((b) => b.tiles.length > 0);
 
   async function pin(id: string, pinned: boolean) {
     setErrorText(null);
@@ -236,18 +172,9 @@ export function AnnotationsFullPage({
   const expandedTool =
     expanded && (TOOL_KINDS as readonly string[]).includes(expanded.kind) ? (expanded.kind as ToolKind) : null;
 
-  const scopeHref = (next: AnnotationScope) =>
-    `/n/${notebookId}/annotations?scope=${next}${docId ? `&doc=${encodeURIComponent(docId)}` : ""}`;
-  const scopes: { scope: AnnotationScope; labelKey: TKey }[] = [
-    ...(docId ? [{ scope: "article" as const, labelKey: "panels.scopeArticle" as const }] : []),
-    { scope: "project", labelKey: "panels.scopeProject" },
-    { scope: "all", labelKey: "panels.scopeAll" },
-  ];
-  const sorts: { sort: SortBy; labelKey: TKey }[] = [
-    { sort: "document", labelKey: "panels.byDocument" },
-    { sort: "type", labelKey: "panels.byType" },
-  ];
   const home = projects[0];
+  // The open card lights one run of words: the longest word typed.
+  const openSearch = query.trim().startsWith("#") ? "" : [...words].sort((a, b) => b.length - a.length)[0] ?? "";
 
   return (
     <div className="flex flex-col">
@@ -301,7 +228,7 @@ export function AnnotationsFullPage({
                     />
                 }
               >
-                <AnnotationBody annotation={open.item} />
+                <AnnotationBody annotation={open.item} search={openSearch} />
                 <AnnotationActions annotation={open.item} onExpand={setExpandedId} />
               </AnnotationCard>
             </CollabProvider>
@@ -311,43 +238,26 @@ export function AnnotationsFullPage({
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <h1 className="text-[38px]">{t("panels.annotationsPageTitle")}</h1>
-        <span className="text-[13px] text-sand-600">{tiles.length || ""}</span>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-full bg-sand-100 p-1 shadow-soft" data-annotation-scope={scope}>
-            {scopes.map((s) => (
-              <Link
-                key={s.scope}
-                href={scopeHref(s.scope)}
-                replace
-                scroll={false}
-                data-track={`annotations-scope:${s.scope}`}
-                aria-current={s.scope === scope ? "true" : undefined}
-                className={s.scope === scope ? pillOn : pillOff}
-              >
-                {t(s.labelKey)}
-              </Link>
-            ))}
-          </div>
-          <div
-            className="flex items-center rounded-full bg-sand-100 p-1 shadow-soft"
-            data-annotation-sort={sortBy}
-            data-tip={t("panels.sortByTitle")}
-          >
-            {sorts.map((s) => (
-              <button
-                key={s.sort}
-                type="button"
-                onClick={() => choose(s.sort)}
-                data-track={`annotations-sort:${s.sort}`}
-                aria-pressed={s.sort === sortBy}
-                className={s.sort === sortBy ? pillOn : pillOff}
-              >
-                {t(s.labelKey)}
-              </button>
-            ))}
-          </div>
-        </div>
+        <span className="text-[13px] text-sand-600" data-annotation-count>
+          {tiles.length || ""}
+        </span>
       </div>
+      {(every.length > 0 || searching) && (
+        <div className="relative mt-4">
+          <SearchIcon size={17} className="pointer-events-none absolute top-1/2 left-5 -translate-y-1/2 text-sand-500" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && !isImeKey(e) && setQuery("")}
+            placeholder={t("panels.searchAnnotations")}
+            aria-label={t("panels.searchAnnotations")}
+            data-annotation-search
+            data-track="annotations-page-search"
+            type="search"
+            className="w-full !rounded-full bg-card py-3 pr-5 pl-12 text-[15px] shadow-soft outline-none placeholder:text-sand-500"
+          />
+        </div>
+      )}
       {errorText && <p className="mt-3 text-[13px] text-red-600">{errorText}</p>}
 
       <div className="columns-1 gap-5 pt-[22px] md:columns-2 xl:columns-3">
@@ -368,8 +278,7 @@ export function AnnotationsFullPage({
                     <AnnotationTile
                       key={x.item.id}
                       tile={x}
-                      showProject={several}
-                      showDocument={sortBy !== "document"}
+                      words={words}
                       onOpen={() => setOpenId(x.item.id)}
                       onPin={(pinned) => void pin(x.item.id, pinned)}
                     />
@@ -380,7 +289,11 @@ export function AnnotationsFullPage({
           );
         })}
       </div>
-      {tiles.length === 0 && <p className="text-sm text-sand-600">{t("panels.annotationsPageEmpty")}</p>}
+      {tiles.length === 0 && (
+        <p className="pt-[22px] text-sm text-sand-600" data-annotation-none>
+          {searching ? t("panels.noAnnotationsMatch", { query: query.trim() }) : t("panels.annotationsPageEmpty")}
+        </p>
+      )}
       {/* The notes' Undo pill: a delete here offers Undo for 12 seconds. */}
       <PostedUndoPill />
       <PendingLinkBar notebookId={notebookId} />
@@ -392,20 +305,18 @@ export function AnnotationsFullPage({
 // where it is from. A resolved comment's tile is dimmed.
 function AnnotationTile({
   tile,
-  showProject,
-  showDocument,
+  words,
   onOpen,
   onPin,
 }: {
   tile: Tile;
-  showProject: boolean;
-  showDocument: boolean;
+  /** The words of the search: lit in the tile's text. */
+  words: string[];
   onOpen: () => void;
   onPin: (pinned: boolean) => void;
 }) {
   const t = useT();
   const { item } = tile;
-  const from = [showProject ? tile.project.title : "", showDocument ? tile.documentTitle : ""].filter(Boolean).join(" · ");
   return (
     <div
       role="button"
@@ -439,7 +350,17 @@ function AnnotationTile({
         )}
       </span>
       <span className="line-clamp-4 text-[12.5px] leading-normal break-words text-sand-900">
-        {item.gist || annotationSummary(item)}
+        {tile.hit
+          ? markWords(tile.hit, words).map((run, i) =>
+              run.match ? (
+                <mark key={i} className="search-hit">
+                  {run.text}
+                </mark>
+              ) : (
+                run.text
+              ),
+            )
+          : item.gist || annotationSummary(item)}
       </span>
       <span className="mt-auto flex items-center gap-1.5 pt-1">
         {item.video && (
@@ -447,7 +368,6 @@ function AnnotationTile({
             {formatTimeRange(item.video.startTime, item.video.endTime)}
           </span>
         )}
-        {from && <span className="min-w-0 flex-1 truncate text-[10.5px] text-sand-500">{from}</span>}
         {/* While a link is pending, the annotation can be its other end (SPEC.md §13). */}
         {!item.resolved && tile.project.collab.canEdit && (
           <LinkHere notebookId={tile.project.notebookId} noteId={item.id} className="ml-auto" />
