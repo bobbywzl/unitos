@@ -13,6 +13,7 @@ export const zh: Record<keyof typeof en, string> = {
   stitch: "助手",
   stitchTitle: "助手",
   stitchPlaceholder: "搜索或提问",
+  stitchFollowUp: "继续提问",
   stitchPageAsk: "我做得怎么样？",
   stitchThread: "对话",
   stitchPagePlaceholder: "要改什么？",
