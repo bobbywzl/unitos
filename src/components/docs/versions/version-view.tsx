@@ -8,14 +8,14 @@ import { useAuthor } from "@/components/collab/collab-context";
 import { useLang, useT } from "@/components/lang-provider";
 import { MoreHorizIcon } from "@/components/docs/icons";
 import { importedOf, type FigureMediaView } from "@/components/docs/insert/figure";
-import { ArrowBackIcon } from "@/components/docs/insert/icons";
+import { ArrowBackIcon, ArrowDownIcon, ArrowUpIcon } from "@/components/docs/insert/icons";
 import { flushDocument } from "@/components/docs/layer/flush";
 import { DropdownPanel, MenuItem } from "@/components/docs/menu";
 import { pageFrame, pagelessWidth, scrollParent } from "@/components/docs/page/geometry";
 import { pageStore, useDrawnSetup, usePageState } from "@/components/docs/page/store";
 import { DialogButton } from "@/components/docs/toolbar/dialog";
 import { namedStyleSheet, STYLE_BASE_ATTR, styleBaseOf, withStyleBase } from "@/components/docs/toolbar/styles";
-import { markChanges } from "@/components/docs/versions/diff";
+import { CHANGE_VAR, markChanges } from "@/components/docs/versions/diff";
 import { api, ApiError } from "@/lib/api";
 import { setVersionsOpen } from "@/lib/assistant/side-chat-open";
 import type { PageSetup, RichNode } from "@/lib/docs/schema";
@@ -26,7 +26,9 @@ import { personColor, type Person } from "@/lib/person";
 // drawn read-only on its page, and the panel of versions.
 
 type Version = { id: string; rev: number; savedAt: string; userId: string | null; name: string | null };
-type History = { current: Omit<Version, "id" | "name">; versions: Version[]; people: Record<string, Person> };
+/** One row of the history (SPEC.md §12): who changed a paragraph, and when. */
+type Edit = { blockId: string; userId: string; at: string };
+type History = { current: Omit<Version, "id" | "name">; versions: Version[]; edits?: Edit[]; people: Record<string, Person> };
 /** A row of the list: a kept version, or the live document (id ""). */
 type Entry = Version & { current: boolean };
 
@@ -37,6 +39,40 @@ const NARROW_BELOW = 600;
 function entriesOf(history: History): Entry[] {
   const kept = history.versions.map((v, i) => ({ ...v, current: i === 0 && v.rev === history.current.rev }));
   return kept[0]?.current ? kept : [{ ...history.current, id: "", name: null, current: true }, ...kept];
+}
+
+/** A save stamps the version a moment after its history rows. */
+const SAVE_SLACK_MS = 5000;
+
+/** The history rows of one version: the edits after the version before it,
+    up to its own save; the live document's run to now. Oldest first. */
+function editsOf(history: History, entry: Entry, prior: Entry | undefined): Edit[] {
+  const from = prior ? new Date(prior.savedAt).getTime() + SAVE_SLACK_MS : -Infinity;
+  const to = entry.current ? Infinity : new Date(entry.savedAt).getTime() + SAVE_SLACK_MS;
+  return (history.edits ?? [])
+    .filter((e) => {
+      const at = new Date(e.at).getTime();
+      return at > from && at <= to;
+    })
+    .reverse();
+}
+
+/** The changes drawn in the page, in reading order: each a run of changed
+    words with no unchanged word between them. */
+function changeRuns(root: HTMLElement): HTMLElement[][] {
+  const runs: HTMLElement[][] = [];
+  let run: HTMLElement[] | null = null;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const mark = node.parentElement?.closest<HTMLElement>(`[style*="${CHANGE_VAR}"]`);
+    if (mark) {
+      if (!run) runs.push((run = []));
+      if (!run.includes(mark)) run.push(mark);
+    } else if ((node.nodeValue ?? "").trim()) {
+      run = null;
+    }
+  }
+  return runs;
 }
 
 const dayOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -96,6 +132,9 @@ export function VersionView({
   const [texts, setTexts] = useState<Record<string, RichNode>>({});
   const [namedOnly, setNamedOnly] = useState(false);
   const [showChanges, setShowChanges] = useState(true);
+  // The changes drawn in the page, and the one the arrows stand on.
+  const [runs, setRuns] = useState<HTMLElement[][]>([]);
+  const [at, setAt] = useState(-1);
   const [naming, setNaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   // The version ⋯ › Restore this version picked: it restores once that
@@ -183,8 +222,22 @@ export function VersionView({
   }, [wantedKey, documentId, read, fail, editor]);
 
   const person = (userId: string | null) => (userId ? (history?.people[userId] ?? authorOf(userId)) : undefined);
-  const colorOf = (e: Entry) => person(e.userId)?.color ?? personColor(e.userId ?? "");
-  const color = entry ? colorOf(entry) : "";
+  const colorOfPerson = (userId: string | null) => person(userId)?.color ?? personColor(userId ?? "");
+  const colorOf = (e: Entry) => colorOfPerson(e.userId);
+  // Who changed each paragraph of the version shown: the last person to
+  // change it since the version before. A change with no history row (a
+  // version from before the rows named their person) is its saver's.
+  const editsKey = history && entry ? editsOf(history, entry, prior).map((e) => `${e.blockId}:${e.userId}`).join(" ") : "";
+  const color = `${entry ? colorOf(entry) : ""} ${editsKey
+    .split(" ")
+    .filter(Boolean)
+    .map((pair) => `${pair.split(":")[0]}:${colorOfPerson(pair.split(":")[1])}`)
+    .join(" ")}`;
+  /** Everyone who changed something in a version, its saver first. */
+  const peopleOf = (e: Entry, i: number): string[] => {
+    const ids = history ? editsOf(history, e, entries[i + 1]).map((x) => x.userId) : [];
+    return [...new Set([...(e.userId ? [e.userId] : []), ...ids])];
+  };
 
   // The version as the page draws it, its changes marked when they show; a
   // copy with no paragraph index ids, so nothing takes it for the page's text.
@@ -198,7 +251,12 @@ export function VersionView({
       // base the page draws with.
       const node = schema.nodeFromJSON(withStyleBase(doc, styleBaseOf(editor.state.doc)));
       // The oldest version has nothing before it to show changes against.
-      const shown = showChanges && before ? markChanges(schema, node, schema.nodeFromJSON(before), color) : node;
+      const [fallback, ...pairs] = color.split(" ");
+      const byBlock = new Map(pairs.filter(Boolean).map((pair) => [pair.slice(0, pair.indexOf(":")), pair.slice(pair.indexOf(":") + 1)]));
+      const shown =
+        showChanges && before
+          ? markChanges(schema, node, schema.nodeFromJSON(before), (blockId) => (blockId && byBlock.get(blockId)) || fallback)
+          : node;
       const html = DOMSerializer.fromSchema(schema).serializeFragment(shown.content);
       html.querySelectorAll("[data-block-id]").forEach((n) => n.removeAttribute("data-block-id"));
       html.querySelectorAll<HTMLElement>("[data-latex]").forEach((n) =>
@@ -209,12 +267,31 @@ export function VersionView({
         }),
       );
       el.replaceChildren(html);
+      // The changes, counted as the page draws them; the page opens on the
+      // first one.
+      const found = showChanges && before ? changeRuns(el) : [];
+      setRuns(found);
+      setAt(found.length > 0 ? 0 : -1);
       if (styleRef.current) styleRef.current.textContent = namedStyleSheet(node, SCOPE);
     } catch {
       // A version the editor's schema no longer reads.
       el.replaceChildren();
+      setRuns([]);
+      setAt(-1);
     }
   }, [editor, doc, before, showChanges, color]);
+
+  // The change the arrows stand on is drawn on a band and scrolled into view.
+  useEffect(() => {
+    const run = runs[at];
+    if (!run) return;
+    for (const el of run) el.classList.add("docs-versions-change-at");
+    run[0].scrollIntoView({ block: "center" });
+    return () => {
+      for (const el of run) el.classList.remove("docs-versions-change-at");
+    };
+  }, [runs, at]);
+  const step = (by: number) => setAt((n) => (runs.length === 0 ? -1 : (n + by + runs.length) % runs.length));
 
   const locale = lang === "zh" ? "zh-CN" : undefined;
   const thisYear = new Date().getFullYear();
@@ -348,6 +425,31 @@ export function VersionView({
               {entry.name && <div className="docs-versions-heading-time">{timeOf(entry.savedAt)}</div>}
             </div>
           )}
+          {showChanges && prior && ready && (
+            <div className="docs-versions-edits" data-version-edits={runs.length}>
+              <span>{t(runs.length === 1 ? "docsVersions.totalEdit" : "docsVersions.totalEdits", { n: runs.length })}</span>
+              <button
+                type="button"
+                className="docs-icon-btn"
+                aria-label={t("docsVersions.previousEdit")}
+                data-tip={t("docsVersions.previousEdit")}
+                disabled={runs.length === 0}
+                onClick={() => step(-1)}
+              >
+                <ArrowUpIcon size={20} />
+              </button>
+              <button
+                type="button"
+                className="docs-icon-btn"
+                aria-label={t("docsVersions.nextEdit")}
+                data-tip={t("docsVersions.nextEdit")}
+                disabled={runs.length === 0}
+                onClick={() => step(1)}
+              >
+                <ArrowDownIcon size={20} />
+              </button>
+            </div>
+          )}
           {restorable && (
             <DialogButton primary disabled={restoring} onClick={() => void restore()}>
               {t("docsVersions.restore")}
@@ -375,7 +477,10 @@ export function VersionView({
         <div className="docs-versions-list">
           {visible.map((e, i) => {
             const group = groupOf(e.savedAt);
-            const who = person(e.userId);
+            const who = peopleOf(e, entries.indexOf(e)).flatMap((id) => {
+              const p = person(id);
+              return p ? [{ id, name: p.name }] : [];
+            });
             return (
               <div key={e.id || "current"}>
                 {(i === 0 || groupOf(visible[i - 1].savedAt) !== group) && <div className="docs-versions-day">{group}</div>}
@@ -403,12 +508,12 @@ export function VersionView({
                   )}
                   {e.name && <div className="docs-versions-note">{timeOf(e.savedAt)}</div>}
                   {e.current && <div className="docs-versions-note docs-versions-current">{t("docsVersions.current")}</div>}
-                  {who && (
-                    <div className="docs-versions-author">
-                      <span className="docs-versions-dot" style={{ background: colorOf(e) }} />
-                      {who.name}
+                  {who.map((p) => (
+                    <div key={p.id} className="docs-versions-author" data-version-person={p.id}>
+                      <span className="docs-versions-dot" style={{ background: colorOfPerson(p.id) }} />
+                      {p.name}
                     </div>
-                  )}
+                  ))}
                   {canEdit && (
                     <button
                       type="button"

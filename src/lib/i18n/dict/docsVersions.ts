@@ -15,6 +15,11 @@ export const en = {
   current: "Current version",
   namedOnly: "Only show named versions",
   showChanges: "Show changes",
+  // The top bar with Show changes on: how many changes the version made.
+  totalEdit: "Total: {n} edit",
+  totalEdits: "Total: {n} edits",
+  previousEdit: "Previous edit",
+  nextEdit: "Next edit",
   back: "Back",
   moreActions: "More actions",
   today: "Today",
