@@ -21,6 +21,7 @@ import { AssistantSearchPanel, INTENT_LABEL, useAssistantSearch, type SearchRow 
 import { useIntent } from "@/components/graph/use-intent";
 import { transcriptErrorKey } from "@/lib/video/types";
 import { graphNavigate } from "@/components/graph/graph-history";
+import { useConversationStamp } from "@/lib/graph/assistant-conversation";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 import { ClearConversation } from "@/components/assistant/clear-conversation";
 import { useChatDraft, useKeptChat, writeChatDraft, type KeptTurn } from "@/lib/kept-chat";
@@ -163,9 +164,16 @@ export function StitchBox({
   const draftKey = `stitch:${notebookId}`;
   const [command, setCommandState] = useState("");
   useChatDraft(draftKey, setCommandState);
+  // In the graph, a conversation in progress (lib/graph/assistant-conversation.ts):
+  // the turns stand over the box and the box takes a reply, for an hour after
+  // the reader last typed or sent. ✕ ends it, and the mark opens it again.
+  const stamp = useConversationStamp(notebookId);
   function setCommand(text: string) {
     setCommandState(text);
     writeChatDraft(draftKey, text);
+    // Words typed in a conversation keep it going; words typed in the
+    // search box are a search and start none.
+    if (!page && stamp.active && text.trim()) stamp.touch();
   }
   const [error, setError] = useState<string | null>(null);
   const progress = useSyncExternalStore(
@@ -203,6 +211,8 @@ export function StitchBox({
   const openKey = `stitch:${notebookId}:${pageId ?? ""}`;
   const openLoadedRef = useRef<string | null>(null);
   useEffect(() => {
+    // The graph's box opens by the conversation's stamp, not by this flag.
+    if (!pageId) return;
     if (openLoadedRef.current !== openKey) {
       openLoadedRef.current = openKey;
       if (readOpenFlag(openKey)) {
@@ -213,14 +223,14 @@ export function StitchBox({
       return;
     }
     writeOpenFlag(openKey, open);
-  }, [openKey, open]);
+  }, [openKey, open, pageId]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   // The newest turn stays in view.
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight });
-  }, [turns.length, running, open, threadShown]);
+  }, [turns.length, running, open, threadShown, stamp.active]);
 
   // Pressed open, the chat box takes the keys: the command is typed at once.
   // On a page the reader came to read, the keys stay with the page.
@@ -229,7 +239,9 @@ export function StitchBox({
   const [focused, setFocused] = useState(false);
   const [active, setActive] = useState(0);
   const search = useAssistantSearch(notebookId, page ? "" : command, nodes, edges ?? NO_EDGES);
-  const searching = !page && focused && !running && search.words.length > 0;
+  const conversation = !page && (stamp.active || running) && (turns.length > 0 || running);
+  // A conversation's box takes a reply: the words typed are not a search.
+  const searching = !page && focused && !conversation && search.words.length > 0;
   const rowCount = search.rows.length + (canEdit ? 1 : 0);
   // The intent of the words typed, Ask or Task (lib/graph/intent.ts): the
   // search panel's first row and the Send button read it while the reader
@@ -288,6 +300,7 @@ export function StitchBox({
     setError(null);
     setThreadShown(true);
     setOpen(true);
+    if (!page) stamp.touch();
     setCommand("");
     onPickingChange(false);
     // A turn with no text (an answer that was only links or a page) has
@@ -313,6 +326,8 @@ export function StitchBox({
         (stage) => setProgress((p) => (p ? { ...p, steps: advanceIngestSteps(p.steps, stage) } : p)),
       );
       setTurns((prev) => [...prev, { role: "assistant", content: result.reply, data: { result } }]);
+      // The hour counts from the answer the reader waited for.
+      if (!page) stamp.touch();
       // The graph's new curves and the generated list arrive with a refresh.
       if (result.linkCount > 0 || result.document) router.refresh();
       // The page written again opens in the place of the page it answers.
@@ -398,7 +413,6 @@ export function StitchBox({
   // open, else, for a box with the keys and no conversation yet, the
   // commands to start from.
   if (!page) {
-    const conversation = open && !searching && (turns.length > 0 || running);
     const starting = focused && !searching && !conversation && canEdit && turns.length === 0 && !command.trim();
     const pickButton = (
       <button
@@ -444,7 +458,7 @@ export function StitchBox({
               <button
                 type="button"
                 onClick={() => {
-                  setOpen(false);
+                  stamp.end();
                   onPickingChange(false);
                 }}
                 data-track="stitch-collapse"
@@ -531,7 +545,11 @@ export function StitchBox({
         >
           <button
             type="button"
-            onClick={() => (turns.length > 0 || running ? setOpen((v) => !v) : inputRef.current?.focus())}
+            onClick={() => {
+              if (turns.length === 0 && !running) inputRef.current?.focus();
+              else if (stamp.active) stamp.end();
+              else stamp.touch();
+            }}
             data-track="stitch-expand"
             aria-expanded={conversation}
             aria-label={t("stitch.stitchThread")}
@@ -568,7 +586,7 @@ export function StitchBox({
               if (row) openRow(row);
               else if (canEdit) void send();
             }}
-            placeholder={t(canEdit ? "stitch.stitchPlaceholder" : "stitch.search")}
+            placeholder={t(!canEdit ? "stitch.search" : conversation ? "stitch.stitchFollowUp" : "stitch.stitchPlaceholder")}
             rows={1}
             aria-label={t("stitch.stitch")}
             // The box itself is the frame: no ring inside it.

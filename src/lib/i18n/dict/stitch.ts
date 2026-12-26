@@ -16,6 +16,7 @@ export const en = {
   stitch: "Assistant",
   stitchTitle: "Assistant",
   stitchPlaceholder: "Search or ask",
+  stitchFollowUp: "Ask a follow-up",
   stitchPageAsk: "How did I do?",
   stitchThread: "Conversation",
   stitchPagePlaceholder: "What should change?",
