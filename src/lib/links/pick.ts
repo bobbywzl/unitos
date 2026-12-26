@@ -1,6 +1,8 @@
 // A link end the reader is picking a quote for (SPEC.md §13): the links
 // panel's Specific quote opens the end's document, the reader selects the
-// words, and Link here moves the end onto them. The pick is kept per browser
+// words, and Link here moves the end onto them.
+// A click on a link's words in a document opens the link card, whose Select
+// starts the same pick on that end (`stay`). The pick is kept per browser
 // tab in sessionStorage, like a pending link, so it lives through the
 // navigation from the graph to the document.
 
@@ -14,6 +16,9 @@ export type LinkPick = {
   /** The pair the graph opens on again when the pick is done. */
   a: string;
   b: string;
+  /** The pick started on the link card in the reader: the reader stays on
+      the document when the pick is done. */
+  stay?: boolean;
 };
 
 const STORE = "unitos-link-pick";
@@ -22,6 +27,9 @@ const STORE = "unitos-link-pick";
 export const LINK_PICK_EVENT = "dissect:link-pick";
 /** The window event that opens the graph on a pair's links (workspace.tsx). */
 export const OPEN_GRAPH_EVENT = "dissect:open-graph";
+
+/** The window event that opens the link card on a link's words (reader-interactions.tsx). */
+export const OPEN_LINK_EVENT = "dissect:open-link";
 
 export function readLinkPick(notebookId: string): LinkPick | null {
   try {
