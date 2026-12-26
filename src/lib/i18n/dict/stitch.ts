@@ -70,7 +70,10 @@ export const en = {
 
   // The search panel (assistant-search.tsx)
   search: "Search",
-  searchAsk: "Ask",
+  // The intent of the words typed (lib/graph/intent.ts): the search panel's
+  // first row and the Send button read it.
+  intentAsk: "Ask",
+  intentTask: "Task",
   searchDocuments: "Documents",
   searchLinks: "Links",
   searchText: "Text",

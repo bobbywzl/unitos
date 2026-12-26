@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isImageFile } from "@/lib/handwritten/image";
-import { imageMarkdown } from "@/lib/images";
+import { imageMarkdown, imageUrl } from "@/lib/images";
 import { MAX_VIDEO_BYTES, MEDIA_EXTENSIONS } from "@/lib/video/types";
 
 // Attachments in the assistant conversation (SPEC.md §7): the reader adds
@@ -118,6 +118,13 @@ export const FILE_ACCEPT = [
 
 export type AttachmentKind = "image" | "pdf" | "text" | "media";
 
+/** The letters a file's tile shows for its type: the name's extension, at
+    most four letters, else FILE. */
+export function fileTypeLabel(name: string): string {
+  const ext = /\.([A-Za-z0-9]{1,4})$/.exec(name.trim())?.[1];
+  return (ext ?? "file").toUpperCase();
+}
+
 /** What a picked file is to the composer; null for a file it does not take. */
 export function attachmentKind(file: { type: string; name: string }): AttachmentKind | null {
   if (isImageFile(file)) return "image";
@@ -149,9 +156,12 @@ export function capFileName(name: string): string {
 
 // A file as one message carries it: the current message sends its text; an
 // earlier message sends its name alone — its answer already read the text.
+// preview: the stored image its tile draws (a PDF's first page, a video's
+// first frame), by id.
 export const attachedFileSchema = z.object({
   name: z.string().min(1).max(FILE_NAME_MAX),
   text: z.string().max(FILE_MAX_CHARS + 200).optional(),
+  preview: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
 });
 export type AttachedFile = z.infer<typeof attachedFileSchema>;
 
@@ -175,20 +185,21 @@ export type ConversationTurn = z.infer<typeof conversationTurnSchema>;
 // Saving the conversation (SPEC.md §7, §21): a reader's turn persists as one
 // line of the note's markdown per attachment, after the question text — an
 // image as the same markdown a note carries an image in (lib/images.ts),
-// a file as one bracket line. Both read back naturally as plain language
+// a file as one bracket line, with its preview's address after it when it
+// has one. Both read back naturally as plain language
 // when the digest hands the note to the model (lib/digest/build.ts), and
 // both parse back out exactly on restore (parseTurnContent below).
-const FILE_MARKER = /^\[attached file: (.+)\]$/;
+const FILE_MARKER = /^\[attached file: (.+?)\](?:\(\/api\/images\/([A-Za-z0-9_-]+)\))?$/;
 const IMAGE_MARKDOWN = /^!\[([^\]]*)\]\(\/api\/images\/([A-Za-z0-9_-]+)\)$/;
 
 export function embedAttachments(
   content: string,
   images: { id: string; name: string }[],
-  files: { name: string }[],
+  files: { name: string; preview?: string }[],
 ): string {
   const blocks = [content.trim()];
   if (images.length > 0) blocks.push(images.map((img) => imageMarkdown(img.id, img.name)).join("\n"));
-  if (files.length > 0) blocks.push(files.map((f) => `[attached file: ${f.name}]`).join("\n"));
+  if (files.length > 0) blocks.push(files.map((f) => `[attached file: ${f.name}]${f.preview ? `(${imageUrl(f.preview)})` : ""}`).join("\n"));
   return blocks.filter((b) => b !== "").join("\n\n");
 }
 
@@ -200,10 +211,10 @@ export function embedAttachments(
 export function parseTurnContent(raw: string): {
   content: string;
   images: { id: string; name: string }[];
-  files: { name: string }[];
+  files: { name: string; preview?: string }[];
 } {
   const lines = raw.split("\n");
-  const files: { name: string }[] = [];
+  const files: { name: string; preview?: string }[] = [];
   const images: { id: string; name: string }[] = [];
   const popTrailingBlock = (test: (line: string) => boolean, onMatch: (line: string) => void) => {
     while (lines.length > 0 && lines[lines.length - 1]!.trim() === "") lines.pop();
@@ -215,7 +226,7 @@ export function parseTurnContent(raw: string): {
     (line) => FILE_MARKER.test(line),
     (line) => {
       const m = FILE_MARKER.exec(line);
-      if (m) files.unshift({ name: m[1]! });
+      if (m) files.unshift(m[2] ? { name: m[1]!, preview: m[2] } : { name: m[1]! });
     },
   );
   popTrailingBlock(

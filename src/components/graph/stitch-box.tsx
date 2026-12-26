@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useCollab } from "@/components/collab/collab-context";
-import { SparkleIcon, StopIcon } from "@/components/icons";
+import { BoltIcon, SparkleIcon, StopIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { Markdown } from "@/components/markdown";
 import {
@@ -17,7 +17,8 @@ import { useRouter } from "@/lib/held-router";
 import { useImeGuard } from "@/lib/ime";
 import type { GraphEdge, GraphEdgeLink, GraphNode, StitchDocument, StitchRemoval, StitchResult } from "@/lib/types";
 import { api } from "@/lib/api";
-import { AssistantSearchPanel, useAssistantSearch, type SearchRow } from "@/components/graph/assistant-search";
+import { AssistantSearchPanel, INTENT_LABEL, useAssistantSearch, type SearchRow } from "@/components/graph/assistant-search";
+import { useIntent } from "@/components/graph/use-intent";
 import { transcriptErrorKey } from "@/lib/video/types";
 import { graphNavigate } from "@/components/graph/graph-history";
 import { useConversationStamp } from "@/lib/graph/assistant-conversation";
@@ -242,6 +243,11 @@ export function StitchBox({
   // A conversation's box takes a reply: the words typed are not a search.
   const searching = !page && focused && !conversation && search.words.length > 0;
   const rowCount = search.rows.length + (canEdit ? 1 : 0);
+  // The intent of the words typed, Ask or Task (lib/graph/intent.ts): the
+  // search panel's first row and the Send button read it while the reader
+  // types. A short yes is read with the assistant's last reply.
+  const lastReply = turns.findLast((turn) => turn.role === "assistant" && turn.content.trim())?.content ?? "";
+  const intent = useIntent(notebookId, page ? "" : command, lastReply, canEdit && !page && !running);
 
   function openRow(row: SearchRow) {
     inputRef.current?.blur();
@@ -436,6 +442,7 @@ export function StitchBox({
             active={Math.min(active, Math.max(0, rowCount - 1))}
             onActive={setActive}
             canAsk={canEdit}
+            intent={intent}
             onAsk={() => void send()}
             onOpen={openRow}
           />
@@ -603,10 +610,14 @@ export function StitchBox({
                 type="submit"
                 data-track="stitch-send"
                 disabled={!command.trim()}
+                data-intent={command.trim() ? intent : undefined}
                 data-tip={t("reader.sendTitle")}
-                className="h-[46px] rounded-full bg-clay px-6 text-[13px] font-semibold text-clay-fg hover:bg-clay-600 disabled:opacity-40"
+                // One width for every word the button reads, so the box does
+                // not move when the intent changes.
+                className="flex h-[46px] w-[92px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-clay text-[13px] font-semibold text-clay-fg hover:bg-clay-600 disabled:opacity-40"
               >
-                {t("stitch.stitchSend")}
+                {command.trim() && intent === "task" && <BoltIcon size={13} />}
+                {command.trim() ? t(INTENT_LABEL[intent]) : t("stitch.stitchSend")}
               </button>
             ))}
         </form>

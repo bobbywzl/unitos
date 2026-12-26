@@ -296,6 +296,7 @@ export const en = {
   featNoteAssistant: "The note's assistant",
   featSuggest: "The assistant's suggestions",
   featStarter: "The assistant bar's starter",
+  featIntent: "Ask or Task in the graph's box",
   featConversationTitle: "Conversation title",
   featLinkTitle: "Link title",
   featFeedback: "Feedback reply",
