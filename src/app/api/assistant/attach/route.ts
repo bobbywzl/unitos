@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { PDF_CMAPS } from "@/lib/pdf-runtime";
 import { extractText, getDocumentProxy } from "unpdf";
 import { capFileText, FILE_MAX_BYTES } from "@/lib/assistant/attachments";
+import { storePdfPreview } from "@/lib/assistant/preview";
 import { currentUser } from "@/lib/auth";
 import { serverT } from "@/lib/i18n/server";
 
@@ -10,7 +11,8 @@ export const maxDuration = 60;
 // A file attached to an assistant message becomes text here (SPEC.md §7): a
 // PDF's text layer, or a text file decoded as UTF-8. The bytes are the whole
 // body — no form, no base64. The text goes back to the browser, which sends
-// it inside the message; nothing is stored.
+// it inside the message. A PDF's first page is stored as an image, the
+// preview its tile draws; the file itself is not stored.
 export async function POST(req: Request) {
   const t = await serverT();
   const user = await currentUser();
@@ -55,5 +57,6 @@ export async function POST(req: Request) {
   if (!text.trim()) {
     return NextResponse.json({ error: t("api.attachmentEmpty") }, { status: 422 });
   }
-  return NextResponse.json({ text: capFileText(text) });
+  const preview = isPdf ? await storePdfPreview(bytes, user.id) : null;
+  return NextResponse.json({ text: capFileText(text), ...(preview ? { preview } : {}) });
 }

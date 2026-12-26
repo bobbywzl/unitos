@@ -21,6 +21,7 @@ import { Presence } from "@/components/presence";
 import { clipWords } from "@/lib/markdown-preview";
 import { GeneratedList } from "@/components/graph/generated-list";
 import { LinkDetail } from "@/components/graph/link-detail";
+import { AllLinksActions } from "@/components/graph/all-links";
 import { createLink, LinkPanel, PANEL_BUTTON, PANEL_SHELL, PanelHead, type LinkSelection } from "@/components/graph/link-panel";
 import { readStitchPick, StitchBox, writeStitchPick } from "@/components/graph/stitch-box";
 import type { TFunc } from "@/lib/i18n/dictionaries";
@@ -421,7 +422,8 @@ export function GraphOverlay({
 // click on a link expands it: why the AI made it, and the passage at each
 // end, with a button that opens the reader there. A link becomes real on
 // Accept; Dismiss deletes it without a history entry — it never was one.
-// Both refresh the page, so the curves redraw.
+// Both refresh the page, so the curves redraw. Accept all and Dismiss all
+// under the head do the same to every link of the list (all-links.tsx).
 export function RecommendedLinkList({
   notebookId,
   links,
@@ -475,6 +477,11 @@ export function RecommendedLinkList({
   return (
     <aside data-track-surface="sidebar" className={PANEL_SHELL}>
       <PanelHead title={t("panes.recommendedLinks")} count={links.length} onClose={onClose} />
+      {canEdit && links.length > 1 && (
+        <div className="flex px-1">
+          <AllLinksActions linkIds={links.map((l) => l.id)} onError={setErrorText} />
+        </div>
+      )}
       {errorText && <p className="px-1 text-[13px] text-red-600">{errorText}</p>}
       {links.length === 0 && (
         <p className="px-1 text-[13px] text-sand-600">{t("panes.recommendedLinksEmpty")}</p>

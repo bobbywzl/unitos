@@ -13,6 +13,7 @@ import { graphNavigate } from "@/components/graph/graph-history";
 import { LinkDetail, LinkEndLabel, linkEndColor, linkEndSource, type LinkEndName } from "@/components/graph/link-detail";
 import { groupByDocument } from "@/lib/graph/link-parts";
 import { storeLinkPick } from "@/lib/links/pick";
+import { AllLinksActions } from "@/components/graph/all-links";
 
 // The links panel (SPEC.md §13): the box at the right of the graph that a
 // click on a node or on a curve opens. It holds two flat lists and nothing
@@ -144,8 +145,9 @@ export function LinkPanel({
     nodeId
       ? groupByDocument(nodeId, edges, (l) => l.recommended === recommended).flatMap((d) => d.links)
       : every.filter((l) => l.recommended === recommended);
-  // One list's head: the line the graph draws for it, its name, how many.
-  function listHead(kind: "links" | "recommended", n: number) {
+  // One list's head: the line the graph draws for it, its name, how many,
+  // and for an editor Accept all and Dismiss all on Recommended.
+  function listHead(kind: "links" | "recommended", n: number, ids: string[]) {
     return (
       <h2 data-link-list={kind} className="flex items-center gap-2 px-1 pt-1 text-[12.5px] font-semibold text-sand-800">
         <svg width="26" height="8" aria-hidden className="shrink-0">
@@ -159,6 +161,7 @@ export function LinkPanel({
         </svg>
         {t(kind === "links" ? "panels.links" : "panes.linkRecommended")}
         <span className="text-[12px] font-normal text-sand-500">{n}</span>
+        {kind === "recommended" && canEdit && <AllLinksActions linkIds={ids} onError={setErrorText} />}
       </h2>
     );
   }
@@ -169,7 +172,7 @@ export function LinkPanel({
     if (links.length === 0) return null;
     return (
       <section className="flex flex-col gap-2">
-        {listHead(kind, links.length)}
+        {listHead(kind, links.length, links.map((l) => l.id))}
         {links.map(row)}
       </section>
     );

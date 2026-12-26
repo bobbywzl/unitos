@@ -4,6 +4,7 @@ import { extractText, getDocumentProxy } from "unpdf";
 import { z } from "zod";
 import { capFileName, capFileText, FILE_MAX_BYTES, MEDIA_MAX_BYTES } from "@/lib/assistant/attachments";
 import { mediaAttachmentText } from "@/lib/assistant/media";
+import { storePdfPreview } from "@/lib/assistant/preview";
 import { currentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { driveFetchUrl, fetchDrivePdf, fetchExportedPdf } from "@/lib/drive/fetch";
@@ -86,7 +87,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: t("api.attachmentUnreadable") }, { status: 422 });
       }
       if (!text.trim()) return NextResponse.json({ error: t("api.attachmentEmpty") }, { status: 422 });
-      return NextResponse.json({ kind: "file", name, text: capFileText(text) });
+      const preview = await storePdfPreview(bytes, user.id);
+      return NextResponse.json({ kind: "file", name, text: capFileText(text), ...(preview ? { preview } : {}) });
     }
     if (kind === "media") {
       const bytes = await download(MEDIA_MAX_BYTES);
