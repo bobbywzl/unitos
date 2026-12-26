@@ -465,6 +465,7 @@ export const zh: Record<keyof typeof en, string> = {
   graphRecommended: "{n} 条推荐链接",
   graphRecommendedOne: "1 条推荐链接",
   graphKeyLink: "链接",
+  graphKeyAi: "AI 链接",
   graphKeyRecommended: "推荐链接",
   graphArrange: "整理",
   graphRecommendedHide: "隐藏推荐链接",
