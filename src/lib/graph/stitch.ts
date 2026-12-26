@@ -42,6 +42,7 @@ import { noteEnd } from "@/lib/links/note-end";
 import { projectLinkEnds } from "@/lib/links/project-ends";
 import { stitchPrompt, stitchRoutePrompt, stitchSelectPrompt, type StitchDocumentCtx } from "@/lib/prompts/stitch";
 import type { LinkEndChoice, StitchDocument, StitchRemoval, StitchResult } from "@/lib/types";
+import { keepMadeLinks } from "@/lib/undo";
 import { transcriptIsStale } from "@/lib/video/types";
 
 // Stitch (SPEC.md §22): one command over the project's documents, from the
@@ -1073,6 +1074,7 @@ export async function stitch(input: {
     ),
   );
   let linkCount = 0;
+  const madeLinkIds: string[] = [];
   // Which proposed links are stored (lib/graph/link-pick.ts): no copy, no
   // link the project holds, each a different point, spread over the blocks,
   // the parts, and the pairs of documents, an annotation or a note once per
@@ -1129,7 +1131,8 @@ export async function stitch(input: {
     });
     if (drop) continue;
     seen.add(key);
-    await db.docLink.create({
+    const made = await db.docLink.create({
+      select: { id: true },
       data: {
         recommended: true,
         reason: link.reason.trim(),
@@ -1157,8 +1160,11 @@ export async function stitch(input: {
           : {}),
       },
     });
+    madeLinkIds.push(made.id);
     linkCount++;
   }
+  // The links this command made, kept for Undo (lib/undo.ts).
+  const undoId = madeLinkIds.length > 0 ? await keepMadeLinks(madeLinkIds, input.userId || null) : null;
 
   // ── The generated document ───────────────────────────────────────────────
   let document: StitchResult["document"] = null;
@@ -1205,6 +1211,7 @@ export async function stitch(input: {
     documents: coverage,
     cited,
     ...(removals.length > 0 ? { removals } : {}),
+    ...(undoId ? { undoId } : {}),
   };
 }
 

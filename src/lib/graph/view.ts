@@ -119,11 +119,16 @@ export async function documentsGraph(
   // itself: a loop on that node (SPEC.md §13).
   for (const link of links) {
     const [a, b] = [link.fromDocumentId, link.toDocumentId].sort();
-    const edge = edgeByPair.get(`${a}|${b}`) ?? { a, b, accepted: 0, recommended: 0, links: [] };
+    const edge = edgeByPair.get(`${a}|${b}`) ?? { a, b, accepted: 0, ai: 0, recommended: 0, links: [] };
     // A Stitch link is a recommended link until a reader accepts it.
     const recommended = link.recommended || isStitchLink(link, generatedIds.has(link.fromDocumentId));
+    // An AI link: a recommended link a reader accepted. A link a reader made
+    // carries no acceptedAt, and neither does a link accepted before the
+    // field: it reads as a link a reader made.
+    const ai = !recommended && link.acceptedAt !== null;
     if (recommended) edge.recommended++;
     else edge.accepted++;
+    if (ai) edge.ai++;
     edge.links.push({
       id: link.id,
       fromDocumentId: link.fromDocumentId,
@@ -140,6 +145,7 @@ export async function documentsGraph(
       reason: link.reason,
       title: link.title,
       recommended,
+      ai,
     });
     edgeByPair.set(`${a}|${b}`, edge);
   }

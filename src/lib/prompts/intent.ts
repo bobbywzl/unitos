@@ -12,7 +12,7 @@ export type IntentCtx = {
 
 export function intentPrompt(ctx: IntentCtx): string {
   return [
-    "A reader types a command to an assistant that works across the documents of a project. The assistant can answer from the documents. It can also change the project: make links between passages, write a new page, remove links.",
+    "A reader types a command to an assistant that works across the documents of a project. The assistant can answer from the documents. It can also change the project: make links between passages, write a new page, remove links, change how the graph of the documents is arranged (a tree, groups, the grid).",
     "",
     ...(ctx.before ? ["The assistant's last reply:", ctx.before, ""] : []),
     "The words typed so far (the reader may not be done):",
@@ -20,7 +20,7 @@ export function intentPrompt(ctx: IntentCtx): string {
     "",
     "Say the intent of the words typed so far.",
     '1. "ask": the reader wants an answer. A question, a request to explain, find, list, extract, compare, or summarize in the reply.',
-    '2. "task": the reader wants the assistant to make or change something in the project: make links, write a page or a document, remove links.',
+    '2. "task": the reader wants the assistant to make or change something in the project: make links, write a page or a document, remove links, arrange the graph as a tree, in groups, or on the grid.',
     '3. A question about links or pages is "ask": "What links these two reports?" is "ask".',
     '4. A polite request is read by what it asks for: "Can you link these passages?" is "task".',
     '5. A short yes to a reply that offers to make or change something is "task".',

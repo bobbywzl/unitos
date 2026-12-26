@@ -441,6 +441,11 @@ export type StitchResult = {
       removed until the reader presses Remove on a row. Absent on a result
       kept before the assistant proposed removals. */
   removals?: StitchRemoval[];
+  /** The id Undo takes the command's recommended links back with
+      (lib/undo.ts). Absent when the command made no link. */
+  undoId?: string;
+  /** The reader took the command back with Undo: its links, or its page. */
+  undone?: boolean;
 };
 
 /** One link the assistant proposes to remove: the link as its row names it,
@@ -536,6 +541,9 @@ export type GraphEdgeLink = {
   /** A recommended link: awaiting Accept. A Stitch link is one
       (lib/links/stitch-link.ts). */
   recommended: boolean;
+  /** An AI link: a recommended link a reader accepted (`DocLink.acceptedAt`).
+      False on a link a reader made, and on a link accepted before the field. */
+  ai: boolean;
 };
 
 /** One undirected pair of documents. Its links draw a solid curve, thicker
@@ -544,7 +552,8 @@ export type GraphEdgeLink = {
 export type GraphEdge = {
   a: string; // document id
   b: string; // document id; equal to a for a loop
-  accepted: number;
+  accepted: number; // the pair's links: the links readers made and the AI links
+  ai: number; // of `accepted`, the AI links
   recommended: number;
   links: GraphEdgeLink[]; // oldest first
 };

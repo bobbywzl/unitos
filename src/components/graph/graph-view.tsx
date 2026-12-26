@@ -10,6 +10,7 @@ import ReactFlow, {
   getViewportForBounds,
   useNodesState,
   useReactFlow,
+  useViewport,
   type Edge as FlowEdge,
   type EdgeProps,
   type Node as FlowNode,
@@ -21,13 +22,19 @@ import { FilmIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import type { LinkSelection } from "@/components/graph/link-panel";
 import { freePlace, gridLayout, gridShape, TILE_HEIGHT, TILE_WIDTH, type Point } from "@/lib/graph/layout";
-import { clearPlaces, readPlaces, writePlaces } from "@/lib/graph/places";
+import { clearPlaces, readPlaces, readStructure, writePlaces, writeStructure } from "@/lib/graph/places";
+import { GROUP_HEAD, GROUP_PAD, normalizeGroups, structureLayout, type GraphGroup, type GraphStructure } from "@/lib/graph/structure";
+import { onShapeRequest, pushGraphUndo, requestShape, type GraphShape } from "@/lib/graph/undo";
 
 // The graph (SPEC.md §13): every document of the project as a node on a
 // pan/zoom canvas, the links between two documents as one curve. The nodes
 // stand on an even grid (lib/graph/layout.ts), arranged again whenever the
 // links change, until the reader drags one: from then on every node keeps
-// its place (lib/graph/places.ts) and Arrange puts the grid back. A
+// its place (lib/graph/places.ts) and Arrange puts the grid back. A command
+// in the assistant's box gives the graph another structure, a tree or groups
+// (lib/graph/structure.ts): the nodes slide to it, and a group draws as a
+// soft region with its name. Every change of the nodes' places leaves a step
+// for Undo (lib/graph/undo.ts). A
 // generated document draws as a cloud. Each node drags by any point of it. A pair's links are one solid curve: the more links, the
 // thicker and deeper. A pair's recommended links are one dotted curve beside
 // it, with their count on it. The key at the foot says so. A click on a node
@@ -50,7 +57,7 @@ const CLOUD_WIDTH = 264;
 const CLOUD_HEIGHT = 145;
 const CLOUD_PATH = "M 60 122 a 36 36 0 0 1 -10 -70 a 46 46 0 0 1 84 -22 a 38 38 0 0 1 64 24 a 34 34 0 0 1 -12 68 Z";
 const FIT = { padding: 0.08, maxZoom: 1.25, minZoom: 0.2 };
-// How long Arrange takes to slide the nodes back to the grid.
+// How long the nodes take to slide to new places: Arrange, a structure, Undo.
 const ARRANGE_MS = 520;
 
 // What the nodes and curves read: the hovered neighborhood and the panel's
@@ -80,11 +87,14 @@ const CanvasContext = createContext<{
 
 type Box = { x: number; y: number; width: number; height: number };
 
-// A pair draws up to two curves: `a|b` for its links, `a|b|r` for its
-// recommended links. Both light together.
-const RECOMMENDED_SUFFIX = "|r";
-const pairOf = (edgeId: string) =>
-  edgeId.endsWith(RECOMMENDED_SUFFIX) ? edgeId.slice(0, -RECOMMENDED_SUFFIX.length) : edgeId;
+// A pair draws up to three curves: `a|b` for the links readers made, `a|b|ai`
+// for its AI links, `a|b|r` for its recommended links. They light together.
+type CurveKind = "link" | "ai" | "recommended";
+const CURVE_SUFFIX: Record<CurveKind, string> = { link: "", ai: "|ai", recommended: "|r" };
+const pairOf = (edgeId: string) => {
+  const suffix = [CURVE_SUFFIX.ai, CURVE_SUFFIX.recommended].find((s) => edgeId.endsWith(s));
+  return suffix ? edgeId.slice(0, -suffix.length) : edgeId;
+};
 
 type DocumentNodeData = {
   title: string;
@@ -95,9 +105,10 @@ type DocumentNodeData = {
   picked: boolean; // picked for Stitch (SPEC.md §22)
 };
 
-/** One curve: the pair's links, or its recommended links. `both`: the pair
-    draws the two curves, so each bows to its own side. */
-type LinkEdgeData = { count: number; recommended: boolean; both: boolean };
+/** One curve: the pair's links a reader made, its AI links, or its
+    recommended links. `kinds`: every curve the pair draws, so each bows to
+    its own place. */
+type LinkEdgeData = { count: number; kind: CurveKind; kinds: CurveKind[] };
 
 function DocumentNode({ id, data }: NodeProps<DocumentNodeData>) {
   const t = useT();
@@ -170,20 +181,28 @@ function DocumentNode({ id, data }: NodeProps<DocumentNodeData>) {
   );
 }
 
-// The clay of a solid curve from the pair's link count, depth 0..1: one link
-// a light line, eight or more the deepest.
-function edgeTone(depth: number): string {
-  return `color-mix(in srgb, var(--clay-400) ${Math.round((1 - depth) * 100)}%, var(--clay-900))`;
+// The color of a solid curve from the pair's link count, depth 0..1: one link
+// a light line, eight or more the deepest. A link a reader made is the
+// link's slate; an AI link is the assistant's clay (the kind colors).
+function edgeTone(kind: CurveKind, depth: number): string {
+  const light = Math.round((1 - depth) * 100);
+  return kind === "link"
+    ? `color-mix(in srgb, ${SLATE_LIGHT} ${light}%, ${SLATE_DEEP})`
+    : `color-mix(in srgb, var(--clay-400) ${light}%, var(--clay-900))`;
 }
+const SLATE_LIGHT = "color-mix(in srgb, var(--kind-link) 70%, var(--paper))";
+const SLATE_DEEP = "color-mix(in srgb, var(--kind-link) 55%, var(--ink))";
+/** The clay of a dotted curve and of its count pill. */
+const DOTTED_CLAY = "var(--clay-500)";
 
 // A dotted curve: round dots, the same at any count. The count is the pill.
 const DOTS = "0.01 7";
 
 // One curve between two documents, from node center to node center (the
 // nodes cover its ends), bowed to one side of the straight line. A solid
-// curve is the pair's links and says how many by its width. A dotted curve
-// is the pair's recommended links and carries their count on a pill at its
-// middle. A loop (source === target, SPEC.md §13) is the links inside one
+// curve is the pair's links and says how many by its width: slate for the
+// links a reader made, clay for the AI links. A dotted curve is the pair's
+// recommended links and carries their count on a pill at its middle. A loop (source === target, SPEC.md §13) is the links inside one
 // document: the curve rises over the node's top and returns.
 const LOOP_HEIGHT = 150;
 const LOOP_HALF_WIDTH = 70;
@@ -192,23 +211,35 @@ const LOOP_TOP = 0.75;
 
 /** The shape of one curve between two node centers: the control point of
     its bow, across the line between the two nodes, and a loop's size. The
-    two curves of one pair bow to opposite sides, so neither covers the
-    other, and a dotted loop stands outside a solid one. */
+    curves of one pair each bow to their own place, so none covers another,
+    and a loop stands outside the loops before it. */
 function curveOf(
   pair: string,
-  recommended: boolean,
-  both: boolean,
+  kind: CurveKind,
+  kinds: CurveKind[],
   sourceX: number,
   sourceY: number,
   targetX: number,
   targetY: number,
 ): { controlX: number; controlY: number; loopHeight: number; loopHalf: number } {
   const side = seeded(pair, 3) < 0 ? -1 : 1;
-  const bow = both ? (recommended ? -side * 46 : side * 16) : seeded(pair, 3) * 34;
+  const solids = kinds.filter((k) => k !== "recommended").length;
+  const bow =
+    kinds.length < 2
+      ? seeded(pair, 3) * 34
+      : kind === "recommended"
+        ? -side * (solids > 1 ? 58 : 46)
+        : solids < 2
+          ? side * 16
+          : kind === "link"
+            ? side * 36
+            : kinds.length > 2
+              ? -side * 6
+              : -side * 36;
   const dx = targetX - sourceX;
   const dy = targetY - sourceY;
   const length = Math.hypot(dx, dy) || 1;
-  const loopScale = recommended && both ? 1.4 : 1;
+  const loopScale = 1 + kinds.indexOf(kind) * (kinds.length > 2 ? 0.3 : 0.4);
   return {
     controlX: (sourceX + targetX) / 2 + (-dy / length) * bow,
     controlY: (sourceY + targetY) / 2 + (dx / length) * bow,
@@ -248,7 +279,7 @@ function placePills(curves: FlowEdge<LinkEdgeData>[], boxes: Map<string, Box>): 
     );
   const apart = (p: Point) => ![...pills.values()].some((q) => Math.hypot(p.x - q.x, p.y - q.y) < PILL_APART);
   for (const curve of curves) {
-    if (!curve.data?.recommended) continue;
+    if (curve.data?.kind !== "recommended") continue;
     const from = boxes.get(curve.source);
     const to = boxes.get(curve.target);
     if (!from || !to) continue;
@@ -256,7 +287,7 @@ function placePills(curves: FlowEdge<LinkEdgeData>[], boxes: Map<string, Box>): 
     const sy = from.y + from.height / 2;
     const tx = to.x + to.width / 2;
     const ty = to.y + to.height / 2;
-    const shape = curveOf(pairOf(curve.id), true, curve.data.both, sx, sy, tx, ty);
+    const shape = curveOf(pairOf(curve.id), "recommended", curve.data.kinds, sx, sy, tx, ty);
     if (curve.source === curve.target) {
       pills.set(curve.id, { x: sx, y: sy - shape.loopHeight * LOOP_TOP });
       continue;
@@ -270,8 +301,8 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
   const t = useT();
   const { hoverId, litIds, selection, onHover, onPair, pills } = useContext(CanvasContext);
   const count = data?.count ?? 1;
-  const recommended = data?.recommended ?? false;
-  const both = data?.both ?? false;
+  const kind = data?.kind ?? "link";
+  const recommended = kind === "recommended";
   const pair = pairOf(id);
   const selected =
     selection !== null &&
@@ -281,7 +312,7 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
   const lit = selected || (hoverId !== null && (pairOf(hoverId) === pair || source === hoverId || target === hoverId));
   const dim = !lit && (litIds !== null || hoverId !== null);
   const loop = source === target;
-  const { controlX, controlY, loopHeight, loopHalf } = curveOf(pair, recommended, both, sourceX, sourceY, targetX, targetY);
+  const { controlX, controlY, loopHeight, loopHalf } = curveOf(pair, kind, data?.kinds ?? [kind], sourceX, sourceY, targetX, targetY);
   const mid =
     pills.get(id) ??
     (loop
@@ -302,7 +333,7 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
   return (
     <g
       data-graph-edge={id}
-      data-graph-edge-kind={recommended ? "recommended" : "link"}
+      data-graph-edge-kind={kind}
       style={{
         opacity: dim ? 0.12 : 1,
         transition: "opacity 0.2s ease",
@@ -312,7 +343,7 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
       <path
         d={path}
         fill="none"
-        stroke={recommended ? (lit ? "var(--clay)" : "var(--sand-500)") : edgeTone(lit ? Math.max(depth, 0.5) : depth)}
+        stroke={recommended ? (lit ? "var(--clay)" : DOTTED_CLAY) : edgeTone(kind, lit ? Math.max(depth, 0.5) : depth)}
         strokeLinecap="round"
         strokeDasharray={recommended ? DOTS : undefined}
         style={{
@@ -336,7 +367,7 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
             onMouseEnter={() => onHover(id)}
             onMouseLeave={() => onHover(null)}
             className={`nodrag nopan absolute flex h-[19px] min-w-[19px] items-center justify-center rounded-full border border-dotted px-1 text-[10.5px] leading-none font-semibold tabular-nums transition-[opacity,background-color,color] duration-200 ${
-              lit ? "border-clay bg-clay text-clay-fg" : "border-sand-500 bg-paper text-sand-700"
+              lit ? "border-clay bg-clay text-clay-fg" : "border-clay-500 bg-paper text-clay-700"
             }`}
             style={{
               transform: `translate(-50%, -50%) translate(${midX}px, ${midY}px)`,
@@ -352,8 +383,8 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
   );
 }
 
-// The key at the foot of the canvas: what a solid curve, a dotted curve, and
-// the number on a dotted curve mean.
+// The key at the foot of the canvas: what a slate curve, a clay curve, a
+// dotted curve, and the number on a dotted curve mean.
 function GraphKey() {
   const t = useT();
   return (
@@ -363,25 +394,85 @@ function GraphKey() {
     >
       <span className="flex items-center gap-1.5">
         <svg width="30" height="8" aria-hidden>
-          <path d="M 2 4 H 28" stroke="var(--clay-600)" strokeWidth="3" strokeLinecap="round" />
+          <path d="M 2 4 H 28" stroke="var(--kind-link)" strokeWidth="3" strokeLinecap="round" />
         </svg>
         {t("panes.graphKeyLink")}
       </span>
       <span className="flex items-center gap-1.5">
         <svg width="30" height="8" aria-hidden>
+          <path d="M 2 4 H 28" stroke="var(--clay-600)" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+        {t("panes.graphKeyAi")}
+      </span>
+      <span className="flex items-center gap-1.5">
+        <svg width="30" height="8" aria-hidden>
           <path
             d="M 2 4 H 28"
-            stroke="var(--sand-500)"
+            stroke={DOTTED_CLAY}
             strokeWidth="2.4"
             strokeLinecap="round"
             strokeDasharray={DOTS}
           />
         </svg>
-        <span className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full border border-dotted border-sand-500 bg-paper px-1 text-[10px] font-semibold text-sand-700">
+        <span className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full border border-dotted border-clay-500 bg-paper px-1 text-[10px] font-semibold text-clay-700">
           2
         </span>
         {t("panes.graphKeyRecommended")}
       </span>
+    </div>
+  );
+}
+
+// The groups of a groups structure: one soft region behind each group's
+// nodes, with the group's name at its top. A region is the box around the
+// group's nodes where they stand now, so it follows a slide and a dragged
+// node. The nodes no group names draw no region. Under the curves and the
+// nodes, and no pointer reaches it.
+function GroupRegions({ groups, nodes }: { groups: GraphGroup[]; nodes: FlowNode<DocumentNodeData>[] }) {
+  const { x, y, zoom } = useViewport();
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  // The name reads at one size on the screen until the graph is far away.
+  const nameSize = 14 / Math.min(1, Math.max(zoom, 0.4));
+  return (
+    <div data-graph-groups className="pointer-events-none absolute inset-0 overflow-hidden" style={{ zIndex: -1 }}>
+      <div className="absolute top-0 left-0" style={{ transform: `translate(${x}px, ${y}px) scale(${zoom})`, transformOrigin: "0 0" }}>
+        {groups.map((group, i) => {
+          if (!group.name) return null;
+          let x0 = Infinity;
+          let y0 = Infinity;
+          let x1 = -Infinity;
+          let y1 = -Infinity;
+          for (const id of group.ids) {
+            const n = byId.get(id);
+            if (!n) continue;
+            x0 = Math.min(x0, n.position.x);
+            y0 = Math.min(y0, n.position.y);
+            x1 = Math.max(x1, n.position.x + (n.width ?? (n.data.generated ? CLOUD_WIDTH : TILE_WIDTH)));
+            y1 = Math.max(y1, n.position.y + (n.height ?? (n.data.generated ? CLOUD_HEIGHT : TILE_HEIGHT)));
+          }
+          if (x1 <= x0) return null;
+          return (
+            <div
+              key={`${i}|${group.name}`}
+              data-graph-group={group.name}
+              className="absolute rounded-[44px] border border-sand-300/70 bg-sand-100/60"
+              style={{
+                left: x0 - GROUP_PAD,
+                top: y0 - GROUP_PAD - GROUP_HEAD,
+                width: x1 - x0 + GROUP_PAD * 2,
+                height: y1 - y0 + GROUP_PAD * 2 + GROUP_HEAD,
+              }}
+            >
+              <span
+                className="absolute top-3.5 right-7 left-7 truncate leading-tight font-semibold text-sand-600"
+                style={{ fontSize: nameSize }}
+              >
+                {group.name}
+              </span>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -557,19 +648,17 @@ function GraphCanvas({
   const flowEdges = useMemo<FlowEdge<LinkEdgeData>[]>(
     () =>
       edges.flatMap((e) => {
-        const both = e.accepted > 0 && e.recommended > 0;
-        const curve = (recommended: boolean): FlowEdge<LinkEdgeData> => ({
-          id: `${e.a}|${e.b}${recommended ? RECOMMENDED_SUFFIX : ""}`,
+        const count: Record<CurveKind, number> = { link: e.accepted - e.ai, ai: e.ai, recommended: e.recommended };
+        const kinds = (["link", "ai", "recommended"] as const).filter((k) => count[k] > 0);
+        const curve = (kind: CurveKind): FlowEdge<LinkEdgeData> => ({
+          id: `${e.a}|${e.b}${CURVE_SUFFIX[kind]}`,
           source: e.a,
           target: e.b,
           type: "link",
-          data: {
-            count: recommended ? e.recommended : e.accepted,
-            recommended,
-            both,
-          },
+          data: { count: count[kind], kind, kinds },
         });
-        return [...(e.recommended > 0 ? [curve(true)] : []), ...(e.accepted > 0 ? [curve(false)] : [])];
+        // The dotted curve first: the solid curves draw over it.
+        return [...kinds].reverse().map(curve);
       }),
     [edges],
   );
@@ -599,6 +688,139 @@ function GraphCanvas({
   );
 
 
+  // The structure a command gave the graph; null = the grid.
+  const [structure, setStructure] = useState<GraphStructure | null>(() => readStructure(notebookId));
+  const structureRef = useRef(structure);
+  /** The shape the graph holds now, for the Undo of the change about to come. */
+  const shapeNow = useCallback((): GraphShape => {
+    const kept = placesOf(notebookId);
+    return { places: kept ? new Map(kept) : null, structure: structureRef.current };
+  }, [notebookId]);
+
+  // The nodes slide to new places, the view following, as a desktop's Clean
+  // Up does: Arrange, a structure, and Undo all move the nodes this way.
+  const sliding = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(sliding.current), []);
+  const slideTo = useCallback(
+    (target: Map<string, Point>, done: () => void) => {
+      cancelAnimationFrame(sliding.current);
+      sliding.current = 0;
+      const from = new Map(flow.getNodes().map((n) => [n.id, n.position] as const));
+      const el = wrapRef.current;
+      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!el || still) {
+        setFlowNodes((current) => current.map((n) => (target.has(n.id) ? { ...n, position: target.get(n.id)! } : n)));
+        done();
+        window.setTimeout(() => {
+          try {
+            flow.fitView({ ...FIT, duration: still ? 0 : 300 });
+          } catch {
+            /* non-critical */
+          }
+        }, 60);
+        return;
+      }
+      // The view the new places will fill, reached over the same time as the nodes.
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      for (const n of flow.getNodes()) {
+        const to = target.get(n.id) ?? n.position;
+        x0 = Math.min(x0, to.x);
+        y0 = Math.min(y0, to.y);
+        x1 = Math.max(x1, to.x + (n.width ?? TILE_WIDTH));
+        y1 = Math.max(y1, to.y + (n.height ?? TILE_HEIGHT));
+      }
+      if (x1 > x0) {
+        // A group's region stands a little outside its nodes.
+        const room = structureRef.current?.kind === "groups" ? GROUP_PAD + GROUP_HEAD : 0;
+        const view = getViewportForBounds(
+          { x: x0 - room, y: y0 - room, width: x1 - x0 + room * 2, height: y1 - y0 + room * 2 },
+          el.clientWidth,
+          el.clientHeight,
+          FIT.minZoom,
+          FIT.maxZoom,
+          FIT.padding,
+        );
+        flow.setViewport(view, { duration: ARRANGE_MS });
+      }
+      const start = performance.now();
+      const step = (now: number) => {
+        const p = Math.min(1, (now - start) / ARRANGE_MS);
+        // Ease in and out: a node starts slow, travels, and settles.
+        const k = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        setFlowNodes((current) =>
+          current.map((n) => {
+            const a = from.get(n.id);
+            const b = target.get(n.id);
+            if (!a || !b) return n;
+            return { ...n, position: { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k } };
+          }),
+        );
+        if (p < 1) {
+          sliding.current = requestAnimationFrame(step);
+          return;
+        }
+        sliding.current = 0;
+        done();
+      };
+      sliding.current = requestAnimationFrame(step);
+    },
+    [flow, setFlowNodes],
+  );
+
+  /** The graph takes a shape: it is kept (the places per browser, the
+      structure beside them) and the nodes slide to it. Places of null are
+      the grid arranging itself again. */
+  const setShape = useCallback(
+    (next: GraphShape) => {
+      placed.set(notebookId, next.places);
+      if (next.places) writePlaces(notebookId, next.places);
+      else clearPlaces(notebookId);
+      writeStructure(notebookId, next.structure);
+      structureRef.current = next.structure;
+      setStructure(next.structure);
+      const target = next.places ?? layout;
+      if (!target) {
+        setMoved(next.places !== null);
+        return;
+      }
+      slideTo(target, () => setMoved(next.places !== null));
+    },
+    [notebookId, layout, slideTo],
+  );
+  const restoreStep = useCallback(
+    (label: string, shape: GraphShape, id?: string) =>
+      pushGraphUndo(notebookId, { id, label, run: () => requestShape(notebookId, { type: "restore", shape }) }),
+    [notebookId],
+  );
+
+  // A command's structure, and an Undo's shape, arrive as requests
+  // (lib/graph/undo.ts): the box that takes the command is not the canvas.
+  useEffect(
+    () =>
+      onShapeRequest(notebookId, (request) => {
+        if (request.type === "restore") {
+          setShape(request.shape);
+          return;
+        }
+        const before = shapeNow();
+        const asked = request.structure;
+        setShape(
+          asked.kind === "grid"
+            ? { places: null, structure: null }
+            : { places: structureLayout(asked, nodes, edges, aspect ?? 1.6), structure: asked },
+        );
+        restoreStep(request.label, before, request.undoId);
+      }),
+    [notebookId, nodes, edges, aspect, setShape, shapeNow, restoreStep],
+  );
+
+  const dragFrom = useRef<GraphShape | null>(null);
+  const onNodeDragStart = useCallback(() => {
+    dragFrom.current = shapeNow();
+  }, [shapeNow]);
   const onNodeDragStop = useCallback(
     (_: unknown, node: FlowNode) => {
       // The first node the reader moves fixes every node where it stands.
@@ -607,77 +829,20 @@ function GraphCanvas({
       placed.set(notebookId, kept);
       writePlaces(notebookId, kept);
       setMoved(true);
+      if (dragFrom.current) restoreStep(t("panes.graphUndoMove"), dragFrom.current);
+      dragFrom.current = null;
     },
-    [notebookId, flow],
+    [notebookId, flow, restoreStep, t],
   );
 
-  // Arrange: the kept places are dropped and every node slides back to its
-  // place on the grid, the view following, as a desktop's Clean Up does.
-  const arranging = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(arranging.current), []);
+  // Arrange: the kept places and the structure are dropped and every node
+  // slides back to its place on the grid.
   const arrange = useCallback(() => {
-    if (arranging.current) return;
-    placed.set(notebookId, null);
-    clearPlaces(notebookId);
-    const from = new Map(flow.getNodes().map((n) => [n.id, n.position] as const));
-    const el = wrapRef.current;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!layout || !el || still) {
-      setMoved(false);
-      window.setTimeout(() => {
-        try {
-          flow.fitView({ ...FIT, duration: still ? 0 : 300 });
-        } catch {
-          /* non-critical */
-        }
-      }, 60);
-      return;
-    }
-    // The view the grid will fill, reached over the same time as the nodes.
-    let x0 = Infinity;
-    let y0 = Infinity;
-    let x1 = -Infinity;
-    let y1 = -Infinity;
-    for (const n of flow.getNodes()) {
-      const to = layout.get(n.id) ?? n.position;
-      x0 = Math.min(x0, to.x);
-      y0 = Math.min(y0, to.y);
-      x1 = Math.max(x1, to.x + (n.width ?? TILE_WIDTH));
-      y1 = Math.max(y1, to.y + (n.height ?? TILE_HEIGHT));
-    }
-    if (x1 > x0) {
-      const view = getViewportForBounds(
-        { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
-        el.clientWidth,
-        el.clientHeight,
-        FIT.minZoom,
-        FIT.maxZoom,
-        FIT.padding,
-      );
-      flow.setViewport(view, { duration: ARRANGE_MS });
-    }
-    const start = performance.now();
-    const step = (now: number) => {
-      const p = Math.min(1, (now - start) / ARRANGE_MS);
-      // Ease in and out: a node starts slow, travels, and settles.
-      const k = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-      setFlowNodes((current) =>
-        current.map((n) => {
-          const a = from.get(n.id);
-          const b = layout.get(n.id);
-          if (!a || !b) return n;
-          return { ...n, position: { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k } };
-        }),
-      );
-      if (p < 1) {
-        arranging.current = requestAnimationFrame(step);
-        return;
-      }
-      arranging.current = 0;
-      setMoved(false);
-    };
-    arranging.current = requestAnimationFrame(step);
-  }, [notebookId, flow, layout, setFlowNodes]);
+    const before = shapeNow();
+    setShape({ places: null, structure: null });
+    restoreStep(t("panes.graphUndoArrange"), before);
+  }, [shapeNow, setShape, restoreStep, t]);
+  const groups = useMemo(() => (structure?.kind === "groups" ? normalizeGroups(nodes, structure.groups) : null), [structure, nodes]);
 
   return (
     <div ref={wrapRef} className="corpus-graph relative h-full w-full">
@@ -688,6 +853,7 @@ function GraphCanvas({
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
+          onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onNodeClick={(e, node) => {
             if (linkFromId) {
@@ -738,6 +904,7 @@ function GraphCanvas({
           nodesConnectable={false}
           edgesFocusable={false}
         >
+          {groups && <GroupRegions groups={groups} nodes={flowNodes} />}
           <Controls position="bottom-right" showInteractive={false} fitViewOptions={{ ...FIT, duration: 400 }} />
         </ReactFlow>
         {edges.length > 0 && <GraphKey />}

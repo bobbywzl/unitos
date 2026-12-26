@@ -15,6 +15,8 @@ import { groupByDocument } from "@/lib/graph/link-parts";
 import { storeLinkPick } from "@/lib/links/pick";
 import { acceptBody, useReasonDrafts } from "@/lib/links/reason-drafts";
 import { AllLinksActions } from "@/components/graph/all-links";
+import { useLinkUndo } from "@/components/graph/graph-undo";
+import { undoIdOf } from "@/lib/graph/undo";
 
 // The links panel (SPEC.md §13): the box at the right of the graph that a
 // click on a node or on a curve opens. It holds two flat lists and nothing
@@ -156,7 +158,7 @@ export function LinkPanel({
         <svg width="26" height="8" aria-hidden className="shrink-0">
           <path
             d="M 2 4 H 24"
-            stroke={kind === "links" ? "var(--clay-600)" : "var(--sand-500)"}
+            stroke={kind === "links" ? "var(--kind-link)" : "var(--clay-500)"}
             strokeWidth={kind === "links" ? 3 : 2.4}
             strokeLinecap="round"
             strokeDasharray={kind === "links" ? undefined : "0.01 7"}
@@ -164,7 +166,7 @@ export function LinkPanel({
         </svg>
         {t(kind === "links" ? "panels.links" : "panes.linkRecommended")}
         <span className="text-[12px] font-normal text-sand-500">{n}</span>
-        {kind === "recommended" && canEdit && <AllLinksActions linkIds={ids} drafts={drafts} onError={setErrorText} />}
+        {kind === "recommended" && canEdit && <AllLinksActions notebookId={notebookId} linkIds={ids} drafts={drafts} onDraft={setDraft} onError={setErrorText} />}
       </h2>
     );
   }
@@ -184,6 +186,7 @@ export function LinkPanel({
     ? (titleOf.get(nodeId) ?? "")
     : `${titleOf.get(pair?.a ?? "") ?? ""} ⇄ ${titleOf.get(pair?.b ?? "") ?? ""}`;
 
+  const linkUndo = useLinkUndo(notebookId);
   async function run(action: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);
@@ -253,6 +256,15 @@ export function LinkPanel({
     const boxed = isOpen && canEdit && Boolean(draft || l.reason);
     // An end that is an annotation or a note: the closed row names both ends.
     const noteEnded = linkEndSource(l.fromNotes) !== "document" || linkEndSource(l.toNotes) !== "document";
+    // Who made the link, by the curve's color: slate a reader, clay AI.
+    const made = !l.recommended && (
+      <span
+        data-link-made={l.ai ? "ai" : "reader"}
+        data-tip={t(l.ai ? "panes.graphKeyAi" : "panes.graphKeyLink")}
+        className="mr-1.5 inline-block h-[8px] w-[8px] rounded-full align-[1px]"
+        style={{ background: l.ai ? "var(--clay-600)" : "var(--kind-link)" }}
+      />
+    );
     return (
       <div key={l.id} data-link-row={l.id} className="scroll-mt-1 rounded-[18px] bg-card p-3 shadow-soft">
         <button
@@ -265,8 +277,12 @@ export function LinkPanel({
           className="block w-full text-left hover:text-clay-800"
         >
           {!boxed && (
-            <span className={`block text-[13px] leading-snug font-semibold break-words${isOpen ? "" : " line-clamp-2"}`}>{title}</span>
+            <span className={`block text-[13px] leading-snug font-semibold break-words${isOpen ? "" : " line-clamp-2"}`}>
+              {made}
+              {title}
+            </span>
           )}
+          {boxed && made}
           {!isOpen && noteEnded && (
             <span data-link-row-ends className="mt-1.5 flex items-center gap-1.5">
               {endLabel(l.fromNotes)}
@@ -312,8 +328,10 @@ export function LinkPanel({
                 <button
                   onClick={() =>
                     void run(async () => {
-                      await api(`/api/links/${l.id}`, "PATCH", acceptBody(drafts, l.id));
+                      const typed = drafts[l.id];
+                      const answer = await api(`/api/links/${l.id}`, "PATCH", acceptBody(drafts, l.id));
                       setDraft(l.id, null);
+                      linkUndo("accepted", [undoIdOf(answer)], () => typed && setDraft(l.id, typed));
                     })
                   }
                   data-track="link-accept"
@@ -325,8 +343,10 @@ export function LinkPanel({
                 <button
                   onClick={() =>
                     void run(async () => {
-                      await api(`/api/links/${l.id}`, "DELETE");
+                      const typed = drafts[l.id];
+                      const answer = await api(`/api/links/${l.id}`, "DELETE");
                       setDraft(l.id, null);
+                      linkUndo("dismissed", [undoIdOf(answer)], () => typed && setDraft(l.id, typed));
                     })
                   }
                   data-track="link-dismiss"
@@ -351,7 +371,9 @@ export function LinkPanel({
           <div className="mt-2.5 flex items-center gap-2">
             <span className="mr-auto text-[12px] text-sand-700">{t("panes.linkRemoveAsk")}</span>
             <button
-              onClick={() => void run(() => api(`/api/links/${l.id}`, "DELETE"))}
+              onClick={() =>
+                void run(async () => linkUndo("removed", [undoIdOf(await api(`/api/links/${l.id}`, "DELETE"))]))
+              }
               data-track="graph-link-remove-confirm"
               disabled={busy}
               className="rounded-full bg-red-600 px-3 py-1 text-[12px] font-semibold text-white hover:bg-red-700 disabled:opacity-40"
