@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { LinkIcon, PageIcon, SearchIcon, SparkleIcon } from "@/components/icons";
+import { BoltIcon, LinkIcon, PageIcon, SearchIcon, SparkleIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
+import type { Intent } from "@/lib/graph/intent";
 import { holdsWords, markWords, searchGraph, searchWords, type TextHit } from "@/lib/graph/search";
 import type { GraphEdge, GraphEdgeLink, GraphNode } from "@/lib/types";
 
@@ -11,7 +12,7 @@ import type { GraphEdge, GraphEdgeLink, GraphNode } from "@/lib/types";
 // anything is sent — the documents' titles, the links, and the documents'
 // text — and the matches stand in a panel over the box, a row each, the
 // matched words bold. The first row sends the words to the assistant, as
-// Enter does. A click on a row, or Enter on the row the arrow keys chose,
+// Enter does, and reads the intent of the words: Ask or Task. A click on a row, or Enter on the row the arrow keys chose,
 // opens it: a document's links panel, a link in its pair's links panel, a
 // passage in its document.
 
@@ -72,6 +73,9 @@ function Marked({ text, words }: { text: string; words: string[] }) {
   );
 }
 
+/** The word for each intent. */
+export const INTENT_LABEL = { ask: "stitch.intentAsk", task: "stitch.intentTask" } as const satisfies Record<Intent, string>;
+
 const GROUPS = [
   ["document", "stitch.searchDocuments"],
   ["link", "stitch.searchLinks"],
@@ -85,6 +89,7 @@ export function AssistantSearchPanel({
   active,
   onActive,
   canAsk,
+  intent,
   onAsk,
   onOpen,
 }: {
@@ -95,6 +100,8 @@ export function AssistantSearchPanel({
   active: number;
   onActive: (index: number) => void;
   canAsk: boolean;
+  /** What the first row reads: the intent of the words typed. */
+  intent: Intent;
   onAsk: () => void;
   onOpen: (row: SearchRow) => void;
 }) {
@@ -123,6 +130,7 @@ export function AssistantSearchPanel({
           aria-selected={active === 0}
           data-search-row={0}
           data-track="assistant-search-ask"
+          data-intent={intent}
           onClick={onAsk}
           // A pointer that moves chooses the row; a row drawn under a still
           // pointer does not, so Enter still asks.
@@ -130,10 +138,10 @@ export function AssistantSearchPanel({
           className={rowClass(0)}
         >
           <span className={`${tile} bg-clay-100 text-clay`}>
-            <SparkleIcon size={15} />
+            {intent === "task" ? <BoltIcon size={15} /> : <SparkleIcon size={15} />}
           </span>
           <span className="min-w-0 flex-1 truncate text-[14px] text-sand-800">
-            <b className="font-semibold">{t("stitch.searchAsk")}</b> {query.trim()}
+            <b className="font-semibold">{t(INTENT_LABEL[intent])}</b> {query.trim()}
           </span>
           <kbd className="shrink-0 rounded-md bg-sand-100 px-1.5 py-0.5 text-[11px] text-sand-600">↵</kbd>
         </button>

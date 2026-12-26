@@ -526,6 +526,16 @@ function buildResponse(all) {
     return JSON.stringify({ parts });
   }
 
+  // The intent of the words typed in the graph's box (lib/prompts/intent.ts):
+  // Task for words to tidy, link, write, or remove that are not a question.
+  // "tidy" is a word the box's own rules do not know, so a Task there is the
+  // model's reading.
+  if (all.includes("Say the intent of the words typed so far.")) {
+    const typed = all.match(/The words typed so far \(the reader may not be done\):\n([^\n]*)/)?.[1] ?? "";
+    const intent = /tidy|link|write|remove/i.test(typed) && !/\?\s*$/.test(typed) ? "task" : "ask";
+    console.log("[mock intent]", intent, typed.slice(0, 60));
+    return JSON.stringify({ intent });
+  }
   // Similar links (lib/prompts/similar-links.ts): one similar link in each
   // of the first four documents shown, on the second block of each, so the
   // stand-in proposes more than the route keeps.

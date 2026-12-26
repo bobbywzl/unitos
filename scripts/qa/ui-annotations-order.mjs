@@ -1,6 +1,6 @@
 // Annotations list in the document's order (SPEC.md §6). Makes annotations
 // out of order on a seeded document, then checks the Annotations tab (in
-// order, by type) and the annotations full page (by document, by type).
+// order, by type) and the annotations full page (one box per document).
 // Usage: node scripts/qa/ui-annotations-order.mjs <notebookId> <documentId> <outDir>
 import { createRequire } from "node:module";
 import { PrismaClient } from "@prisma/client";
@@ -95,19 +95,16 @@ for (const dark of [false, true]) {
     await page.locator('[data-track="annotations"]').first().click();
     check("tab: the choice is kept after a reload", await page.locator("[data-list-by]").getAttribute("data-list-by"), "type");
   }
-  await page.goto(`${BASE}/n/${NB}/annotations?scope=article&doc=${DOC}`, { waitUntil: "networkidle", timeout: 120_000 });
+  await page.goto(`${BASE}/n/${NB}/annotations?doc=${DOC}`, { waitUntil: "networkidle", timeout: 120_000 });
   if (dark) await page.evaluate(() => document.documentElement.classList.add("dark"));
   await page.waitForSelector("[data-annotation-box]");
   await page.screenshot({ path: `${OUT}/3-full-page-by-document${tag}.png` });
   if (!dark) {
     const boxes = await page.evaluate(() => [...document.querySelectorAll("[data-annotation-box]")].map((b) => b.getAttribute("data-annotation-box")));
-    check("full page: one box, the document's", boxes.length === 1 && !["highlight", "comment"].includes(boxes[0]), true);
-    const tiles = await page.evaluate(() => [...document.querySelectorAll("[data-annotation-box] [data-annotation-tile]")].map((x) => x.getAttribute("data-annotation-tile")));
+    check("full page: a box per document, the document's among them", boxes.includes(`${NB}:${DOC}`), true);
+    const tiles = await page.evaluate((key) => [...document.querySelectorAll(`[data-annotation-box="${key}"] [data-annotation-tile]`)].map((x) => x.getAttribute("data-annotation-tile")), `${NB}:${DOC}`);
     check("full page, by document: the tiles follow the document", tiles, want);
   }
-  await page.locator('[data-track="annotations-sort:type"]').click();
-  await page.waitForSelector('[data-annotation-box="highlight"]');
-  await page.screenshot({ path: `${OUT}/4-full-page-by-type${tag}.png` });
   await context.close();
 }
 await browser.close();
