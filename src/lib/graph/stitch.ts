@@ -30,7 +30,7 @@ import { ensureSkeleton, type Skeleton } from "@/lib/graph/skeleton";
 import { jevRouteParts, jevSelectLines } from "@/lib/graph/stitch-jev";
 import { jevEnabled, mapLimit } from "@/lib/jev";
 import { rank } from "@/lib/graph/rank";
-import { linkPicker, partsOfBlocks } from "@/lib/graph/link-pick";
+import { linkPicker, partsOfBlocks, contextSpan } from "@/lib/graph/link-pick";
 import {
   STITCH_LINK_LIST_MAX,
   STITCH_LINK_QUOTE_MAX,
@@ -138,7 +138,7 @@ export const stitchOutputSchema = z.object({
         toBlockId: z.string().max(80).nullish(),
         toNoteId: z.string().max(40).nullish(),
         toQuote: quote,
-        reason: z.string().min(1).max(600),
+        reason: z.string().min(1).max(900),
       }),
     )
     .max(48)
@@ -1296,7 +1296,9 @@ async function noteAnchor(end: LinkEndChoice, blockByRef: Map<string, DocBlock>)
   const block = anchor ? blockByRef.get(anchor.blockId) : undefined;
   if (!anchor || !block) return null;
   if (block.text.slice(anchor.startOffset, anchor.endOffset) !== anchor.quotedText) return null;
-  return resolvedAt(block, anchor.startOffset, anchor.endOffset);
+  // The link shows the sentence around a short quote, so its end reads alone.
+  const span = contextSpan(block.text, anchor.startOffset, anchor.endOffset);
+  return resolvedAt(block, span.start, span.end);
 }
 
 type Part = z.infer<typeof partSchema>;
