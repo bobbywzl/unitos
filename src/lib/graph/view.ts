@@ -3,9 +3,10 @@ import { annotationKind } from "@/lib/annotations/kind";
 import { clipWords, markdownPreview } from "@/lib/markdown-preview";
 import { contentsEntries, headingContents } from "@/lib/contents";
 import { partAt, type LinkPart } from "@/lib/graph/link-parts";
+import { conversationTurns } from "@/lib/conversation";
 import { ownWords } from "@/lib/links/project-ends";
 import { isStitchLink } from "@/lib/links/stitch-link";
-import type { GeneratedDocumentView, GraphEdge, GraphNode, LinkNote, RecommendedLinkView } from "@/lib/types";
+import type { GeneratedDocumentView, GraphEdge, GraphNode, LinkConversation, LinkNote, RecommendedLinkView } from "@/lib/types";
 
 // The graph's data (SPEC.md §13, §22): the nodes, the edges, the recommended
 // links, and the generated documents Stitch wrote for the project.
@@ -261,6 +262,26 @@ const END_NOTES_MAX = 4;
 // An annotation or a note at a link's end shows whole in an open link; a very
 // long one is cut here so the graph's data stays small.
 const END_NOTE_CHARS = 4_000;
+// A conversation at a link's end keeps whole turns up to this many
+// characters, and the first turn always.
+const END_CONVERSATION_CHARS = 16_000;
+
+function endConversation(turns: LinkConversation["turns"]): LinkConversation | undefined {
+  if (turns.length === 0) return undefined;
+  const kept: LinkConversation["turns"] = [];
+  let chars = 0;
+  for (const turn of turns) {
+    chars += turn.content.length;
+    if (kept.length > 0 && chars > END_CONVERSATION_CHARS) break;
+    kept.push({ role: turn.role, content: turn.content });
+  }
+  return { turns: kept, more: kept.length < turns.length, cited: {} };
+}
+
+/** The block ids a text cites. */
+function citedBlocks(text: string): string[] {
+  return [...text.matchAll(/\[block ([a-zA-Z0-9]+)\]/g)].map((m) => m[1]);
+}
 
 /** What the links panel shows at each end of a link beside its quote
     (SPEC.md §13): whether the from end is the document as a whole, and the
@@ -284,6 +305,7 @@ async function linkEnds(
     gist: true,
     color: true,
     derivationType: true,
+    conversation: true,
     section: { select: { hidden: true } },
   } as const;
   const live = { section: { notebookId }, status: { not: "REJECTED" as const }, sideChatOfId: null };
@@ -318,13 +340,44 @@ async function linkEnds(
   const orderOf = new Map(legacyBlocks.map((b) => [b.id, b.order]));
   const namedById = new Map(named.map((n) => [n.id, n]));
   type NoteRow = (typeof named)[number];
-  const view = (note: NoteRow, linked: boolean): LinkNote => ({
-    id: note.id,
-    kind: note.section.hidden ? annotationKind(note) : "note",
-    color: note.color,
-    text: clipWords(markdownPreview(ownWords(note.content)), END_NOTE_CHARS),
-    linked,
-  });
+  // The conversation of each annotation that has one, and the document of
+  // each block its turns cite: a citation opens there. Only the project's
+  // documents are read.
+  const conversations = new Map<string, LinkConversation>();
+  for (const note of [...named, ...sources.map((s) => s.note)]) {
+    if (!note.section.hidden || conversations.has(note.id)) continue;
+    const conversation = endConversation(conversationTurns(note));
+    if (conversation) conversations.set(note.id, conversation);
+  }
+  const citedIds = [
+    ...new Set([...conversations.values()].flatMap((c) => c.turns.flatMap((turn) => citedBlocks(turn.content)))),
+  ];
+  if (citedIds.length > 0) {
+    const cited = await db.block.findMany({
+      where: { id: { in: citedIds }, document: { notebooks: { some: { notebookId } } } },
+      select: { id: true, documentId: true },
+    });
+    const documentOf = new Map(cited.map((b) => [b.id, b.documentId]));
+    for (const c of conversations.values()) {
+      for (const id of c.turns.flatMap((turn) => citedBlocks(turn.content))) {
+        const documentId = documentOf.get(id);
+        if (documentId) c.cited[id] = documentId;
+      }
+    }
+  }
+  const view = (note: NoteRow, linked: boolean): LinkNote => {
+    const kind = note.section.hidden ? annotationKind(note) : "note";
+    const conversation = conversations.get(note.id);
+    return {
+      id: note.id,
+      kind,
+      color: note.color,
+      // An assistant conversation's text is its transcript: the turns say it.
+      text: kind === "assistant" && conversation ? "" : clipWords(markdownPreview(ownWords(note.content)), END_NOTE_CHARS),
+      linked,
+      conversation,
+    };
+  };
   const at = (blockId: string | null, start: number | null, end: number | null, linkedId: string | null): LinkNote[] => {
     const out: LinkNote[] = [];
     const linked = linkedId ? namedById.get(linkedId) : undefined;
@@ -347,7 +400,7 @@ async function linkEnds(
       (legacy.includes(link) && orderOf.get(link.fromBlockId) === firstOrder.get(link.fromDocumentId));
     // A link started on words selected inside its note shows those words.
     const quoted = (notes: LinkNote[]) =>
-      link.fromNoteQuote ? notes.map((n) => (n.linked ? { ...n, text: link.fromNoteQuote ?? n.text } : n)) : notes;
+      link.fromNoteQuote ? notes.map((n) => (n.linked ? { ...n, text: link.fromNoteQuote ?? n.text, conversation: undefined } : n)) : notes;
     return {
       fromWhole,
       // A whole document's end sits on the title: an annotation there is not

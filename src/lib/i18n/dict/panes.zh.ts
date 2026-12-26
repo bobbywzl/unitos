@@ -450,6 +450,7 @@ export const zh: Record<keyof typeof en, string> = {
   linkAddTo: "链接到",
   linkAddWhy: "原因（可选）",
   linkOpenDocument: "打开",
+  linkConversationMore: "打开文档阅读对话的其余部分。",
   linkNone: "没有链接。",
   linkRemove: "移除链接",
   linkRemoveAsk: "移除此链接？",
