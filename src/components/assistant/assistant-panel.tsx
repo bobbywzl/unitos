@@ -89,9 +89,6 @@ function caretBlockIn(documentId: string): string | undefined {
 // The box grows with its words to this height (max-h-40), then scrolls.
 const BOX_MAX_HEIGHT = 160;
 
-// How many of the reader's habits show before Show more (SPEC.md §7).
-const HABITS_SHOWN = 3;
-
 // One attachment of a message (SPEC.md §7): an image stored through
 // POST /api/images, or a file read to text. `pending` while it is still
 // being read; a pending one cannot be sent.
@@ -428,24 +425,6 @@ function initialBoxText(notebookId: string): string {
   return text;
 }
 
-
-type Habit = { kind: string; text: string; count: number };
-const HABITS_HIDDEN_KEY = "unitos.assistant.habitsHiddenUntil";
-// The habits the browser keeps, per project: { stamp, habits }.
-const HABITS_KEPT_KEY = "unitos.assistant.habits";
-
-function isKeptHabits(value: unknown): value is { stamp: string; habits: Habit[] } {
-  if (typeof value !== "object" || value === null) return false;
-  const kept = value as { stamp?: unknown; habits?: unknown };
-  return (
-    typeof kept.stamp === "string" &&
-    Array.isArray(kept.habits) &&
-    kept.habits.every(
-      (h: unknown) =>
-        typeof h === "object" && h !== null && typeof (h as Habit).kind === "string" && typeof (h as Habit).text === "string",
-    )
-  );
-}
 
 // Recommended functions for the open document, in this order.
 const RECOMMENDED: { depth: SummaryDepth; labelKey: TKey; hintKey: TKey }[] = [
@@ -790,58 +769,6 @@ function AssistantPanelBody({
   const [taskRun, setTaskRun] = useState<Task | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The reader's habits (SPEC.md §7): asks written from how they ask, for
-  // this project, offered as rows under Recommended; Hide keeps them away
-  // for thirty days. The browser keeps the rows with the stamp they came
-  // with, and the server writes new ones only when the stamp changes.
-  const [habits, setHabits] = useState<Habit[]>([]);
-  // Three asks show; the rest open on demand.
-  const [habitsOpen, setHabitsOpen] = useState(false);
-  const hasDocument = documentId !== null;
-  useEffect(() => {
-    let hidden = false;
-    let kept: { stamp: string; habits: Habit[] } | null = null;
-    const keptKey = `${HABITS_KEPT_KEY}:${notebookId}:${hasDocument ? "document" : "project"}`;
-    try {
-      hidden = Number(localStorage.getItem(HABITS_HIDDEN_KEY) ?? 0) > Date.now();
-      const parsed: unknown = JSON.parse(localStorage.getItem(keptKey) ?? "null");
-      if (isKeptHabits(parsed)) kept = parsed;
-    } catch {
-      /* no storage */
-    }
-    if (hidden) return;
-    let gone = false;
-    const query = new URLSearchParams({ notebookId });
-    if (documentId) query.set("documentId", documentId);
-    if (kept) query.set("have", kept.stamp);
-    fetch(`/api/assistant/habits?${query}`)
-      .then((res) => (res.ok ? (res.json() as Promise<{ habits?: Habit[]; stamp?: string; unchanged?: boolean }>) : null))
-      .then((json) => {
-        if (gone || !json) return;
-        if (json.unchanged && kept) return setHabits(kept.habits);
-        if (!Array.isArray(json.habits)) return;
-        setHabits(json.habits);
-        try {
-          if (json.stamp) localStorage.setItem(keptKey, JSON.stringify({ stamp: json.stamp, habits: json.habits }));
-        } catch {
-          /* no storage */
-        }
-      })
-      .catch(() => {});
-    return () => {
-      gone = true;
-    };
-    // The open document changes the rows only by being there or not.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notebookId, hasDocument]);
-  function hideHabits() {
-    setHabits([]);
-    try {
-      localStorage.setItem(HABITS_HIDDEN_KEY, String(Date.now() + 30 * 86_400_000));
-    } catch {
-      /* no storage */
-    }
-  }
   // The running ask() or task, so Stop can abort it — whatever streamed in
   // already stays on screen, the read just stops.
   const runAbortRef = useRef<AbortController | null>(null);
@@ -1940,9 +1867,10 @@ function AssistantPanelBody({
         void addFiles([...(e.dataTransfer?.files ?? [])]);
       }}
       data-assistant-box
-      // md+: the form is the card. Below md the form is one row: the card
+      // md+: the form is the card, in a clay border that deepens while the
+      // field has the caret. Below md the form is one row: the card
       // with the box in it, and the big microphone beside it.
-      className={`cursor-text max-md:flex max-md:shrink-0 max-md:items-end max-md:gap-2 md:rounded-2xl md:bg-card md:p-2 md:shadow-soft ${
+      className={`cursor-text max-md:flex max-md:shrink-0 max-md:items-end max-md:gap-2 md:rounded-2xl md:border-2 md:border-clay-300 md:bg-card md:p-2 md:shadow-soft md:transition-colors md:focus-within:border-clay-500 ${
         boxFills ? "md:flex md:h-[45%] md:min-h-56 md:shrink-0 md:flex-col" : "shrink-0"
       } ${over ? "md:outline-2 md:outline-clay-300" : ""}`}
     >
@@ -1998,9 +1926,12 @@ function AssistantPanelBody({
         // finds; it grows with the words to ten lines, and fills the card
         // where the card fills the panel. Below md: one line between the
         // paperclip and Send, growing with the words; 16px, so iOS does not
-        // zoom the page on focus.
+        // zoom the page on focus. In the box of a new conversation the
+        // placeholder is 24px, so the box reads as the panel's centerpiece.
         className={`block w-full resize-none bg-transparent outline-none! placeholder:text-sand-500 max-md:order-2 max-md:max-h-40 max-md:min-h-10 max-md:min-w-0 max-md:flex-1 max-md:px-1.5 max-md:py-2 max-md:text-[16px] max-md:leading-6 md:min-h-[4.75rem] md:px-3 md:py-2.5 md:text-[15px] md:leading-6 ${
-          boxFills ? "md:min-h-0 md:flex-1" : "md:max-h-40"
+          boxFills
+            ? "md:min-h-0 md:flex-1 md:text-[17px] md:leading-7 md:placeholder:text-[24px] md:placeholder:leading-9 md:placeholder:font-semibold"
+            : "md:max-h-40"
         }`}
       />
       <div className="flex shrink-0 items-center gap-1 max-md:contents">
@@ -2409,8 +2340,8 @@ function AssistantPanelBody({
       {composer}
 
       {/* Under the empty box of a new conversation (SPEC.md §7): the
-          summaries as small bubbles, then the reader's frequent asks. They
-          go once the box holds a message. */}
+          summaries as small bubbles. They go once the box holds a
+          message. */}
       {documentId && !composed && !busy && (
         <div className="shrink-0 space-y-2">
           <div className="flex flex-wrap gap-1.5">
@@ -2426,54 +2357,6 @@ function AssistantPanelBody({
               </button>
             ))}
           </div>
-          {habits.length > 0 && (
-            <div className="space-y-1.5" data-track="assistant-habits">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold tracking-[0.08em] text-sand-600 uppercase">{t("assistant.habits")}</span>
-                <button type="button" onClick={hideHabits} className="text-[13px] text-sand-500 hover:text-sand-800">
-                  {t("assistant.habitsHide")}
-                </button>
-              </div>
-              {/* One row per ask, every row the panel's width and one line
-                  long, so the list reads as a list; three show, and the rest
-                  open on demand. */}
-              <div className="flex flex-col gap-1">
-                {(habitsOpen ? habits : habits.slice(0, HABITS_SHOWN)).map((h) => (
-                  <button
-                    key={`${h.kind}:${h.text}`}
-                    type="button"
-                    onClick={() =>
-                      void send({
-                        key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-                        content: h.text,
-                        question: h.text,
-                        quote: null,
-                        images: [],
-                        files: [],
-                      })
-                    }
-                    disabled={busy}
-                    title={`${h.text}\n${h.count > 0 ? t("assistant.habitsHint", { n: h.count }) : t("assistant.habitsWrittenHint")}`}
-                    data-track="assistant-habit"
-                    className="block w-full truncate rounded-xl bg-card px-3 py-1.5 text-left text-[13px] text-sand-800 shadow-soft hover:bg-clay-100 hover:text-clay-800 disabled:opacity-60"
-                  >
-                    {h.text}
-                  </button>
-                ))}
-              </div>
-              {habits.length > HABITS_SHOWN && (
-                <button
-                  type="button"
-                  onClick={() => setHabitsOpen((v) => !v)}
-                  data-track={habitsOpen ? "assistant-habits-fewer" : "assistant-habits-more"}
-                  aria-expanded={habitsOpen}
-                  className="px-1 text-[13px] text-sand-500 hover:text-clay-800"
-                >
-                  {habitsOpen ? t("assistant.habitsFewer") : t("assistant.habitsMore", { n: habits.length - HABITS_SHOWN })}
-                </button>
-              )}
-            </div>
-          )}
         </div>
       )}
 
