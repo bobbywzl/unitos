@@ -100,6 +100,15 @@ export function SparkleIcon(props: IconProps) {
   );
 }
 
+// The Task intent in the graph's assistant box (lib/graph/intent.ts).
+export function BoltIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M13 2 4.5 13.5H12L11 22l8.5-11.5H12z" />
+    </Icon>
+  );
+}
+
 export function FolderIcon(props: IconProps) {
   return (
     <Icon {...props}>
