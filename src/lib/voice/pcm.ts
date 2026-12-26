@@ -1,6 +1,7 @@
 import { readVoiceChoice } from "@/lib/voice/choice";
 import { readVoiceSpeed } from "@/lib/voice/speed";
 import { Stretch } from "@/lib/voice/stretch";
+import { wavOf as wavBytes } from "@/lib/voice/wav";
 
 // PCM for the voice model (Gemini 4 Live, lib/voice/live.ts), in the
 // browser. The model hears raw 16-bit PCM at 16 kHz and speaks raw 16-bit
@@ -15,37 +16,30 @@ const MAX_WAV_SECONDS = 125;
 
 /** A WAV file of 16-bit mono PCM at `rate`. */
 export function wavOf(pcm: Uint8Array, rate: number): Blob {
-  const header = new DataView(new ArrayBuffer(44));
-  const tag = (at: number, s: string) => {
-    for (let i = 0; i < 4; i++) header.setUint8(at + i, s.charCodeAt(i));
-  };
-  tag(0, "RIFF");
-  header.setUint32(4, 36 + pcm.length, true);
-  tag(8, "WAVE");
-  tag(12, "fmt ");
-  header.setUint32(16, 16, true);
-  header.setUint16(20, 1, true); // PCM
-  header.setUint16(22, 1, true); // mono
-  header.setUint32(24, rate, true);
-  header.setUint32(28, rate * 2, true);
-  header.setUint16(32, 2, true);
-  header.setUint16(34, 16, true);
-  tag(36, "data");
-  header.setUint32(40, pcm.length, true);
-  return new Blob([header, pcm as BlobPart], { type: "audio/wav" });
+  return new Blob([wavBytes(pcm, rate)], { type: "audio/wav" });
 }
 
 /** A recording as the voice model hears it: a WAV file of 16-bit mono PCM
     at 16 kHz. The recording itself when the browser cannot decode it or it
     is too long for one request: the server then writes it out as before. */
 export async function recordingForModel(recording: Blob): Promise<Blob> {
-  if (recording.size === 0 || typeof OfflineAudioContext === "undefined") return recording;
+  const pcm = await recordingPcm(recording);
+  return pcm ? wavOf(pcm, INPUT_RATE) : recording;
+}
+
+/** The rate of the PCM `recordingPcm` answers. */
+export const RECORDING_RATE = INPUT_RATE;
+
+/** A recording as 16-bit mono PCM at 16 kHz. Null when the browser cannot
+    decode it or it is too long for one request. */
+export async function recordingPcm(recording: Blob): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (recording.size === 0 || typeof OfflineAudioContext === "undefined") return null;
   try {
     // decodeAudioData resamples to the context's rate.
     const context = new OfflineAudioContext(1, 1, INPUT_RATE);
     const audio = await context.decodeAudioData(await recording.arrayBuffer());
-    if (audio.sampleRate !== INPUT_RATE || audio.length === 0) return recording;
-    if (audio.duration > MAX_WAV_SECONDS) return recording;
+    if (audio.sampleRate !== INPUT_RATE || audio.length === 0) return null;
+    if (audio.duration > MAX_WAV_SECONDS) return null;
     const mono = new Float32Array(audio.length);
     for (let c = 0; c < audio.numberOfChannels; c++) {
       const channel = audio.getChannelData(c);
@@ -56,9 +50,9 @@ export async function recordingForModel(recording: Blob): Promise<Blob> {
       const s = Math.max(-1, Math.min(1, mono[i]));
       pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
     }
-    return wavOf(new Uint8Array(pcm.buffer), INPUT_RATE);
+    return new Uint8Array(pcm.buffer);
   } catch {
-    return recording;
+    return null;
   }
 }
 

@@ -1,5 +1,5 @@
 import { recognitionCtor } from "@/lib/voice-typing";
-import { recordingForModel } from "@/lib/voice/pcm";
+import { RECORDING_RATE, recordingPcm, wavOf } from "@/lib/voice/pcm";
 
 // Voice typing through the voice model (SPEC.md §6, voice typing). The
 // browser records what the reader says and cuts the recording at each pause;
@@ -12,6 +12,14 @@ import { recordingForModel } from "@/lib/voice/pcm";
 // provider's key, which has to stay on a server, and the app's host runs no
 // WebSocket server. A phrase is a plain request; the server opens the
 // model's session for it.
+//
+// A phrase alone is hard to hear right: "Q2 2018" with no words before it
+// is written "to 2018". So each phrase is sent with the phrases said just
+// before it as context, up to CONTEXT_SECONDS of them at the recording's
+// start, and `from` says where the new phrase begins: the server answers
+// the new words alone (lib/voice/spoken.ts). The request also names the
+// project open in the page, whose documents' titles the model leans toward
+// (lib/voice/keyterms.ts).
 //
 // Each phrase is recorded by its own MediaRecorder, so every upload is a
 // whole file. The cut falls in a silence, so no word is lost between two
@@ -96,6 +104,20 @@ const SPEECH_MIN_MS = 150;
 const LEVEL_FLOOR = 0.012;
 const OVER_NOISE = 3;
 const BITS_PER_SECOND = 32_000;
+/** How much of what was said before goes with a phrase as context. */
+const CONTEXT_SECONDS = 12;
+/** Context older than this is another thought: the phrase goes alone. */
+const CONTEXT_FRESH_MS = 30_000;
+
+/** The project open in the page ("/n/<id>", or the phone page's "?p=<id>"),
+    whose key terms the model takes; "" on a page of no project. */
+function openProject(): string {
+  if (typeof location === "undefined") return "";
+  const inPath = /^\/n\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(location.pathname)?.[1];
+  if (inPath) return inPath;
+  const inQuery = location.pathname === "/phone" ? new URLSearchParams(location.search).get("p") : null;
+  return inQuery && /^[A-Za-z0-9_-]{1,64}$/.test(inQuery) ? inQuery : "";
+}
 
 export type DictationEvents = {
   /** A phrase written out. Called in the order the phrases were said. */
@@ -125,6 +147,12 @@ export class Dictation {
   private tail: Promise<void> = Promise.resolve();
   private sending = 0;
   private abort = new AbortController();
+  // The end of what was said before, as PCM, and when it was said: the
+  // context of the next phrase. Phrases are decoded one after another, so
+  // each takes the context the phrase before it left.
+  private context16: Uint8Array<ArrayBuffer> | null = null;
+  private contextAt = 0;
+  private decoding: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly language: string,
@@ -299,13 +327,42 @@ export class Dictation {
     });
   }
 
+  /** The phrase as the request's body: with the context before it when
+      the browser decoded it, else as it was recorded. `from` is how many
+      seconds of the body are context. */
+  private body(recording: Blob): Promise<{ blob: Blob; from: number }> {
+    const saidAt = performance.now();
+    const next = this.decoding.then(async () => {
+      const pcm = await recordingPcm(recording);
+      if (!pcm) {
+        this.context16 = null;
+        return { blob: recording, from: 0 };
+      }
+      const before = this.context16 && saidAt - this.contextAt <= CONTEXT_FRESH_MS ? this.context16 : null;
+      const all = new Uint8Array(new ArrayBuffer((before?.length ?? 0) + pcm.length));
+      if (before) all.set(before, 0);
+      all.set(pcm, before?.length ?? 0);
+      // 16-bit samples: the context starts on a whole sample.
+      const keep = Math.min(all.length, CONTEXT_SECONDS * RECORDING_RATE * 2);
+      this.context16 = all.slice(all.length - keep);
+      this.contextAt = saidAt;
+      return { blob: wavOf(all, RECORDING_RATE), from: (before?.length ?? 0) / 2 / RECORDING_RATE };
+    });
+    this.decoding = next.catch(() => {});
+    return next;
+  }
+
   /** The words of one phrase; "" when nothing was said in it, null when it
       could not be written out. */
   private async write(recording: Blob): Promise<string | null> {
     try {
       // The voice model hears PCM (lib/voice/pcm.ts).
-      const blob = await recordingForModel(recording);
-      const res = await fetch(`/api/speech/transcribe?language=${encodeURIComponent(this.language)}`, {
+      const { blob, from } = await this.body(recording);
+      const query = new URLSearchParams({ language: this.language });
+      const project = openProject();
+      if (project) query.set("project", project);
+      if (from > 0) query.set("from", from.toFixed(3));
+      const res = await fetch(`/api/speech/transcribe?${query}`, {
         method: "POST",
         headers: { "Content-Type": blob.type || "audio/webm" },
         body: blob,
