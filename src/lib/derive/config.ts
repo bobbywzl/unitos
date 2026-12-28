@@ -467,6 +467,13 @@ export const GRAMMAR_MAX_OUTPUT_TOKENS = 8192; // the short reasoning and a few 
 // the same prompts, so the model is one constant.
 export const PARSE_MODEL = CLAUDE_OPUS_5_5;
 export const PARSE_EFFORT: ClaudeEffort = "high";
+// The thorough window of a URL import's passes (lib/parse/hedge.ts): the
+// passes reason at PARSE_EFFORT for this long from their start. A pass that
+// has not answered by then starts again at PARSE_QUICK_EFFORT beside the
+// first call, and the first answer is the pass's. 30 s of thorough reading,
+// then a quick answer, keeps an add of a long page near a minute.
+export const PARSE_THOROUGH_MS = 30_000;
+export const PARSE_QUICK_EFFORT: ClaudeEffort = "low";
 
 // The vision check (SPEC.md §2, lib/parse/vision-check.ts): the last pass
 // of a URL import reads pictures of the page and of the reader's rendering

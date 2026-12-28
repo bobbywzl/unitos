@@ -505,7 +505,9 @@ export async function layoutBlocks(input: {
   // The model to run on: the parse model unless a caller picks another
   // (scripts/parse-compare.ts).
   choice?: ParseModel;
-}): Promise<{ blocks: ParsedBlock[]; font?: PageFont }> {
+  // failed: the model call did not answer (an error, the time budget, an
+  // abort), so a caller with a second call (lib/parse/hedge.ts) waits for it.
+}): Promise<{ blocks: ParsedBlock[]; font?: PageFont; failed?: true }> {
   const { blocks, title, pageHtml, url, signal, choice = DEFAULT_PARSE_MODEL } = input;
   if (!(await parseConfigured(choice)) || !pageHtml || blocks.length < 3) return { blocks };
   const digest = pageDigest(pageHtml, url);
@@ -527,7 +529,7 @@ export async function layoutBlocks(input: {
   });
   if (!result.ok) {
     console.warn(`[ingest] layout pass failed, keeping blocks as they are: ${result.error}`);
-    return { blocks };
+    return { blocks, failed: true };
   }
   const { blocks: laid, applied } = applyLayoutOps(blocks, result.data);
   console.log(`[ingest] layout: ${applied} of ${result.data.ops.length} ops applied`);

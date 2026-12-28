@@ -29,13 +29,15 @@ import { auditFiguresWithJev } from "@/lib/parse/figure-audit";
 import { wallOf } from "@/lib/parse/page-kind";
 import { restoreFigures } from "@/lib/parse/figures";
 import { layoutBlocks } from "@/lib/parse/layout";
-import type { ParseModel } from "@/lib/parse/model";
+import { DEFAULT_PARSE_MODEL, QUICK_PARSE_MODEL, type ParseModel } from "@/lib/parse/model";
+import { hedgedPass } from "@/lib/parse/hedge";
+import { PARSE_THOROUGH_MS } from "@/lib/derive/config";
 import { pruneReferences } from "@/lib/parse/references";
 import { browserConfigured } from "@/lib/browser";
 import { needsBrowserRender, renderIfNeeded, type RenderReport } from "@/lib/parse/render-page";
 import { visionCheck, visionCheckPossible, type VisionCheckReport } from "@/lib/parse/vision-check";
 import { splitBlocks, splitPartCount } from "@/lib/parse/split";
-import { selectCoreBlocks, structureBlocks } from "@/lib/parse/structure";
+import { selectCore, selectCoreBlocks, structureBlocks } from "@/lib/parse/structure";
 import { fetchPage, FetchPageError, hostOf, type FetchedPage } from "@/lib/parse/fetch-page";
 import { parseFetchedPage, parseHtmlContent, resolveContentsLinks } from "@/lib/parse/url";
 import {
@@ -144,18 +146,50 @@ export async function refineUrlBlocks(
   const { deadline, pageHtml, url, choice } = opts;
   let blocks = parsed.blocks;
   let font: ParsedDocument["font"] | undefined;
+  // The thorough window (lib/parse/hedge.ts): the core pass and the layout
+  // pass share it. A caller's own choice of model runs as it is, one call
+  // per pass.
+  const thoroughUntil = Date.now() + PARSE_THOROUGH_MS;
+  const choiceOf = (speed: "thorough" | "quick") => (speed === "quick" ? QUICK_PARSE_MODEL : DEFAULT_PARSE_MODEL);
   onProgress?.("select");
   const coreSignal = modelPassSignal(deadline);
   if (coreSignal === null) console.warn("[ingest] core pass skipped: the time budget is spent");
-  else blocks = await selectCoreBlocks(blocks, parsed.title, coreSignal, choice);
+  else if (choice) blocks = await selectCoreBlocks(blocks, parsed.title, coreSignal, choice);
+  else {
+    const walked = blocks;
+    const core = await hedgedPass({
+      run: (speed, signal) => selectCore(walked, parsed.title, signal, choiceOf(speed)),
+      thoroughUntil,
+      signal: coreSignal,
+      label: "core",
+    });
+    if (core) blocks = core.value;
+  }
   onProgress?.("structure");
   const signal = modelPassSignal(deadline);
   if (signal === null) console.warn("[ingest] layout pass skipped: the time budget is spent");
-  else if (pageHtml) {
+  else if (pageHtml && choice) {
     onProgress?.("layout");
     const laid = await layoutBlocks({ blocks, title: parsed.title, pageHtml, url, signal, choice });
     blocks = laid.blocks;
     font = laid.font;
+  } else if (pageHtml) {
+    onProgress?.("layout");
+    const kept = blocks;
+    const laid = await hedgedPass({
+      run: async (speed, own) => {
+        const answer = await layoutBlocks({ blocks: kept, title: parsed.title, pageHtml, url, signal: own, choice: choiceOf(speed) });
+        return answer.failed ? null : answer;
+      },
+      thoroughUntil,
+      signal,
+      label: "layout",
+    });
+    if (laid) {
+      console.log(`[ingest] layout: the ${laid.by} call's answer`);
+      blocks = laid.value.blocks;
+      font = laid.value.font;
+    }
   } else blocks = await structureBlocks(blocks, parsed.title, signal, choice);
   // The passes reference blocks by index: a figure dropped between two
   // blocks that survived is restored (lib/parse/figures.ts restoreFigures).

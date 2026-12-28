@@ -101,6 +101,18 @@ export async function selectCoreBlocks(
   // (scripts/parse-compare.ts).
   choice: ParseModel = DEFAULT_PARSE_MODEL,
 ): Promise<ParsedBlock[]> {
+  return (await selectCore(blocks, title, signal, choice)) ?? blocks;
+}
+
+/** The core pass, with a failed model call told apart: null when the call
+    did not answer (an error, the time budget, an abort), so a caller with a
+    second call (lib/parse/hedge.ts) waits for it. */
+export async function selectCore(
+  blocks: ParsedBlock[],
+  title: string | null,
+  signal?: AbortSignal,
+  choice: ParseModel = DEFAULT_PARSE_MODEL,
+): Promise<ParsedBlock[] | null> {
   if (!(await parseConfigured(choice)) || blocks.length < 5) return blocks;
   const listed = blocks.slice(0, MAX_LISTED_BLOCKS);
 
@@ -118,7 +130,7 @@ export async function selectCoreBlocks(
   });
   if (!result.ok) {
     console.warn(`[ingest] core pass failed, keeping all blocks: ${result.error}`);
-    return blocks;
+    return null;
   }
 
   const keep = new Set<number>();
