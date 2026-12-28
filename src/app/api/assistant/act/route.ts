@@ -554,7 +554,7 @@ async function handle(req: Request, t: TFunc) {
 
   // A video frame goes to a model that reads images (SPEC.md §2): the act's
   // own when it reads them (Gemini), else Kimi K3 (pictureFeature); an SVG
-  // chart to Claude Opus 5.5, which reads the source whole (lib/derive/svg-chart.ts);
+  // chart to Claude Opus 5.6, which reads the source whole (lib/derive/svg-chart.ts);
   // a turn with the web on to Gemini with Google Search (lib/web-search.ts).
   // How hard this command runs (SPEC.md §7): the reader's choice, or Auto's
   // reading of the command (lib/assistant/depth.ts).

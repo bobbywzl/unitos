@@ -78,13 +78,13 @@ const PAGES: Page[] = [
   },
 ];
 
-// The usage page's AI section is the gateway's spend when the gateway is
-// set, else the app's own count; the layout says which.
+// The usage page's sections: the gateway's spend when the gateway is set
+// (the layout says), and Cost, the app's own record over one window.
 function usageSections(gateway: boolean): Section[] {
-  return [
-    { id: "spending", label: "admin.usageSpending" },
-    gateway ? { id: "gateway", label: "admin.gatewaySpend30" } : { id: "app", label: "admin.usageCostAll" },
-  ];
+  const sections: Section[] = [{ id: "spending", label: "admin.usageSpending" }];
+  if (gateway) sections.push({ id: "gateway", label: "admin.gatewaySpend30" });
+  sections.push({ id: "cost", label: "admin.usageCost" });
+  return sections;
 }
 
 export function AdminSidebar({ gateway }: { gateway: boolean }) {

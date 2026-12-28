@@ -5,7 +5,7 @@ import { documentPrefix, type PageName, type PrefixBlock } from "@/lib/derive/co
 // in layers, the layer that changes least first, and marks the end of each
 // for the provider's cache. A later call that opens with the same layers
 // reads them from the cache at a twentieth of the input price (Claude
-// Sonnet 5.5: $0.10 per 1M tokens read, $2 unread) and pays in full only
+// Sonnet 5.6: $0.10 per 1M tokens read, $2 unread) and pays in full only
 // for what is new.
 //
 // 1. The document: its blocks, as documentPrefix renders them. It changes
