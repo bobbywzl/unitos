@@ -64,7 +64,18 @@ export type GrokOptions = {
   /** The language the speaker most likely speaks, as a hint: the model still
       detects the language. Named for voice typing, where the reader chose it. */
   language?: string;
+  /** Words the speaker is likely to say (the project's document titles, for
+      voice typing): the model leans toward them. */
+  keyterms?: string[];
+  /** The recording opens with this many seconds heard before (voice typing
+      sends the phrase before as context): the words said in them are left
+      out of the answer. */
+  from?: number;
 };
+
+// The model's limits on key terms.
+const KEYTERMS_MAX = 100;
+const KEYTERM_MAX_CHARS = 50;
 
 /** Transcribe media bytes. Throws with the reason. */
 export async function grokTranscribe(
@@ -84,6 +95,9 @@ export async function grokTranscribe(
     form.set("language", language);
     if (FORMATS.has(language)) form.set("format", "true");
   }
+  for (const term of (opts.keyterms ?? []).filter((t) => t.length <= KEYTERM_MAX_CHARS).slice(0, KEYTERMS_MAX)) {
+    form.append("keyterm", term);
+  }
   // The file is the last field: the endpoint reads the fields before it.
   form.set("file", new Blob([bytes as BlobPart], { type: mimeType }), "media");
 
@@ -100,16 +114,16 @@ export async function grokTranscribe(
     throw new Error(reason ?? `request failed (${res.status})`);
   }
   const body: unknown = await res.json();
-  const segments = grokSegments(body);
-  if (segments.length === 0) throw new Error("no speech found");
+  const segments = grokSegments(body, opts.from);
 
   // xAI bills per second of audio; tokens do not apply.
-  const seconds = responseSchema.safeParse(body).data?.duration ?? segments[segments.length - 1].end;
+  const seconds = responseSchema.safeParse(body).data?.duration ?? segments[segments.length - 1]?.end ?? 0;
   recordUsage(
     { userId: opts.userId ?? null, feature: "transcribe", model: GROK_TRANSCRIBE_MODEL },
     { inputTokens: Math.ceil(seconds) },
     (seconds / 60) * USD_PER_MINUTE,
   );
+  if (segments.length === 0) throw new Error("no speech found");
   return segments;
 }
 
@@ -134,14 +148,19 @@ const speakerId = (n: number | undefined) => (n === undefined ? undefined : `S${
 
 /** The segments of a Grok answer: the words in runs of one voice, a run
     ending at a pause, and a long run at a sentence end. With no words, the
-    text as one segment. Throws when the answer is not a transcript. */
-export function grokSegments(body: unknown): TranscriptSegment[] {
+    text as one segment. `from`: the words said before that second are left
+    out (a word is said where its middle falls). Throws when the answer is
+    not a transcript, and when `from` is set and the words carry no times. */
+export function grokSegments(body: unknown, from = 0): TranscriptSegment[] {
   const parsed = responseSchema.safeParse(body);
   if (!parsed.success) throw new Error("output was not a transcript");
-  const { words = [], text = "", duration } = parsed.data;
-  if (words.length === 0) {
+  const { text = "", duration } = parsed.data;
+  const all = parsed.data.words ?? [];
+  if (all.length === 0) {
+    if (from > 0 && text.trim()) throw new Error("the words carry no times");
     return normalizeSegments(text.trim() ? [{ start: 0, end: duration ?? 0, text }] : []);
   }
+  const words = from > 0 ? all.filter((w) => (w.start + w.end) / 2 >= from) : all;
 
   const segments: TranscriptSegment[] = [];
   let open: TranscriptSegment | null = null;
