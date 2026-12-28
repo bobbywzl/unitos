@@ -1,4 +1,4 @@
-import { PARSE_EFFORT, PARSE_MODEL, PARSE_SPEED, type ClaudeEffort, type KimiEffort } from "@/lib/derive/config";
+import { PARSE_EFFORT, PARSE_MODEL, type ClaudeEffort, type KimiEffort } from "@/lib/derive/config";
 import { featureModelId } from "@/lib/feature-models";
 import { modelCall, modelConfigured, type ModelCall } from "@/lib/model-call";
 
@@ -30,8 +30,7 @@ export async function parseConfigured(choice: ParseModel = DEFAULT_PARSE_MODEL):
 }
 
 /** A parse pass's model, its provider options, and the id called (for the
-    usage record). The reader waits for a parse pass, so it asks for fast
-    mode (PARSE_SPEED), which only a model that has it gets. */
+    usage record). */
 export async function parseCall(choice: ParseModel = DEFAULT_PARSE_MODEL): Promise<ModelCall> {
-  return modelCall(await chosenId(choice), choice.effort, PARSE_SPEED);
+  return modelCall(await chosenId(choice), choice.effort);
 }

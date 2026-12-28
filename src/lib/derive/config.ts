@@ -450,29 +450,23 @@ export const GRAMMAR_EFFORT: KimiEffort = "low";
 export const GRAMMAR_MAX_OUTPUT_TOKENS = 8192; // the short reasoning and a few issues per paragraph
 
 // The parse passes — the URL core, structure, and layout passes (SPEC.md §2)
-// — run on Claude Opus 5.5 at max effort, the strongest reader of a page's
+// — run on Claude Opus 5.5 at high effort, the strongest reader of a page's
 // own HTML. The passes answer with ops by block index, and what the parse
 // gets wrong every later tool inherits — a heading read as a paragraph, a
 // figure row split, a caption dropped — so the parse gets the strongest
-// model at its most thorough, not the cheapest. The figure rules stay the
-// code's (lib/parse/structure.ts, layout.ts: a figure with media is never
-// dropped), whatever the model. "max" is the slowest effort: the layout
-// pass reads the page's whole HTML against the request's time budget
-// (modelPassDeadline), and a pass that outruns it is skipped and the
-// mechanical parse stands. A claude- id here runs through lib/claude.ts;
-// any other id through lib/kimi.ts (lib/model-call.ts), with the same
-// prompts, so the model is one constant.
+// model, not the cheapest. The figure rules stay the code's
+// (lib/parse/structure.ts, layout.ts: a figure with media is never
+// dropped), whatever the model. The effort was "max" until 2026-12-28: the
+// reader waits for the passes with the progress card open, and at "max" the
+// layout pass alone took 70 s of an 86 s add (9,600 output tokens, most of
+// them reasoning). "high" reasons less, so the passes answer sooner and
+// cost less. The layout pass reads the page's whole HTML against the
+// request's time budget (modelPassDeadline), and a pass that outruns it is
+// skipped and the mechanical parse stands. A claude- id here runs through
+// lib/claude.ts; any other id through lib/kimi.ts (lib/model-call.ts), with
+// the same prompts, so the model is one constant.
 export const PARSE_MODEL = CLAUDE_OPUS_5_5;
-export const PARSE_EFFORT: ClaudeEffort = "max";
-// The reader waits for the parse passes with the progress card open, and the
-// layout pass was most of that wait (70 s of an 86 s add, 9,600 output
-// tokens). The passes run in Anthropic's fast mode: the same model at the
-// same effort writes its output about twice as fast, at twice the price per
-// token. The page comes out the same. A model with no fast mode, and a call
-// fast mode refuses, run at standard speed (lib/claude.ts, json-call.ts).
-// "standard" turns it off.
-export type ClaudeSpeed = "fast" | "standard";
-export const PARSE_SPEED: ClaudeSpeed = "fast";
+export const PARSE_EFFORT: ClaudeEffort = "high";
 
 // The vision check (SPEC.md §2, lib/parse/vision-check.ts): the last pass
 // of a URL import reads pictures of the page and of the reader's rendering
