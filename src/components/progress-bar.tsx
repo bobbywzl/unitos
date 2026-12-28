@@ -10,7 +10,7 @@ import { useT } from "@/components/lang-provider";
 // function that takes more than a moment shows one: Save for offline
 // (SPEC.md §17), the voice command (SPEC.md §6).
 
-/** Where a bottom-center status sits: over the phone's bottom bar, never on
+/** Where a bottom-center status sits: over the phone's flip foot, never on
     it (the notes pill's place, BOTTOM_PILL in merge-undo.tsx), and 24 px
     off the window's foot from md up, where the bar is the rail. The
     progress bar and the one-line toasts (Saved for offline, the Ultra

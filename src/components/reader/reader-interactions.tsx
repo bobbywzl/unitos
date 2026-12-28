@@ -131,6 +131,7 @@ import { ThinkingIndicator } from "@/components/thinking";
 import { type BlockData, type Highlight, ToolSymbol } from "@/components/reader/block-view";
 import { useUnderDocsHeader } from "@/components/reader/under-docs-header";
 import { FingerSelect } from "@/components/reader/finger-select";
+import { FlipPages } from "@/components/reader/flip-pages";
 import { JottingLayer } from "@/components/reader/jotting-layer";
 import { fetchSpeakerVoices, hasReadableBlocks, ReadAloudMark, ReadAloudSpeed, useReadAloud } from "@/components/reader/read-aloud";
 import { setAudioSpeed, subscribeVoiceSpeed } from "@/lib/voice/speed";
@@ -152,6 +153,8 @@ import { DistillPage } from "@/components/reader/distill-page";
 import { ContentsMenu } from "@/components/reader/contents-menu";
 import { DocumentActionsSlot } from "@/components/reader/document-actions";
 import { TOP_ROW, TopMenuRows } from "@/components/reader/top-menu";
+import { flipFootTop, useFlip } from "@/lib/flip";
+import { usePhone } from "@/lib/use-phone";
 import { NotePicker } from "@/components/reader/note-picker";
 import { PANE_HEADER } from "@/components/reader/reader-panes";
 import type { FigureRenderInfo } from "@/components/reader/figure-capture";
@@ -4281,10 +4284,9 @@ export function ReaderInteractions({
       delete el.dataset.cardRoomBase;
     }
     const crect = container.getBoundingClientRect();
-    // On a phone the bottom bar lies over the pane's foot: the view ends at
-    // its top edge.
-    const rail = narrow ? document.querySelector<HTMLElement>('nav[data-nudge="rail"]') : null;
-    const railTop = rail && getComputedStyle(rail).position === "fixed" ? rail.getBoundingClientRect().top : Infinity;
+    // On a phone that flips, the flip foot lies over the pane's foot: the
+    // view ends at its top edge.
+    const railTop = narrow ? flipFootTop(container) : Infinity;
     const shownHeight = Math.min(crect.bottom, railTop) - crect.top;
     const tops: Record<string, number> = {};
     const docks: Record<string, { left: number; width: number }> = {};
@@ -5643,10 +5645,9 @@ export function ReaderInteractions({
     if (!container || !el) return;
     let bottom = el.getBoundingClientRect().bottom;
     for (const child of el.children) bottom = Math.max(bottom, child.getBoundingClientRect().bottom);
-    // On a phone the bottom bar lies over the pane's foot: the view ends at
-    // its top edge.
-    const rail = document.querySelector<HTMLElement>('nav[data-nudge="rail"]');
-    const railTop = rail && getComputedStyle(rail).position === "fixed" ? rail.getBoundingClientRect().top : Infinity;
+    // On a phone that flips, the flip foot lies over the pane's foot: the
+    // view ends at its top edge.
+    const railTop = flipFootTop(container);
     const overflow = Math.ceil(bottom - Math.min(container.getBoundingClientRect().bottom, railTop) + 20);
     // The page editor under the words (SPEC.md §29): the toolbox stands
     // above the words whenever the room above holds it, so it covers lines
@@ -10819,9 +10820,20 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         )}
       </Presence>
   );
-  // Below md, outside a split view, Contents is a row of the top menu
+  // Below md, outside a split view, Contents is a tile of the phone menu
   // (top-menu.tsx), so a phone's band holds Read aloud alone.
   const inTopMenu = !split && !transcript && !embedded;
+  // Below md the reader flips (flip-pages.tsx) unless the reader picked
+  // Scroll in the phone menu. Not a split pane, a transcript, or a layer:
+  // each is a short pane beside something else. Not under the extract page
+  // or a conversation, which take the pane.
+  const phone = usePhone();
+  const flipPick = useFlip();
+  const flips = phone && flipPick && inTopMenu && !paneCovered;
+  // The pane's own controls show at rest on a phone only while one is in
+  // use (globals.css, [data-pane-busy]): Read aloud picking or reading, edit
+  // mode, a pending link's banner.
+  const paneBusy = readPick || readAloud.state !== "idle" || editMode || Boolean(pickHere);
   // The article menu: the Contents button (SPEC.md §26) and the list it
   // opens — the article's parts, each a jump to its block. In Normal view it
   // floats at the top left of the pane and stays there as the article
@@ -11264,6 +11276,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
       // and the page moves left by --docs-shift (SPEC.md §29). An import
       // keeps the notes tray open (lib/reading-position.ts).
       data-page-editor={richText ? "" : undefined}
+      data-pane-busy={paneBusy ? "" : undefined}
       data-import={richText?.imported ? "" : undefined}
       data-docs-shift={richText && docsShift > 0 ? "" : undefined}
       // The column moves left to make room for a side card (SPEC.md §6, globals.css).
@@ -11346,7 +11359,8 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
       >
       <div className="absolute top-0 right-4 left-4 flex flex-col items-end gap-2">
       <div
-        // Below md the Contents button is in the top menu: the row takes the band's whole width.
+        // Below md the Contents button is in the phone menu: the row takes the band's whole width.
+        data-pane-controls
         className={`pointer-events-auto flex max-w-[calc(100%-7rem)] flex-wrap-reverse items-center justify-end gap-2 rounded-full max-sm:gap-1.5 [&>*]:shrink-0${inTopMenu ? " max-md:max-w-full" : ""}`}
         data-nudge={!split && !transcript ? "tools" : undefined}
       >
@@ -13343,6 +13357,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
       {/* The finger selection (SPEC.md §33): a finger drawn along a line
           selects its words; the toolbar opens when it lifts. */}
       {!embedded && <FingerSelect container={containerRef} />}
+      {flips && <FlipPages container={containerRef} paused={readPick} />}
       {!embedded && (
         <JottingLayer
           key={`${notebookId}:${documentId}`}

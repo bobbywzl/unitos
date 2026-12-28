@@ -314,7 +314,7 @@ export function ReaderPanes({
   const router = useRouter();
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  // Below md the views are rows of the bottom bar's More menu
+  // Below md the views are rows of the phone menu
   // (workspace.tsx, data-reader-view-slot): floating, the Reader view button
   // stood on the article's bottom-left lines.
   const phone = usePhone();
@@ -460,7 +460,7 @@ export function ReaderPanes({
   }
 
   // One row per view: the menu's rows, and below md the rows of the bar's
-  // More menu (workspace.tsx), which holds them in its slot.
+  // phone menu (top-menu.tsx), which holds them in its slot.
   const viewRows = views.map((kind) => (
     <button
       key={kind}
@@ -482,7 +482,7 @@ export function ReaderPanes({
   // Show the outline at the canvas's top-left. While the menu is open it
   // stands at z-40, the layer of the app's menus (docs/css/layer.css), over
   // the page editor's header, which a short reader brings under the menu.
-  // Below md its rows stand in the bar's More menu instead (inBar).
+  // Below md its rows stand in the phone menu instead (inBar).
   const viewControl = (
     <div
       ref={menuRef}
@@ -527,7 +527,7 @@ export function ReaderPanes({
         >
           {viewRows}
           {/* Reader view holds only views. Feedback is in the guide's head
-              (?) at md and up, and a row of the bar's More menu below md. */}
+              (?) at md and up, and a tile of the phone menu below md. */}
         </div>
       )}
       </Presence>

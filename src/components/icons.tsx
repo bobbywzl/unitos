@@ -117,7 +117,7 @@ export function FolderIcon(props: IconProps) {
   );
 }
 
-// Share (the top menu's row): a person and a plus.
+// Share (the phone menu's tile): a person and a plus.
 export function ShareIcon(props: IconProps) {
   return (
     <Icon {...props}>
@@ -129,7 +129,7 @@ export function ShareIcon(props: IconProps) {
   );
 }
 
-// The top menu (reader/top-menu.tsx): three lines.
+// The phone menu (reader/top-menu.tsx): three lines.
 export function MenuIcon(props: IconProps) {
   return (
     <Icon {...props}>

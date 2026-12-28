@@ -297,7 +297,7 @@ export function DocumentBar({
     setAddFolder(folderId);
     setDialog(true);
   }
-  // Below md the + is the Add row of the top menu (top-menu.tsx).
+  // Below md the + is the Add tile of the phone menu (top-menu.tsx).
   const phone = usePhone();
   useEffect(() => {
     const onOpen = () => {

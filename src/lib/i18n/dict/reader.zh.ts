@@ -53,6 +53,8 @@ export const zh: Record<keyof typeof en, string> = {
   readDocument: "朗读",
   readPick: "点击一个词",
   readPickTouch: "轻点一个词",
+  flipBack: "上一屏",
+  flipNext: "下一屏",
   readSpeed: "速度",
   readPause: "暂停",
   readResume: "继续",
