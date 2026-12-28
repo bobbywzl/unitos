@@ -490,7 +490,7 @@ export function AddDocumentDialog({
 
         {phase ? (
           <div className="flex min-h-[220px] flex-1 items-center justify-center">
-            <IngestProgress inline fileLabel={phase.fileLabel} steps={phase.steps} />
+            <IngestProgress inline fileLabel={phase.fileLabel} steps={phase.steps} game />
           </div>
         ) : (
           <>

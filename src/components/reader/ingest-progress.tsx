@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CheckIcon, SpinnerIcon, StopIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
+import { BlockGame } from "@/components/reader/block-game";
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
 
 export type IngestStepStatus = "pending" | "active" | "done";
@@ -262,6 +263,7 @@ export function IngestProgress({
   inline = false,
   startedAt,
   onStop,
+  game = false,
 }: {
   // What the work is on; empty where the page already says it.
   fileLabel: string;
@@ -272,6 +274,8 @@ export function IngestProgress({
   // When the work started, for the elapsed time beside the step count; absent,
   // the card's own mount.
   startedAt?: number;
+  // The block game under the steps while the work runs (a running add).
+  game?: boolean;
 }) {
   const t = useT();
   const [mountedAt] = useState(() => Date.now());
@@ -359,6 +363,7 @@ export function IngestProgress({
           );
         })}
       </ul>
+      {game && !complete && <BlockGame />}
     </div>
   );
 }

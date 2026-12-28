@@ -1101,6 +1101,7 @@ export function UploadAssistant({
                 steps={steps}
                 startedAt={addStartedAt}
                 onStop={canStop ? stopAdd : undefined}
+                game
               />
             )}
           </div>
