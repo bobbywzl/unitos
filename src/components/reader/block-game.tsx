@@ -19,7 +19,8 @@ import {
   type Piece,
 } from "@/lib/block-game";
 
-// The block game under the progress card of a running add (SPEC.md §15).
+// The block game: a card of its own under the progress card of a running add
+// (SPEC.md §15).
 // Rules in lib/block-game.ts; this file draws them on a canvas in the theme's
 // own colors, with the effects: a glow on the falling piece, a trail on a
 // drop, a flash, sparks, a shake, and rising points on a cleared row.
@@ -465,7 +466,7 @@ export function BlockGame() {
   }, []);
 
   return (
-    <div className="mt-4 flex flex-col items-center gap-2">
+    <div className="flex w-[380px] max-w-full flex-col items-center gap-2 rounded-[24px] bg-card p-4 shadow-float">
       <canvas
         ref={canvasRef}
         role="img"
