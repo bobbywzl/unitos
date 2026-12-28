@@ -19,6 +19,7 @@ import {
   STITCH_SELECT_MODEL,
   STARTER_MODEL,
   INTENT_MODEL,
+  STRUCTURE_MODEL,
   SUGGEST_MODEL,
   SVG_CHART_MODEL,
   VISION_MODEL,
@@ -73,6 +74,7 @@ export type Feature =
   | "suggest"
   | "starter"
   | "intent"
+  | "structure"
   | "conversation-title"
   | "link-title"
   | "feedback"
@@ -118,6 +120,7 @@ export const FEATURE_DEFAULTS: Record<Feature, string> = {
   suggest: SUGGEST_MODEL,
   starter: STARTER_MODEL,
   intent: INTENT_MODEL,
+  structure: STRUCTURE_MODEL,
   "conversation-title": CONVERSATION_TITLE_MODEL,
   "link-title": LINK_TITLE_MODEL,
   feedback: FEEDBACK_REPLY_MODEL,
@@ -176,6 +179,7 @@ export const FEATURE_ORDER: Feature[] = [
   "suggest",
   "starter",
   "intent",
+  "structure",
   "conversation-title",
   "link-title",
   "feedback",

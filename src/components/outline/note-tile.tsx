@@ -118,7 +118,8 @@ export function NoteTile({
   const surface = [
     "note-tile group/tile relative flex flex-col overflow-hidden rounded-2xl bg-card p-3.5 text-left shadow-soft",
     pending && !lifted ? "opacity-85" : "",
-    isMergeTarget ? "outline-2 outline-sage-500" : isSelected ? "outline-2 outline-clay-300" : "",
+    // A pinned note carries a border in the pin's own orange (SPEC.md §6).
+    isMergeTarget ? "outline-2 outline-sage-500" : isSelected ? "outline-2 outline-clay-300" : note.pinned ? "outline-2 outline-clay" : "",
     absorbed ? "note-absorb note-merged" : "",
   ]
     .filter(Boolean)

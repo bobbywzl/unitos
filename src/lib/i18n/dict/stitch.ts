@@ -42,6 +42,14 @@ export const en = {
   stitchSuggestConnect: "Link the passages that answer…",
   stitchSuggestSynthesis: "Write one page that combines what they say about…",
   stitchSuggestRemove: "Remove the weak links",
+  stitchSuggestTree: "Show as a tree",
+  stitchSuggestGroups: "Group by topic",
+  // A command that changed the graph's structure (SPEC.md §22): the reply.
+  structureTree: "The graph is a tree.",
+  structureGroups: "The graph is in {n} groups.",
+  structureGrid: "The graph is a grid.",
+  structureNoGroups: "No links to group by. Say how to group: “group by topic”.",
+  undone: "Undone",
   stitchLinksMade1: "{n} link proposed, between the documents read. Accept it under Recommended links.",
   stitchLinksMadeN: "{n} links proposed, between the documents read. Accept them under Recommended links.",
   // Added to a reply when the model wanted to make links and the command named none.

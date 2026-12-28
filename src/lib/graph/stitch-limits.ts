@@ -34,5 +34,6 @@ export const STITCH_LINK_QUOTE_MAX = 90;
 /** The annotations and the notes of the project the answer pass is shown,
     newest first, when a command names links: what a link may end on. */
 export const STITCH_NOTE_LIST_MAX = 60;
-/** The characters of an annotation's or a note's own words in its line. */
-export const STITCH_NOTE_TEXT_MAX = 240;
+/** The characters of an annotation's or a note's own words in its line.
+    Long enough for a reader's whole note: a note cut short is misread. */
+export const STITCH_NOTE_TEXT_MAX = 600;

@@ -789,6 +789,24 @@ model DocLink {
   @@index([toNoteId])
 }
 
+// What an Undo in the graph puts back (SPEC.md §13, lib/undo.ts): one row
+// per action on links, written by the route that ran the action. kind:
+// "LINK_REMOVE" (payload: the removed link whole, with its replies),
+// "LINK_ACCEPT" (payload: the link's id and what Accept changed), or
+// "LINKS_MADE" (payload: the ids of the recommended links one command of the
+// assistant made). The account that ran the action undoes it, once
+// (undoneAt). The daily cron deletes rows older than 30 days.
+model UndoEntry {
+  id        String    @id @default(cuid())
+  userId    String?
+  kind      String
+  payload   Json
+  createdAt DateTime  @default(now())
+  undoneAt  DateTime?
+
+  @@index([createdAt])
+}
+
 // A recommended link from a mention (SPEC.md §13) that the reader dismissed,
 // or accepted and then removed: the same annotation or note never proposes
 // the same document again.

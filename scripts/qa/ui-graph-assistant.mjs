@@ -51,7 +51,7 @@ if (await region.locator('[data-track="stitch-expand"] span').count()) {
 // The box with the keys and nothing typed: the commands to start from.
 await box.click();
 const chips = await region.locator('[data-track^="stitch-suggest"]').allInnerTexts();
-check("an empty box with the keys shows the commands", chips.length === 5 && /Remove the weak links/.test(chips[4]), chips.join(" | "));
+check("an empty box with the keys shows the commands", chips.length === 7 && /Remove the weak links/.test(chips[4]) && /Group by topic/.test(chips[6]), chips.join(" | "));
 await page.waitForTimeout(500);
 await shot("2-commands");
 

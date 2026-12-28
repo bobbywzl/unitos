@@ -97,6 +97,7 @@ export default async function AdminGatewayPage() {
     suggest: t("admin.featSuggest"),
     starter: t("admin.featStarter"),
     intent: t("admin.featIntent"),
+    structure: t("admin.featStructure"),
     "conversation-title": t("admin.featConversationTitle"),
     "link-title": t("admin.featLinkTitle"),
     feedback: t("admin.featFeedback"),

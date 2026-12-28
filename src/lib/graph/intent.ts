@@ -12,6 +12,11 @@
 // (lib/prompts/intent.ts), one more word in the dictionary, and one more
 // icon in the box.
 
+import { namesLinks } from "@/lib/graph/link-words";
+import { ruleStructure } from "@/lib/graph/structure-command";
+
+export { namesLinks };
+
 export const INTENTS = ["ask", "task"] as const;
 export type Intent = (typeof INTENTS)[number];
 
@@ -19,30 +24,6 @@ export type Intent = (typeof INTENTS)[number];
 export const INTENT_MAX_CHARS = 600;
 /** Under this many characters the model is not asked: the rules answer. */
 export const INTENT_MIN_CHARS = 8;
-
-// The words that ask for links, in the languages a command is most often
-// typed in. A link is stored only when the model says the command asks for
-// links AND the reader's own words name one: the model's reading alone is
-// not enough to put links in the project. The list is wide on the verbs for
-// linking and leaves out words a command to extract uses ("related to",
-// "about the relation between").
-const LINK_WORDS: RegExp[] = [
-  /\b(?:inter|hyper)?link(?:s|ed|ing)?\b/i,
-  /\bconnect(?:s|ed|ing|ion|ions)?\b/i,
-  /\bcross[-\s]?referenc(?:e|es|ed|ing)\b/i,
-  /\btie\b[^.?!\n]{0,60}\btogether\b/i,
-  /链接|連結|连接|連接|关联|關聯|串联|串聯|连起来|連起來|联系起来|聯繫起來/,
-  /\b(?:enlaza\w*|enlace\w*|vincul\w*|conect\w*)/i, // es, pt
-  /\b(?:relie\w*|lien|liens|lier|connecte\w*)\b/i, // fr
-  /\b(?:verkn(?:ü|ue)pf\w*|verbind\w*|verlink\w*)/i, // de
-  /リンク|関連付け|結びつけ|つなげ|つなぐ/, // ja
-  /링크|연결/, // ko
-];
-
-/** The text names a link: one of the words that ask for links is in it. */
-export function namesLinks(text: string): boolean {
-  return LINK_WORDS.some((rx) => rx.test(text));
-}
 
 // The words that ask the assistant to write a page: a verb of making, then
 // a thing that is written.
@@ -68,6 +49,8 @@ const QUESTION_END = /[?？]\s*$|[吗呢]\s*$/;
 export function ruleIntent(text: string): { intent: Intent; sure: boolean } {
   const words = text.trim();
   if (!words) return { intent: "ask", sure: false };
+  // A command that changes the graph's structure ("show this as a tree").
+  if (ruleStructure(words)) return { intent: "task", sure: true };
   const question = QUESTION_END.test(words) || QUESTION_OPEN.test(words) || QUESTION_OPEN_ZH.test(words);
   const makes = namesLinks(words) || PAGE_WORDS.some((rx) => rx.test(words)) || CHANGE_WORDS.some((rx) => rx.test(words));
   // "What links these two reports?" has a word for linking and is a

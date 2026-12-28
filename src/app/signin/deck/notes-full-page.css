@@ -1,8 +1,8 @@
-/* Notes full page frame: keyframes copied from the design file (12 s loop). */
+/* Notes full page frame: keyframes copied from the design file (12 s loop); the cursor's stops (si-c-cur) are the measured centers of Stacked and Undo, at the deck's fixed stage size. */
 @keyframes si-c-seg { 0%,30% { transform: translateX(0); } 34%,100% { transform: translateX(100%); } }
 @keyframes si-c-cols { 0%,32% { opacity: 1; } 36%,100% { opacity: 0; } }
 @keyframes si-c-rows { 0%,34% { opacity: 0; } 38%,100% { opacity: 1; } }
-@keyframes si-c-cur { 0%,6% { transform: translate(22%, 40%); } 14%,18% { transform: translate(52%, 40%); } 28%,34% { transform: translate(84%, 6%); } 40%,44% { transform: translate(50%, 44%); } 58%,66% { transform: translate(50%, 22%); } 72%,100% { transform: translate(58%, 90%); } }
+@keyframes si-c-cur { 0%,6% { transform: translate(22%, 40%); } 14%,18% { transform: translate(52%, 40%); } 28%,34% { transform: translate(80.9%, 3.3%); } 40%,44% { transform: translate(50%, 44%); } 58%,66% { transform: translate(50%, 30%); } 72%,100% { transform: translate(58.7%, 92.8%); } }
 @keyframes si-c-held { 0%,42% { transform: none; box-shadow: 0 6px 18px rgba(46,43,37,0.1); opacity: 1; } 45% { transform: scale(0.985); box-shadow: 0 2px 6px rgba(46,43,37,0.12); } 48% { transform: scale(1.03) rotate(-1.5deg); box-shadow: 0 22px 44px rgba(46,43,37,0.3); } 58%,66% { transform: translateY(-92%) scale(1.03) rotate(-1.5deg); box-shadow: 0 22px 44px rgba(46,43,37,0.3); opacity: 1; } 71%,100% { transform: translateY(-96%) scale(0.5); opacity: 0; box-shadow: none; } }
 @keyframes si-c-ring { 0%,57% { stroke-dashoffset: 100; opacity: 0; } 58% { stroke-dashoffset: 100; opacity: 1; } 66% { stroke-dashoffset: 0; opacity: 1; } 69%,100% { stroke-dashoffset: 0; opacity: 0; } }
 @keyframes si-c-bloom { 0%,68% { transform: none; } 71% { transform: scale(1.025); } 75%,100% { transform: none; } }

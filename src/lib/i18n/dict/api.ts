@@ -34,6 +34,8 @@ export const en = {
   blockNotInDocument: "Block not found in this document",
   blockNotInTargetDocument: "Block not found in the target document",
   linkNotFound: "Link not found",
+  undoNotPossible: "This can no longer be undone.",
+  undoDone: "Already undone.",
   videoNotFound: "Video not found",
   uploadNotFound: "Upload not found",
   feedbackNotFound: "Feedback not found",

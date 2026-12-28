@@ -1,1104 +1,384 @@
-import "./reader.css";
+"use client";
 
-// The Reader frame of the sign-in deck: a selection in the abstract, Simplify, Visualize, and an assistant command, one 18 s loop. Timing comes from the si-r-* keyframes in reader.css, copied from the design file.
+import { useReducer, useRef } from "react";
+import { PaperPage, SENTENCE } from "./paper";
+import { KIND, KindCard, Thinking, ThreeWays, TourBar, TourCursor, TourStage, useTour, type Director, type KindKey } from "./tour";
 
-const dots = (name: string) => (
-  <div
-    className="si-r-think"
-    style={{ animation: `${name} 18s linear infinite` }}
-  >
-    <span className="si-r-dot" />
-    <span className="si-r-dot" />
-    <span className="si-r-dot" />
-  </div>
-);
+// The Reader screen of the tour: the cursor drags over a sentence of the
+// abstract, the AI toolbar opens under it, and the cursor presses the tools
+// one by one. Each tool's card opens at the right, as in the app, and the
+// card before it folds to its head: Simplify, Explain, Analyze, Visualize (a press on
+// the picture opens it large, a press on its cross closes it), Comment
+// (typed), and the assistant (a question typed in the command box, then
+// Run). The selection follows the cursor's tip word by word, and every
+// press lands on the button it names (tour.tsx).
 
-const gem = (size: number) => (
-  <svg width={size} height={size} viewBox="0 0 24 24">
-    <path
-      d="M7 4h10l4.5 5.5L12 21 2.5 9.5Z"
-      fill="#1a1713"
-      stroke="#d6b26a"
-      strokeWidth="2"
-    />
-  </svg>
-);
+const WORDS = SENTENCE.split(" ");
+const TOOLS: KindKey[] = ["simplify", "explain", "analyze", "visualize", "comment"];
+const QUESTION = "What changes without recurrence?";
+const COMMENT = "Compare with the RNN baseline in section 2.";
 
-const spark = (size: number) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="#c67139">
+const ANSWERS: Record<"simplify" | "explain" | "analyze" | "assistant", string[]> = {
+  simplify: ["We built a new, simpler model and named it the Transformer.", "It relates the words of a sentence using attention only."],
+  explain: ["Earlier models read a sentence in order, or through a sliding window.", "Here each word looks at every other word directly."],
+  analyze: ["The claim: attention alone is enough to translate.", "The proof comes later: 28.4 BLEU, at less training cost."],
+  assistant: ["Training runs in parallel: no step waits for the one before it.", "A link between two far words takes one step, not many."],
+};
+
+type Card = { kind: KindKey; thinking: boolean; lines: number; text: string };
+type State = {
+  selected: number; // words of the sentence under the selection
+  toolbar: boolean;
+  pressed: KindKey | "run" | "ask" | null;
+  used: KindKey[];
+  cards: Card[];
+  ask: string; // the words typed in the command box
+  viewer: boolean; // the visualization, opened large
+  saved: boolean; // the comment, saved
+  mark: KindKey | null; // the kind whose color the sentence carries
+};
+
+const FIRST: State = {
+  selected: 0,
+  toolbar: false,
+  pressed: null,
+  used: [],
+  cards: [],
+  ask: "",
+  viewer: false,
+  saved: false,
+  mark: null,
+};
+
+// The screen as it ends: every card made, the last one open.
+const LAST: State = {
+  ...FIRST,
+  used: ["simplify", "explain", "analyze", "visualize", "comment"],
+  cards: [
+    { kind: "simplify", thinking: false, lines: 2, text: "" },
+    { kind: "explain", thinking: false, lines: 2, text: "" },
+    { kind: "analyze", thinking: false, lines: 2, text: "" },
+    { kind: "visualize", thinking: false, lines: 1, text: "" },
+    { kind: "comment", thinking: false, lines: 1, text: COMMENT },
+    { kind: "assistant", thinking: false, lines: 2, text: "" },
+  ],
+  saved: true,
+  mark: "assistant",
+};
+
+type Patch = Partial<State> | ((s: State) => Partial<State>);
+const reduce = (s: State, p: Patch): State => ({ ...s, ...(typeof p === "function" ? p(s) : p) });
+
+const spark = (
+  <svg width="10" height="10" viewBox="0 0 24 24" fill="#c67139">
     <path d="M11 4l1.7 4.3L17 10l-4.3 1.7L11 16l-1.7-4.3L5 10l4.3-1.7L11 4Zm7 9 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9L18 13Z" />
   </svg>
 );
+const gem = (
+  <svg width="9" height="9" viewBox="0 0 24 24">
+    <path d="M7 4h10l4.5 5.5L12 21 2.5 9.5Z" fill="#1a1713" stroke="#d6b26a" strokeWidth="2" />
+  </svg>
+);
 
-const cardShadow = "0 14px 34px rgba(46,43,37,0.18), inset 0 0 0 1px #e8dfd0";
+export function ReaderFrame({ active, onDone }: { active: boolean; onDone: () => void }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const cursor = useRef<HTMLDivElement>(null);
+  const [s, set] = useReducer(reduce, FIRST);
 
-export function ReaderFrame() {
-  return (
-    <div
-      className="si-r-frame"
-      data-screen-label="Reader"
+  const script = async (d: Director) => {
+    // A tool's card: it opens thinking, then its lines arrive one by one.
+    const answer = async (kind: KindKey, lines: number) => {
+      set((p) => ({ cards: [...p.cards, { kind, thinking: true, lines: 0, text: "" }], mark: kind }));
+      await d.sleep(850);
+      for (let n = 1; n <= lines; n++) {
+        set((p) => ({ cards: p.cards.map((c) => (c.kind === kind ? { ...c, thinking: false, lines: n } : c)) }));
+        await d.sleep(380);
+      }
+    };
+    const tool = async (kind: KindKey) => {
+      await d.press(`tool-${kind}`, {}, () => set({ pressed: kind }));
+      set((p) => ({ pressed: null, used: [...p.used, kind] }));
+    };
+
+    await d.sleep(500);
+
+    // Drag over the sentence: the selection is every word before the tip.
+    await d.move("w-0", { ax: 0, ay: 0.55 });
+    await d.sleep(160);
+    d.hold(true);
+    const words = WORDS.map((_, i) => d.box(`w-${i}`));
+    await d.move("w-last", { ax: 1, ay: 0.55, ms: 1250 }, (p) => {
+      let n = 0;
+      words.forEach((b, i) => {
+        if (b && (b.bottom <= p.y || (b.top <= p.y && b.left < p.x))) n = i + 1;
+      });
+      set((prev) => (prev.selected === n ? {} : { selected: n }));
+    });
+    set({ selected: WORDS.length });
+    d.hold(false);
+    await d.sleep(260);
+    set({ toolbar: true });
+    await d.drawn();
+    await d.sleep(520);
+
+    // Simplify, Explain, Analyze: a press, the card, its lines.
+    await tool("simplify");
+    await answer("simplify", 2);
+    await d.sleep(950);
+    await tool("explain");
+    await answer("explain", 2);
+    await d.sleep(950);
+    await tool("analyze");
+    await answer("analyze", 2);
+    await d.sleep(950);
+
+    // Visualize: the picture, then a press on it opens it large.
+    await tool("visualize");
+    await answer("visualize", 1);
+    await d.sleep(700);
+    await d.press("viz", {}, () => set({ viewer: true }));
+    await d.sleep(1900);
+    await d.press("viz-close", {}, () => set({ viewer: false }));
+    await d.sleep(450);
+
+    // Comment: typed in its card, then Save.
+    await tool("comment");
+    set((p) => ({ cards: [...p.cards, { kind: "comment", thinking: false, lines: 1, text: "" }], mark: "comment" }));
+    await d.drawn();
+    await d.sleep(250);
+    await d.type(COMMENT, (text) => set((p) => ({ cards: p.cards.map((c) => (c.kind === "comment" ? { ...c, text } : c)) })), 30);
+    await d.sleep(200);
+    await d.press("comment-save", {}, () => set({ saved: true }));
+    await d.sleep(700);
+
+    // The assistant: a question in the command box, then Run.
+    await d.press("ask-box", { ax: 0.3 }, () => set({ pressed: "ask" }));
+    await d.type(QUESTION, (ask) => set({ ask }), 34);
+    await d.sleep(220);
+    await d.press("run", {}, () => set({ pressed: "run" }));
+    set({ pressed: null, ask: "" });
+    await answer("assistant", 2);
+    await d.sleep(1500);
+  };
+
+  useTour(active, stage, cursor, script, () => set(FIRST), () => set(LAST), onDone);
+
+  const open = s.cards.length - 1;
+  const markColor = s.mark ? KIND[s.mark].color : null;
+  const sentence = (
+    <span>
+      {WORDS.map((w, i) => (
+        <span
+          key={i}
+          data-t={i === WORDS.length - 1 ? "w-last" : `w-${i}`}
+          style={{
+            backgroundColor:
+              i < s.selected ? "#d5ccff" : markColor ? `color-mix(in srgb, ${markColor} 26%, transparent)` : "transparent",
+            transition: "background-color 220ms",
+          }}
+        >
+          {w}
+          {i < WORDS.length - 1 ? " " : ""}
+        </span>
+      ))}
+    </span>
+  );
+
+  const toolbar = s.toolbar ? (
+    <span
+      className="si-t-pop"
+      data-t="toolbar"
       style={{
-        flex: "0 0 100%",
-        minWidth: 0,
-        scrollSnapAlign: "start",
-        fontFamily: "var(--font-figtree), system-ui, sans-serif",
+        position: "absolute",
+        left: 0,
+        right: -6,
+        top: "100%",
+        marginTop: 7,
+        zIndex: 5,
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+        borderRadius: 16,
+        background: "#ffffff",
+        padding: 8,
+        fontSize: 10.5,
+        boxShadow: "0 14px 34px rgba(46,43,37,0.22), inset 0 0 0 1px #e8dfd0",
       }}
     >
-      <div
-        style={{
-          position: "relative",
-          aspectRatio: "16 / 10",
-          overflow: "hidden",
-          borderRadius: 14,
-          background: "#f7f2e9",
-          color: "#201e1d",
-          fontSize: 11.5,
-          lineHeight: 1.55,
-          boxShadow: "inset 0 0 0 1px rgba(32,30,29,0.08)",
-        }}
-      >
-        {/* top bar */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            height: 32,
-            padding: "0 12px",
-            background: "#ffffff",
-            borderBottom: "1px solid #e8dfd0",
-            fontSize: 10.5,
-          }}
-        >
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              borderRadius: 9999,
-              background: "#f1ebe0",
-              padding: "3px 9px",
-              fontWeight: 700,
-              color: "#645c50",
-            }}
-          >
-            Contents{" "}
-            <svg
-              width="9"
-              height="9"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </span>
-          <span
-            style={{
-              borderRadius: 9999,
-              background: "#201e1d",
-              color: "#f5ead8",
-              padding: "3px 10px",
-              fontWeight: 700,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            Attention Is All You Need
-          </span>
-          <span
-            style={{
-              borderRadius: 9999,
-              padding: "3px 10px",
-              color: "#82796a",
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            Neural Machine Translation…
-          </span>
-          <span
-            style={{
-              marginLeft: "auto",
-              display: "flex",
-              width: 22,
-              height: 22,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 9999,
-              color: "#645c50",
-            }}
-          >
-            <svg
-              width="11"
-              height="11"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <path d="m21 21-4.3-4.3" />
-            </svg>
-          </span>
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              borderRadius: 9999,
-              padding: "3px 10px",
-              fontWeight: 700,
-              color: "#645c50",
-              boxShadow: "inset 0 0 0 1px #e8dfd0",
-            }}
-          >
-            <svg
-              width="9"
-              height="9"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M10 7H6a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h2v2a2 2 0 0 1-2 2m14-11h-4a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h2v2a2 2 0 0 1-2 2" />
-            </svg>
-            Extract
-          </span>
-          <span
-            style={{
-              borderRadius: 9999,
-              padding: "3px 10px",
-              fontWeight: 700,
-              color: "#645c50",
-              boxShadow: "inset 0 0 0 1px #e8dfd0",
-            }}
-          >
-            Notes
-          </span>
-        </div>
-
-        {/* the article */}
-        <div
-          style={{
-            position: "absolute",
-            left: 0,
-            top: 32,
-            bottom: 0,
-            width: "60%",
-            padding: "16px 22px",
-            overflow: "hidden",
-          }}
-        >
-          <p
-            style={{
-              margin: 0,
-              fontFamily:
-                "var(--font-caprasimo), var(--font-figtree), system-ui, sans-serif",
-              fontSize: 18,
-              color: "#2e2b25",
-            }}
-          >
-            Attention Is All You Need
-          </p>
-          <p
-            style={{
-              margin: "6px 0 0",
-              fontSize: 9,
-              fontWeight: 700,
-              letterSpacing: "0.1em",
-              textTransform: "uppercase",
-              color: "#82796a",
-            }}
-          >
-            Abstract
-          </p>
-          <p
-            style={{
-              position: "relative",
-              margin: "6px 0 0",
-              color: "#474238",
-            }}
-          >
-            The dominant sequence transduction models are based on complex
-            recurrent or convolutional neural networks that include an encoder
-            and a decoder.{" "}
-            <span
-              style={{
-                borderRadius: 2,
-                backgroundImage:
-                  "linear-gradient(#f6e3a8, #f6e3a8), linear-gradient(#dcd0ff, #dcd0ff)",
-                backgroundRepeat: "no-repeat",
-                backgroundSize: "0% 100%, 0% 100%",
-                animation: "si-r-sel 18s linear infinite",
-              }}
-            >
-              We propose a new simple network architecture, the Transformer,
-              based solely on attention mechanisms, dispensing with recurrence
-              and convolutions entirely.
-            </span>
-            {/* highlight colors: a bubble right above the popover */}
-            <span
-              style={{
-                position: "absolute",
-                left: 0,
-                bottom: -36,
-                display: "flex",
-                gap: 6,
-                borderRadius: 9999,
-                background: "#ffffff",
-                padding: "5px 8px",
-                boxShadow: "0 8px 24px rgba(46,43,37,0.18)",
-                animation: "si-r-pop 18s linear infinite",
-              }}
-            >
-              <span
-                style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 9999,
-                  background: "#c67139",
-                }}
-              />
-              <span
-                style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 9999,
-                  background: "#7a8a5e",
-                }}
-              />
-              <span
-                style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 9999,
-                  background: "#d9a83a",
-                }}
-              />
-              <span
-                style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 9999,
-                  background: "#8a6a9a",
-                }}
-              />
-            </span>
-            {/* the selection popover: the assistant's command box, then the kind's tools */}
-            <span
-              style={{
-                position: "absolute",
-                left: 0,
-                right: -6,
-                bottom: -104,
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-                borderRadius: 16,
-                background: "#ffffff",
-                padding: 8,
-                fontSize: 10.5,
-                boxShadow: "0 14px 34px rgba(46,43,37,0.2)",
-                animation: "si-r-pop 18s linear infinite",
-              }}
-            >
-              <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    fontWeight: 700,
-                    color: "#2e2b25",
-                  }}
-                >
-                  {spark(10)}
-                  Assistant
-                </span>
-                <span
-                  style={{
-                    position: "relative",
-                    flex: 1,
-                    borderRadius: 9999,
-                    background: "#f1ebe0",
-                    padding: "4px 10px",
-                    color: "#2e2b25",
-                    overflow: "hidden",
-                    whiteSpace: "nowrap",
-                    animation: "si-r-box 18s linear infinite",
-                  }}
-                >
-                  <span
-                    style={{
-                      position: "absolute",
-                      left: 10,
-                      color: "#a29682",
-                      animation: "si-r-ph 18s linear infinite",
-                    }}
-                  >
-                    Tell the assistant what to do with the selected words…
-                  </span>
-                  <span
-                    style={{
-                      display: "inline-block",
-                      overflow: "hidden",
-                      whiteSpace: "nowrap",
-                      verticalAlign: "bottom",
-                      width: 0,
-                      animation: "si-r-type 18s linear infinite",
-                    }}
-                  >
-                    What does dropping recurrence and convolutions actually
-                    change?
-                  </span>
-                </span>
-                <span
-                  style={{
-                    borderRadius: 9999,
-                    background: "#c67139",
-                    color: "#fff",
-                    padding: "4px 10px",
-                    fontWeight: 700,
-                    animation: "si-r-run 18s linear infinite",
-                  }}
-                >
-                  Run
-                </span>
-              </span>
-              <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                <span
-                  style={{
-                    borderRadius: 9999,
-                    padding: "4px 10px",
-                    fontWeight: 700,
-                    color: "#8c491a",
-                    background: "#fbe3d3",
-                    animation: "si-r-press 18s linear infinite",
-                  }}
-                >
-                  Simplify
-                </span>
-                <span
-                  className="si-r-pill"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    animation: "si-r-press2 18s linear infinite",
-                  }}
-                >
-                  {gem(9)}
-                  Visualize{" "}
-                  <span style={{ fontSize: 8.5, color: "#82796a" }}>Ultra</span>
-                </span>
-                <span className="si-r-pill">Comment</span>
-                <span className="si-r-pill">Add to notes</span>
-                <span className="si-r-pill">Link across texts</span>
-              </span>
-            </span>
-          </p>
-          <p style={{ margin: "8px 0 0", color: "#474238" }}>
-            Experiments on two machine translation tasks show these models to be
-            superior in quality while being more parallelizable and requiring
-            significantly less time to train. Our model achieves 28.4 BLEU on
-            the WMT 2014 English-to-German translation task, improving over the
-            existing best results, including ensembles, by over 2 BLEU.
-          </p>
-          <p style={{ margin: "8px 0 0", color: "#474238" }}>
-            On the WMT 2014 English-to-French translation task, our model
-            establishes a new single-model state-of-the-art BLEU score of 41.8
-            after training for 3.5 days on eight GPUs, a small fraction of the
-            training costs of the best models from the literature.
-          </p>
-          <p
-            style={{
-              margin: "12px 0 0",
-              fontSize: 13,
-              fontWeight: 700,
-              color: "#2e2b25",
-            }}
-          >
-            1 Introduction
-          </p>
-          <p style={{ margin: "4px 0 0", color: "#474238" }}>
-            Recurrent neural networks, long short-term memory and gated
-            recurrent neural networks in particular, have been firmly
-            established as state of the art approaches in sequence modeling and
-            transduction problems such as language modeling and machine
-            translation.
-          </p>
-          <p style={{ margin: "8px 0 0", color: "#474238" }}>
-            Attention mechanisms have become an integral part of compelling
-            sequence modeling and transduction models in various tasks, allowing
-            modeling of dependencies without regard to their distance in the
-            input or output sequences.
-          </p>
-        </div>
-
-        {/* the side cards, level with the selection: Simplified, then the Visualization, then the assistant's chat */}
-        <div
-          style={{
-            position: "absolute",
-            left: "61%",
-            right: 12,
-            top: 96,
-            bottom: 44,
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-            fontSize: 10.5,
-          }}
-        >
-          {/* Simplified */}
-          <div
-            style={{
-              position: "relative",
-              borderRadius: 14,
-              background: "#ffffff",
-              boxShadow: cardShadow,
-              animation: "si-r-card 18s linear infinite",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "8px 11px 0",
-              }}
-            >
-              <span
-                style={{
-                  fontWeight: 700,
-                  color: "#2e2b25",
-                  animation: "si-r-title-a 18s linear infinite",
-                }}
-              >
-                Simplifying…
-              </span>
-              <span
-                style={{
-                  position: "absolute",
-                  left: 11,
-                  top: 8,
-                  fontWeight: 700,
-                  color: "#2e2b25",
-                  animation: "si-r-title-b 18s linear infinite",
-                }}
-              >
-                Simplified
-              </span>
-              <span
-                style={{
-                  marginLeft: "auto",
-                  display: "inline-flex",
-                  gap: 8,
-                  color: "#b5a892",
-                }}
-              >
-                <svg
-                  width="11"
-                  height="11"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6" />
-                </svg>
-                <svg
-                  width="11"
-                  height="11"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                >
-                  <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
-                </svg>
-                <span>✕</span>
-              </span>
-            </div>
-            <div style={{ padding: "5px 11px 9px", color: "#474238" }}>
-              {dots("si-r-think")}
-              <p
-                style={{
-                  margin: 0,
-                  overflow: "hidden",
-                  maxHeight: 0,
-                  animation: "si-r-s1 18s linear infinite",
-                }}
-              >
-                <span
-                  style={{
-                    borderRadius: 3,
-                    padding: "0 2px",
-                    background: "#fbe3d3",
-                  }}
-                >
-                  We built a new, simpler model and named it the Transformer.
-                </span>
-              </p>
-              <p
-                style={{
-                  margin: "3px 0 0",
-                  overflow: "hidden",
-                  maxHeight: 0,
-                  animation: "si-r-s2 18s linear infinite",
-                }}
-              >
-                It relates the words of a sentence using attention only — each
-                word looks at all the others. The two older building blocks,
-                recurrence (reading word after word) and convolutions (sliding
-                windows), are dropped completely.
-              </p>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  marginTop: 7,
-                  paddingTop: 7,
-                  borderTop: "1px solid #e8dfd0",
-                  fontSize: 9.5,
-                  overflow: "hidden",
-                  maxHeight: 0,
-                  animation: "si-r-s3 18s linear infinite",
-                }}
-              >
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    borderRadius: 9999,
-                    padding: "2px 8px",
-                    fontWeight: 700,
-                    color: "#474238",
-                    boxShadow: "inset 0 0 0 1px #e8dfd0",
-                  }}
-                >
-                  {gem(9)}
-                  Continue in a conversation
-                </span>
-                <span style={{ color: "#b5a892" }}>
-                  Press a sentence for its original
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Visualization */}
-          <div
-            style={{
-              position: "relative",
-              borderRadius: 14,
-              background: "#ffffff",
-              boxShadow: cardShadow,
-              animation: "si-r-vcard 18s linear infinite",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "8px 11px 0",
-              }}
-            >
-              {gem(10)}
-              <span
-                style={{
-                  fontWeight: 700,
-                  color: "#2e2b25",
-                  animation: "si-r-vtitle-a 18s linear infinite",
-                }}
-              >
-                Visualizing…
-              </span>
-              <span
-                style={{
-                  position: "absolute",
-                  left: 27,
-                  top: 8,
-                  fontWeight: 700,
-                  color: "#2e2b25",
-                  animation: "si-r-vtitle-b 18s linear infinite",
-                }}
-              >
-                Visualization
-              </span>
-              <span
-                style={{
-                  marginLeft: "auto",
-                  display: "inline-flex",
-                  gap: 8,
-                  color: "#b5a892",
-                }}
-              >
-                <span
-                  style={{
-                    borderRadius: 9999,
-                    padding: "1px 7px",
-                    fontSize: 9,
-                    fontWeight: 700,
-                    color: "#474238",
-                    boxShadow: "inset 0 0 0 1px #e8dfd0",
-                    animation: "si-r-vbody 18s linear infinite",
-                  }}
-                >
-                  Open
-                </span>
-                <span>✕</span>
-              </span>
-            </div>
-            <div style={{ padding: "5px 11px 9px" }}>
-              {dots("si-r-vthink")}
-              <div
-                style={{
-                  overflow: "hidden",
-                  maxHeight: 0,
-                  animation: "si-r-vbodyh 18s linear infinite",
-                }}
-              >
-                <svg
-                  viewBox="0 0 240 84"
-                  style={{
-                    display: "block",
-                    width: "100%",
-                    height: "auto",
-                    borderRadius: 8,
-                    background: "#fbf8f2",
-                  }}
-                >
-                  <g
-                    fontFamily="var(--font-figtree), system-ui, sans-serif"
-                    fontSize="7.5"
-                    fill="#474238"
-                  >
-                    <rect
-                      x="8"
-                      y="8"
-                      width="66"
-                      height="66"
-                      rx="6"
-                      fill="#fff"
-                      stroke="#d9d0c0"
-                      strokeWidth="1"
-                    />
-                    <text
-                      x="41"
-                      y="20"
-                      textAnchor="middle"
-                      fontWeight="700"
-                      fill="#82796a"
-                    >
-                      Recurrence
-                    </text>
-                    <g
-                      stroke="#b5a892"
-                      strokeWidth="1.2"
-                      fill="none"
-                      strokeLinecap="round"
-                    >
-                      <circle cx="17" cy="44" r="3.5" />
-                      <circle cx="29" cy="44" r="3.5" />
-                      <circle cx="41" cy="44" r="3.5" />
-                      <circle cx="53" cy="44" r="3.5" />
-                      <circle cx="65" cy="44" r="3.5" />
-                      <path d="M20.5 44h5M32.5 44h5M44.5 44h5M56.5 44h5" />
-                    </g>
-                    <text
-                      x="41"
-                      y="60"
-                      textAnchor="middle"
-                      fontSize="6.5"
-                      fill="#82796a"
-                    >
-                      word after word
-                    </text>
-                    <g style={{ animation: "si-r-vdraw 18s linear infinite" }}>
-                      <path
-                        d="M14 14l54 54M68 14L14 68"
-                        stroke="#c67139"
-                        strokeWidth="1.6"
-                        strokeLinecap="round"
-                        strokeOpacity="0.85"
-                      />
-                    </g>
-                    <rect
-                      x="87"
-                      y="8"
-                      width="66"
-                      height="66"
-                      rx="6"
-                      fill="#fff"
-                      stroke="#d9d0c0"
-                      strokeWidth="1"
-                    />
-                    <text
-                      x="120"
-                      y="20"
-                      textAnchor="middle"
-                      fontWeight="700"
-                      fill="#82796a"
-                    >
-                      Convolution
-                    </text>
-                    <g
-                      stroke="#b5a892"
-                      strokeWidth="1.2"
-                      fill="none"
-                      strokeLinecap="round"
-                    >
-                      <circle cx="96" cy="48" r="3.5" />
-                      <circle cx="108" cy="48" r="3.5" />
-                      <circle cx="120" cy="48" r="3.5" />
-                      <circle cx="132" cy="48" r="3.5" />
-                      <circle cx="144" cy="48" r="3.5" />
-                      <rect
-                        x="102"
-                        y="40"
-                        width="36"
-                        height="16"
-                        rx="4"
-                        strokeDasharray="2 2"
-                      />
-                      <path d="M108 36l12-8 12 8" />
-                    </g>
-                    <text
-                      x="120"
-                      y="64"
-                      textAnchor="middle"
-                      fontSize="6.5"
-                      fill="#82796a"
-                    >
-                      a sliding window
-                    </text>
-                    <g style={{ animation: "si-r-vdraw 18s linear infinite" }}>
-                      <path
-                        d="M93 14l54 54M147 14L93 68"
-                        stroke="#c67139"
-                        strokeWidth="1.6"
-                        strokeLinecap="round"
-                        strokeOpacity="0.85"
-                      />
-                    </g>
-                    <rect
-                      x="166"
-                      y="8"
-                      width="66"
-                      height="66"
-                      rx="6"
-                      fill="#fff"
-                      stroke="#c67139"
-                      strokeWidth="1.4"
-                    />
-                    <text
-                      x="199"
-                      y="20"
-                      textAnchor="middle"
-                      fontWeight="700"
-                      fill="#8c491a"
-                    >
-                      Attention only
-                    </text>
-                    <g
-                      stroke="#c67139"
-                      strokeWidth="1"
-                      strokeLinecap="round"
-                      fill="none"
-                      style={{ animation: "si-r-vdraw 18s linear infinite" }}
-                    >
-                      <path
-                        d="M175 50 Q187 32 199 50M175 50 Q199 26 223 50M175 50 Q193 38 211 50M187 50 Q199 38 211 50M187 50 Q205 32 223 50M199 50 Q211 38 223 50"
-                        strokeOpacity="0.75"
-                      />
-                    </g>
-                    <g stroke="#c67139" strokeWidth="1.2" fill="#fbe3d3">
-                      <circle cx="175" cy="50" r="3.5" />
-                      <circle cx="187" cy="50" r="3.5" />
-                      <circle cx="199" cy="50" r="3.5" />
-                      <circle cx="211" cy="50" r="3.5" />
-                      <circle cx="223" cy="50" r="3.5" />
-                    </g>
-                    <text
-                      x="199"
-                      y="64"
-                      textAnchor="middle"
-                      fontSize="6.5"
-                      fill="#8c491a"
-                    >
-                      every word, every other, at once
-                    </text>
-                  </g>
-                </svg>
-                <p
-                  style={{ margin: "6px 0 0", fontSize: 9.5, color: "#645c50" }}
-                >
-                  “Dispensing with recurrence and convolutions entirely”: the
-                  two mechanisms crossed out, the one the Transformer keeps.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Assistant */}
-          <div
-            style={{
-              position: "relative",
-              borderRadius: 14,
-              background: "#ffffff",
-              boxShadow: cardShadow,
-              animation: "si-r-acard 18s linear infinite",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "8px 11px 0",
-              }}
-            >
-              {spark(10)}
-              <span style={{ fontWeight: 700, color: "#2e2b25" }}>
-                Assistant
-              </span>
-              <span style={{ fontSize: 9, color: "#b5a892" }}>
-                on the selection · ¶ 1
-              </span>
-              <span style={{ marginLeft: "auto", color: "#b5a892" }}>✕</span>
-            </div>
-            <div
-              style={{
-                padding: "6px 11px 9px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-                color: "#474238",
-              }}
-            >
-              <p
-                style={{
-                  margin: 0,
-                  alignSelf: "flex-end",
-                  maxWidth: "88%",
-                  borderRadius: 12,
-                  background: "#f1ebe0",
-                  padding: "3px 9px",
-                  color: "#2e2b25",
-                }}
-              >
-                What does dropping recurrence and convolutions actually change?
-              </p>
-              {dots("si-r-athink")}
-              <p
-                style={{
-                  margin: 0,
-                  overflow: "hidden",
-                  maxHeight: 0,
-                  animation: "si-r-a1 18s linear infinite",
-                }}
-              >
-                No recurrence: positions are computed in parallel, so a training
-                step no longer waits on the previous word.{" "}
-                <span style={{ color: "#c67139" }}>§3.2, Table 1</span>
-              </p>
-              <p
-                style={{
-                  margin: 0,
-                  overflow: "hidden",
-                  maxHeight: 0,
-                  animation: "si-r-a2 18s linear infinite",
-                }}
-              >
-                No convolutions: two distant words meet in one attention step,
-                not through a stack of layers.{" "}
-                <span style={{ color: "#c67139" }}>§4</span>
-              </p>
-              <p
-                style={{
-                  margin: 0,
-                  overflow: "hidden",
-                  maxHeight: 0,
-                  animation: "si-r-a3 18s linear infinite",
-                }}
-              >
-                What replaces them: multi-head self-attention, feed-forward
-                layers, and positional encodings to carry word order.{" "}
-                <span style={{ color: "#c67139" }}>§3.1, §3.5</span>
-              </p>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 4,
-                  overflow: "hidden",
-                  maxHeight: 0,
-                  animation: "si-r-a3 18s linear infinite",
-                }}
-              >
-                <span
-                  style={{
-                    flex: 1,
-                    borderRadius: 9999,
-                    background: "#f1ebe0",
-                    padding: "3px 9px",
-                    fontSize: 9.5,
-                    color: "#a29682",
-                  }}
-                >
-                  Reply…
-                </span>
-                <span
-                  style={{
-                    borderRadius: 9999,
-                    background: "#c67139",
-                    color: "#fff",
-                    padding: "3px 9px",
-                    fontSize: 9,
-                    fontWeight: 700,
-                  }}
-                >
-                  Send
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* bottom row: read aloud, annotation count */}
-        <div
-          style={{
-            position: "absolute",
-            left: "61%",
-            right: 12,
-            bottom: 12,
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            fontSize: 10,
-            color: "#82796a",
-          }}
-        >
-          <span
-            style={{
-              display: "flex",
-              width: 26,
-              height: 26,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 9999,
-              background: "#ffffff",
-              color: "#645c50",
-              boxShadow: "0 6px 16px rgba(46,43,37,0.14)",
-            }}
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14" />
-            </svg>
-          </span>
-          <span>Read the selection aloud</span>
-          <span
-            style={{
-              marginLeft: "auto",
-              borderRadius: 9999,
-              background: "#f1ebe0",
-              padding: "2px 8px",
-              fontWeight: 700,
-              animation: "si-r-count 18s linear infinite",
-            }}
-          >
-            Annotations · 3
-          </span>
-        </div>
-
-        {/* the reader-view button, bottom-left */}
+      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 700, color: "#2e2b25" }}>{spark} Assistant</span>
         <span
+          data-t="ask-box"
+          className={s.pressed === "ask" && s.ask.length < QUESTION.length ? "si-t-caret" : ""}
           style={{
-            position: "absolute",
-            left: 12,
-            bottom: 12,
-            display: "flex",
-            width: 26,
-            height: 26,
-            alignItems: "center",
-            justifyContent: "center",
+            flex: 1,
+            minWidth: 0,
             borderRadius: 9999,
             background: "#f1ebe0",
-            color: "#82796a",
-            boxShadow: "0 1px 3px rgba(46,43,37,0.12)",
+            padding: "4px 10px",
+            overflow: "hidden",
+            whiteSpace: "nowrap",
+            color: s.ask ? "#2e2b25" : "#a29682",
+            boxShadow: s.pressed === "ask" || s.ask ? "inset 0 0 0 1px #c67139" : "none",
+            transition: "box-shadow 140ms",
           }}
         >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.25"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x="3" y="4" width="18" height="16" rx="3" />
-          </svg>
+          {s.ask || (s.pressed === "ask" ? "" : "Tell the assistant what to do with the selected words…")}
         </span>
-
-        {/* the cursor */}
-        <div
-          aria-hidden
+        <span
+          data-t="run"
           style={{
-            position: "absolute",
-            inset: 0,
-            pointerEvents: "none",
-            animation: "si-r-cur 18s cubic-bezier(.5,.1,.3,1) infinite",
+            borderRadius: 9999,
+            background: s.pressed === "run" ? "#8c491a" : "#c67139",
+            color: "#fff",
+            padding: "4px 10px",
+            fontWeight: 700,
+            transition: "background-color 140ms",
           }}
         >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
+          Run
+        </span>
+      </span>
+      <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        {TOOLS.map((kind) => (
+          <span
+            key={kind}
+            data-t={`tool-${kind}`}
+            className={`si-t-tool${s.pressed === kind ? " si-t-tool-on" : s.used.includes(kind) ? " si-t-tool-done" : ""}`}
+            style={{ ["--k" as string]: KIND[kind].color, display: "inline-flex", alignItems: "center", gap: 4 }}
+          >
+            {kind === "visualize" ? gem : null}
+            {KIND[kind].name}
+          </span>
+        ))}
+        <span style={{ marginLeft: "auto", display: "flex", gap: 5, paddingRight: 2 }}>
+          {["#d9a83a", "#7a8a5e", "#8a6a9a"].map((c) => (
+            <i key={c} style={{ width: 11, height: 11, borderRadius: 9999, background: c }} />
+          ))}
+        </span>
+      </span>
+    </span>
+  ) : null;
+
+  return (
+    <TourStage stageRef={stage} label="Reader">
+      <TourBar>
+        <span className="si-t-chip si-t-chip-line">Extract</span>
+        <span className="si-t-chip si-t-chip-line">Notes</span>
+      </TourBar>
+
+      {/* the article */}
+      <div style={{ position: "absolute", left: 0, top: 32, bottom: 0, width: "60%", padding: "16px 22px", overflow: "hidden" }}>
+        <PaperPage page={1} sentence={sentence} under={toolbar} />
+      </div>
+
+      {/* the cards, at the right: the newest open, the ones before it folded */}
+      <div
+        style={{
+          position: "absolute",
+          left: "61%",
+          right: 12,
+          top: 46,
+          bottom: 12,
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+        }}
+      >
+        {s.cards.map((c, i) => (
+          <KindCard
+            key={c.kind}
+            kind={c.kind}
+            t={`card-${c.kind}`}
+            open={i === open}
+            head={
+              c.kind === "comment" && i === open ? (
+                <span
+                  data-t="comment-save"
+                  style={{
+                    marginLeft: "auto",
+                    marginRight: -2,
+                    borderRadius: 9999,
+                    padding: "1px 8px",
+                    fontSize: 9,
+                    fontWeight: 700,
+                    background: s.saved ? "transparent" : KIND.comment.color,
+                    color: s.saved ? KIND.comment.color : "#fff",
+                    transition: "background-color 160ms, color 160ms",
+                  }}
+                >
+                  {s.saved ? "Saved" : "Save"}
+                </span>
+              ) : undefined
+            }
+          >
+            {c.thinking ? (
+              <Thinking color={KIND[c.kind].color} />
+            ) : c.kind === "visualize" ? (
+              <div data-t="viz" className="si-t-fade">
+                <ThreeWays />
+              </div>
+            ) : c.kind === "comment" ? (
+              <p className={s.saved ? "" : "si-t-caret"} style={{ minHeight: 16 }}>
+                {c.text}
+              </p>
+            ) : (
+              ANSWERS[c.kind as keyof typeof ANSWERS].slice(0, c.lines).map((line) => (
+                <p key={line} className="si-t-rise" style={{ marginTop: 2 }}>
+                  {line}
+                </p>
+              ))
+            )}
+          </KindCard>
+        ))}
+      </div>
+
+      {/* the visualization, opened large */}
+      {s.viewer && (
+        <div className="si-t-fade" style={{ position: "absolute", inset: 0, zIndex: 20, background: "rgba(32,30,29,0.42)" }}>
+          <div
+            className="si-t-pop"
             style={{
               position: "absolute",
-              left: 0,
-              top: 0,
-              pointerEvents: "none",
-              filter: "drop-shadow(0 2px 3px rgba(0,0,0,0.3))",
+              left: 70,
+              right: 70,
+              top: 64,
+              borderRadius: 16,
+              background: "#ffffff",
+              padding: "10px 14px 14px",
+              boxShadow: "0 24px 60px rgba(32,30,29,0.4)",
             }}
           >
-            <path
-              d="M5.5 3.2v16.2l4.1-3.9 2.5 5.6 2.7-1.2-2.5-5.5 5.6-.6L5.5 3.2Z"
-              fill="#1a1611"
-              stroke="#fff"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            />
-          </svg>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+              <span className="si-t-kind-name" style={{ ["--k" as string]: KIND.visualize.color, fontSize: 10 }}>
+                Visualize
+              </span>
+              <span style={{ color: "#645c50", fontSize: 10.5 }}>Three ways to read a sentence</span>
+              <span
+                data-t="viz-close"
+                style={{
+                  marginLeft: "auto",
+                  display: "flex",
+                  width: 20,
+                  height: 20,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 9999,
+                  background: "#f1ebe0",
+                  color: "#474238",
+                  fontSize: 10,
+                  fontWeight: 700,
+                }}
+              >
+                ✕
+              </span>
+            </div>
+            <ThreeWays big />
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+
+      <TourCursor cursorRef={cursor} />
+    </TourStage>
   );
 }
