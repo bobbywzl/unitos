@@ -8,6 +8,7 @@ import type { NotebookView, SectionView } from "@/lib/types";
 import { BackToReader } from "@/components/back-to-reader";
 import { FeedbackHeaderButton } from "@/components/feedback-button";
 import { AccountGuard } from "@/components/account-guard";
+import { SignUpAsk } from "@/components/sign-up-ask";
 import { ActiveTimeClock } from "@/components/active-time-clock";
 import { CollabProvider, type CollabState } from "@/components/collab/collab-context";
 import { SaveIndicator } from "@/components/save-indicator";
@@ -148,6 +149,7 @@ export default async function NotesPage(props: {
   return (
     <NotesPageFrame>
       <AccountGuard userId={user.id} enabled={authEnabled()} />
+      <SignUpAsk virtual={user.virtual} work />
       <ActiveTimeClock enabled={authEnabled()} />
       <header className="mb-[34px] flex items-center gap-2">
         <BackToReader notebookId={notebook.id} documentId={doc ?? null} />

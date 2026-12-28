@@ -30,3 +30,9 @@ export const ACCOUNT_HEADER = "x-dissect-account";
 // middleware sets on the first page a browser opens, httpOnly, one year. It
 // ties the steps a visitor reaches before sign-in to the account they make.
 export const VISITOR_COOKIE = "dissect-visitor";
+// A virtual account's session token opens with this (lib/virtual-gate.ts), so
+// the middleware tells such a session from the cookie alone.
+export const VIRTUAL_SESSION_PREFIX = "v.";
+// On a refusal that sign-up lifts (a virtual account at a limit, or at a
+// function that needs an email): the header the sign-up ask reads.
+export const SIGN_UP_HEADER = "x-sign-up";

@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { appShellOf, PHONE_PATH } from "@/lib/app-shell";
-import { ACCOUNT_COOKIE, ACCOUNT_HEADER, SESSION_COOKIE, VISITOR_COOKIE } from "@/lib/constants";
+import { ACCOUNT_COOKIE, ACCOUNT_HEADER, SESSION_COOKIE, SIGN_UP_HEADER, VIRTUAL_SESSION_PREFIX, VISITOR_COOKIE } from "@/lib/constants";
 import { isLang, LANG_COOKIE, type Lang } from "@/lib/i18n/config";
+import { virtualGate } from "@/lib/virtual-gate";
 import { BUILD_HOST, BUILD_HOST_HEADER, FLIGHT_HEADER, FLIGHT_QUERY, flightHeaders, OWN_BUILD_HEADER, OWN_BUILD_MISS_HEADER, ownBuildOrigin, PASSED_ON_HEADER } from "@/lib/own-build";
 
 // The three error bodies this gate can send, in both languages: the same
@@ -14,11 +15,15 @@ const GATE_STRINGS = {
     unauthorized: "Unauthorized",
     signInToContinue: "Sign in to continue.",
     accountChanged: "This tab was open with a different account. Reload the page.",
+    signUp: "Sign up to continue.",
+    tryAgain: "Try again.",
   },
   zh: {
     unauthorized: "未授权",
     signInToContinue: "请登录后继续。",
     accountChanged: "此标签页原先属于其他账户。请刷新页面。",
+    signUp: "请注册后继续。",
+    tryAgain: "请重试。",
   },
 } as const satisfies Record<Lang, Record<string, string>>;
 
@@ -65,6 +70,8 @@ export async function middleware(request: NextRequest) {
   // The gate let the request through: a refresh from a tab of another build
   // is answered by that build.
   if (response.headers.get("x-middleware-next") === "1") {
+    const refused = await virtualLimit(request);
+    if (refused) return refused;
     const own = await fromOwnBuild(request);
     if (own instanceof Response) return own;
     // The build route says why the older build gave no answer: its status,
@@ -72,6 +79,40 @@ export async function middleware(request: NextRequest) {
     if (own && request.nextUrl.pathname === "/api/build") response.headers.set(OWN_BUILD_MISS_HEADER, own);
   }
   return withVisitor(request, response);
+}
+
+// A virtual account (lib/virtual.ts) has no email behind it, so its cost is
+// limited: before a call that needs a model or adds a document goes through,
+// the allowance route (Node, with the database) says whether the account is
+// under its limits. Only a session whose token opens with the virtual prefix
+// is asked about, so an account's calls pay nothing for this. Past a limit
+// the call is refused with the sign-up header, and the sign-up ask opens
+// (components/sign-up-ask.tsx). No answer from the route refuses too: the
+// limit is what keeps the cost bounded.
+const ALLOWANCE_WAIT_MS = 8_000;
+
+async function virtualLimit(request: NextRequest): Promise<NextResponse | null> {
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  if (!token?.startsWith(VIRTUAL_SESSION_PREFIX)) return null;
+  const kind = virtualGate(request.nextUrl.pathname, request.method);
+  if (!kind) return null;
+  let allowed: boolean | null = null;
+  try {
+    const res = await fetch(new URL(`/api/auth/allowance?kind=${kind}`, request.nextUrl.origin), {
+      headers: { cookie: `${SESSION_COOKIE}=${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(ALLOWANCE_WAIT_MS),
+    });
+    if (res.ok) allowed = ((await res.json()) as { allowed?: unknown }).allowed === true;
+  } catch {
+    allowed = null;
+  }
+  if (allowed) return null;
+  if (allowed === null) return NextResponse.json({ error: gateText(request, "tryAgain") }, { status: 503 });
+  return NextResponse.json(
+    { error: gateText(request, "signUp"), code: "signUp" },
+    { status: 403, headers: { [SIGN_UP_HEADER]: "1" } },
+  );
 }
 
 // How long the tab's build has to start its answer. The middleware itself

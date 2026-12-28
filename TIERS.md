@@ -22,6 +22,10 @@ tier, or the operator extends or grants (`premiumActive`). A granted or
 bought Ultra never expires. The single local reader (sign-in off) is
 Ultra: there is no account to gate.
 
+A virtual account (SPEC.md §2, `lib/virtual.ts`: made by Start, with no
+email) is on the trial from Start, and sign-up keeps that date. Until
+sign-up its AI spend and its adds are limited, during the beta too.
+
 ## Where the tier is set
 
 The admin accounts page (`/admin/accounts`, `ADMIN_PASSWORD`) has a Tier

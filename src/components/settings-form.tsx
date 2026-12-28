@@ -11,6 +11,7 @@ import { api, ApiError } from "@/lib/api";
 import { ACCOUNT_HEADER } from "@/lib/constants";
 import { tabAccount } from "@/lib/tab-account";
 import { clearSaved } from "@/lib/offline/saved";
+import { askSignUp } from "@/components/sign-up-ask";
 import { DEFAULT_VOICE, readVoiceChoice, setVoiceChoice, subscribeVoiceChoice, VOICE_CHOICES, type VoiceChoice } from "@/lib/voice/choice";
 import type { TierState } from "@/lib/tiers";
 
@@ -161,7 +162,7 @@ export function SettingsForm({
   driveNudge,
 }: {
   // The signed-in account; null = sign-in off (single-reader mode).
-  account: (Person & { email: string; storedSymbol: string; storedColor: string }) | null;
+  account: (Person & { email: string; virtual: boolean; storedSymbol: string; storedColor: string }) | null;
   background: string;
   // The account's tier (TIERS.md, lib/tiers.ts), for the badge's tier mark.
   tier: TierState;
@@ -438,7 +439,19 @@ export function SettingsForm({
             {backgroundField}
 
             <div className="flex items-center gap-3 border-t border-line pt-4">
-              <span className="truncate text-xs text-sand-600">{account.email}</span>
+              {account.virtual ? (
+                // A virtual account (lib/virtual.ts) has no email: Sign up
+                // stands where the email is.
+                <a
+                  href="/signin?mode=sign"
+                  data-track="settings-sign-up"
+                  className="shrink-0 rounded-full bg-clay px-5 py-1.5 text-xs font-bold text-clay-fg hover:brightness-110"
+                >
+                  {t("common.signUp")}
+                </a>
+              ) : (
+                <span className="truncate text-xs text-sand-600">{account.email}</span>
+              )}
               {picture && (
                 <button
                   onClick={() => void removePicture()}
@@ -454,6 +467,10 @@ export function SettingsForm({
                 // open them.
                 onClick={(e) => {
                   e.preventDefault();
+                  // A virtual account that signs out has no way back to its
+                  // work: the sign-up ask opens, and Sign out is its second
+                  // button.
+                  if (account.virtual) return askSignUp("signOut");
                   const target = e.currentTarget.href;
                   void clearSaved().finally(() => window.location.assign(target));
                 }}

@@ -11,6 +11,9 @@ export const en = {
   topLine: "Make things simple. See everything.",
   // The first screen of the card: one flow for sign in and sign up.
   firstTitle: "Sign in or sign up",
+  // The front door's big button: it makes a virtual account and opens the
+  // dashboard. Sign in (signIn) stands under it, smaller.
+  start: "Start",
   continue: "Continue",
   ctaTitle: "New here? Start your first project",
   signinTitle: "Welcome back",
