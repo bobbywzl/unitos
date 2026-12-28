@@ -3,7 +3,16 @@ import type { WebSources } from "@/lib/web-search";
 import { APICallError, generateText, RetryError, type ModelMessage, type ToolSet } from "ai";
 import type { LanguageModel } from "ai";
 import type { z } from "zod";
-import { claude, CLAUDE_REFUSAL_FALLBACK, isClaudeModel, steadyRequest, turnEffortFailed } from "@/lib/claude";
+import {
+  asksFastMode,
+  atStandardSpeed,
+  claude,
+  CLAUDE_REFUSAL_FALLBACK,
+  FAST_MODE_PRICE_FACTOR,
+  isClaudeModel,
+  steadyRequest,
+  turnEffortFailed,
+} from "@/lib/claude";
 import { EXTERNAL_PENDING, externalCall, externalDir } from "@/lib/derive/external-call";
 import { CLAUDE_OPUS_5_5 } from "@/lib/derive/config";
 import { extractJson, parseJson } from "@/lib/derive/json";
@@ -117,19 +126,41 @@ export async function callForJson<S extends z.ZodType>(params: {
     // at every effort (steadyRequest, lib/claude.ts): the turn's effort
     // rides in a message of its own. An API that refuses that message (HTTP
     // 400) gets the call again as it was built.
-    const send = (request: { providerOptions: ProviderOptions; messages: ModelMessage[]; headers: Record<string, string> }) =>
+    type Request = { providerOptions: ProviderOptions; messages: ModelMessage[]; headers: Record<string, string> };
+    const generate = (request: Request, providerOptions: ProviderOptions, maxRetries?: number) =>
       generateText({
         model,
         maxOutputTokens: params.maxOutputTokens,
-        providerOptions: request.providerOptions,
+        providerOptions,
         // The gateway's spend logs carry the same account and function as the
         // usage record (lib/gateway.ts); nothing without the gateway.
         headers: { ...(usage ? gatewayHeaders(usage) : {}), ...request.headers },
         allowSystemInMessages: true,
         messages: request.messages,
         abortSignal: params.abortSignal,
+        ...(maxRetries === undefined ? {} : { maxRetries }),
         ...(params.tools ? { tools: params.tools, stopWhen: params.stopWhen } : {}),
       });
+    // A call that asks for fast mode (lib/derive/config.ts PARSE_SPEED) and
+    // is refused — fast mode's own rate limit (HTTP 429), or an API that
+    // does not take the field (HTTP 400) — runs at standard speed, and so
+    // does the rest of this call. The fast attempt is not retried: a rate
+    // limit goes to standard speed at once.
+    let standardSpeed = false;
+    const send = (request: Request) => {
+      if (!asksFastMode(request.providerOptions)) return generate(request, request.providerOptions);
+      if (standardSpeed) return generate(request, atStandardSpeed(request.providerOptions));
+      return generate(request, request.providerOptions, 0).catch((err: unknown) => {
+        const status = httpFailure(err)?.status;
+        if (status !== 400 && status !== 429) throw err;
+        console.warn(`[derive] ${params.label} fast mode refused (HTTP ${status}); running at standard speed`);
+        standardSpeed = true;
+        return generate(request, atStandardSpeed(request.providerOptions));
+      });
+    };
+    // What the call cost: fast mode bills twice the standard price per token.
+    const costOf = (tokens: ReturnType<typeof sdkTokens>, providerOptions: ProviderOptions, modelName: string) =>
+      computeCostUsd(modelName, tokens) * (asksFastMode(providerOptions) && !standardSpeed ? FAST_MODE_PRICE_FACTOR : 1);
     const plain = { providerOptions: params.providerOptions, messages, headers: {} };
     const steady = isClaudeModel(model) ? steadyRequest(modelIdOf(model), params.providerOptions, messages) : null;
     let sent = steady ?? plain;
@@ -148,7 +179,7 @@ export async function callForJson<S extends z.ZodType>(params: {
       if (usage) {
         const tokens = sdkTokens(result.usage, result.providerMetadata);
         const calls = result.steps.reduce((n, step) => n + step.toolCalls.length, 0);
-        recordUsage(usage, tokens, params.toolCallUsd && calls > 0 ? computeCostUsd(usage.model, tokens) + calls * params.toolCallUsd : undefined);
+        recordUsage(usage, tokens, costOf(tokens, sent.providerOptions, usage.model) + (params.toolCallUsd ?? 0) * calls);
       }
       carry.messages.push(...result.response.messages);
       carry.container = containerOf(result.providerMetadata) ?? carry.container;
@@ -164,15 +195,12 @@ export async function callForJson<S extends z.ZodType>(params: {
     console.log(
       `[derive] ${params.label} cacheRead=${result.usage.inputTokenDetails.cacheReadTokens ?? 0} ` +
         `cacheWrite=${result.usage.inputTokenDetails.cacheWriteTokens ?? 0} ` +
-        `output=${result.usage.outputTokens ?? 0}${params.tools ? ` toolCalls=${toolCalls}` : ""}`,
+        `output=${result.usage.outputTokens ?? 0}${params.tools ? ` toolCalls=${toolCalls}` : ""}` +
+        (asksFastMode(sent.providerOptions) && !standardSpeed ? " speed=fast" : ""),
     );
     if (usage) {
       const tokens = sdkTokens(result.usage, result.providerMetadata);
-      recordUsage(
-        usage,
-        tokens,
-        params.toolCallUsd && toolCalls > 0 ? computeCostUsd(usage.model, tokens) + toolCalls * params.toolCallUsd : undefined,
-      );
+      recordUsage(usage, tokens, costOf(tokens, sent.providerOptions, usage.model) + (params.toolCallUsd ?? 0) * toolCalls);
     }
     // A web turn's text carries cite tags (lib/cite-tags.ts): they come off
     // before the JSON is read.

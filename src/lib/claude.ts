@@ -1,6 +1,6 @@
 import { createAnthropic, type AnthropicProvider } from "@ai-sdk/anthropic";
 import type { LanguageModel, ModelMessage } from "ai";
-import { HANDWRITTEN_EFFORT, type ClaudeEffort } from "@/lib/derive/config";
+import { HANDWRITTEN_EFFORT, type ClaudeEffort, type ClaudeSpeed } from "@/lib/derive/config";
 import { gatewayConfigured, gatewayUrl, keyFor, providerConfigured } from "@/lib/gateway";
 import { resolveModelId } from "@/lib/models";
 
@@ -77,11 +77,40 @@ export const CLAUDE_WEB_SEARCH_USD = 0.01;
     instead of failing; usage then records the call under the model asked
     for. Temperature and top_p are fixed by the model, so nothing else is
     set. */
-export function claudeOptions(effort: ClaudeEffort = HANDWRITTEN_EFFORT, modelId?: string) {
+export function claudeOptions(effort: ClaudeEffort = HANDWRITTEN_EFFORT, modelId?: string, speed?: ClaudeSpeed) {
   // Claude Haiku 5.5 has no server-side fallback: the field is left off.
   if (modelId && /haiku/i.test(modelId)) return { anthropic: { effort } };
+  // Fast mode (lib/derive/config.ts PARSE_SPEED): the field goes only to a
+  // model that has it. Any other model refuses the field with HTTP 400.
+  if (speed === "fast" && modelId && hasFastMode(modelId)) {
+    return { anthropic: { effort, fallbacks: "default" as const, speed: "fast" as const } };
+  }
   return { anthropic: { effort, fallbacks: "default" as const } };
 }
+
+/** The models that take `speed: "fast"` on the Claude API. */
+export function hasFastMode(modelId: string): boolean {
+  return /^claude-(opus-5-5|fable-5-2|mythos-5-2)(?![.\d])/.test(modelId);
+}
+
+/** The options ask for fast mode. */
+export function asksFastMode(options: unknown): boolean {
+  if (!options || typeof options !== "object") return false;
+  const anthropic = (options as { anthropic?: unknown }).anthropic;
+  return Boolean(anthropic && typeof anthropic === "object" && (anthropic as { speed?: unknown }).speed === "fast");
+}
+
+/** The same options at standard speed. */
+export function atStandardSpeed<T extends Record<string, unknown>>(options: T): T {
+  const anthropic = options.anthropic;
+  if (!anthropic || typeof anthropic !== "object") return options;
+  const rest = { ...(anthropic as Record<string, unknown>) };
+  delete rest.speed;
+  return { ...options, anthropic: rest };
+}
+
+/** Fast mode costs twice the standard price per token. */
+export const FAST_MODE_PRICE_FACTOR = 2;
 
 // A steady request (SPEC.md §2, the context layers). Anthropic's cache
 // matches a request's prefix, and the effort a request names at its top is

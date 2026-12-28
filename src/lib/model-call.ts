@@ -1,6 +1,6 @@
 import type { LanguageModel } from "ai";
 import { claude, claudeConfigured, claudeOptions } from "@/lib/claude";
-import type { ClaudeEffort, KimiEffort } from "@/lib/derive/config";
+import type { ClaudeEffort, ClaudeSpeed, KimiEffort } from "@/lib/derive/config";
 import { gemini, geminiConfigured, geminiOptions } from "@/lib/gemini";
 import { kimi, kimiConfigured, kimiOptions } from "@/lib/kimi";
 import { resolveModelId } from "@/lib/models";
@@ -53,11 +53,12 @@ export function kimiEffort(effort: Effort): KimiEffort {
   return effort === "low" || effort === "max" ? effort : "high";
 }
 
-/** The model, its provider options at this effort, and the id called. */
-export async function modelCall(id: string, effort: Effort): Promise<ModelCall> {
+/** The model, its provider options at this effort, and the id called.
+    speed "fast" asks for Claude's fast mode where the model has it. */
+export async function modelCall(id: string, effort: Effort, speed?: ClaudeSpeed): Promise<ModelCall> {
   const modelId = await resolveModelId(id);
   if (isClaudeId(id)) {
-    return { model: await claude(id), providerOptions: claudeOptions(effort, modelId), modelId };
+    return { model: await claude(id), providerOptions: claudeOptions(effort, modelId, speed), modelId };
   }
   if (isGeminiId(id)) {
     return { model: await gemini(id), providerOptions: geminiOptions(effort), modelId };
