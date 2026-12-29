@@ -48,7 +48,8 @@ for (const [i, start, length, comment] of made) {
 const noteRes = await fetch(`${BASE}/api/notes`, {
   method: "POST",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ sectionId: section.id, content: "The zebra note of the search check" }),
+  // In the open document: the Notes tab lists This document by default.
+  body: JSON.stringify({ sectionId: section.id, documentId: DOC, content: "The zebra note of the search check" }),
 });
 if (!noteRes.ok) throw new Error(`note: ${noteRes.status} ${await noteRes.text()}`);
 const highlightWords = blocks[6].text.slice(0, 24);

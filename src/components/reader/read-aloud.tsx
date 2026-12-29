@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { kept, savedSpeech, voicesUrl } from "@/lib/offline/audio-clips";
 import { READING_LINE_PX } from "@/lib/reading-position";
+import { audioSounds, holdAudio, releaseAudio } from "@/lib/voice/background";
 import { speakText } from "@/lib/voice/browser-voice";
 import { readVoiceChoice } from "@/lib/voice/choice";
 import { fetchSpeech, pcmRate, PcmVoice, voiceContext } from "@/lib/voice/pcm";
@@ -219,7 +220,10 @@ export function useReadAloud({
   onError,
   failedLine,
   unavailableLine,
+  title,
 }: {
+  /** The document's title: the lock screen shows it while the reading runs. */
+  title: string;
   /** A piece failed and the reading stopped: the reason. */
   onError: (message: string) => void;
   /** The failure line for a status the route gave no reason for. */
@@ -246,6 +250,9 @@ export function useReadAloud({
   const onErrorRef = useRef(onError);
   const failedLineRef = useRef(failedLine);
   const unavailableRef = useRef(unavailableLine);
+  const titleRef = useRef(title);
+  // The lock screen's buttons reach pause, resume, and stop through this ref.
+  const controls = useRef({ pause: () => {}, resume: () => {}, stop: () => {} });
   // The route answered 503 once: the browser voice reads the rest.
   const browserOnly = useRef(false);
   // The word being read: the piece, its words, and what says where the
@@ -259,6 +266,7 @@ export function useReadAloud({
     onErrorRef.current = onError;
     failedLineRef.current = failedLine;
     unavailableRef.current = unavailableLine;
+    titleRef.current = title;
   });
 
   const release = useCallback(() => {
@@ -290,6 +298,7 @@ export function useReadAloud({
     pcm.current = null;
     playing.current = null;
     paused.current = false;
+    releaseAudio();
     release();
     pieces.current = [];
     reading.current = null;
@@ -443,6 +452,7 @@ export function useReadAloud({
           if (r !== run.current) return;
           // The browser refused sound without a press: wait for Resume.
           paused.current = true;
+          audioSounds(false);
           setState("paused");
         }
         return;
@@ -482,6 +492,7 @@ export function useReadAloud({
         // other refusal (audio it cannot play): the browser voice reads.
         if (err instanceof DOMException && err.name === "NotAllowedError") {
           paused.current = true;
+          audioSounds(false);
           setState("paused");
           return;
         }
@@ -506,6 +517,12 @@ export function useReadAloud({
       abort.current = new AbortController();
       // The press lets the voice model's stream sound too.
       void voiceContext()?.resume();
+      // The reading goes on with the screen locked (lib/voice/background.ts).
+      holdAudio(titleRef.current, {
+        pause: () => controls.current.pause(),
+        resume: () => controls.current.resume(),
+        stop: () => controls.current.stop(),
+      });
       audio.current ??= new Audio();
       const el = audio.current;
       const quiet = silence();
@@ -539,11 +556,13 @@ export function useReadAloud({
     if (playing.current === "audio") audio.current?.pause();
     if (playing.current === "pcm") pcm.current?.pause();
     if (playing.current === "browser") window.speechSynthesis?.pause();
+    audioSounds(false);
     setState("paused");
   }, []);
 
   const resume = useCallback(() => {
     paused.current = false;
+    audioSounds(true);
     const r = run.current;
     if (playing.current === "audio") {
       void audio.current
@@ -566,6 +585,10 @@ export function useReadAloud({
     }
     setState("loading");
   }, []);
+
+  useEffect(() => {
+    controls.current = { pause, resume, stop };
+  }, [pause, resume, stop]);
 
   /** The word being read now. Read on every frame by the read-aloud mark. */
   const word = useCallback((): ReadingWord | null => {

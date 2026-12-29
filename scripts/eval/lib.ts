@@ -11,7 +11,7 @@ import { anchorContext, documentPrefix } from "@/lib/derive/context";
 import { extractJson } from "@/lib/derive/json";
 import type { Lang } from "@/lib/i18n/config";
 import { kimi, kimiConfigured, kimiOptions } from "@/lib/kimi";
-import { KIMI_K3, CLAUDE_FABLE_5_1, type KimiEffort } from "@/lib/derive/config";
+import { KIMI_K3, CLAUDE_FABLE_5_2, type KimiEffort } from "@/lib/derive/config";
 import type { ModelCall } from "@/lib/model-call";
 import type { PromptCtx, ReaderProfileCtx } from "@/lib/prompts/types";
 
@@ -255,7 +255,7 @@ export async function callJudge(judge: JudgeModel, prompt: string): Promise<unkn
   const result =
     judge === "claude"
       ? await generateText({
-          model: await claude(CLAUDE_FABLE_5_1),
+          model: await claude(CLAUDE_FABLE_5_2),
           // The judge reasons before it scores, and the reasoning counts
           // against the budget.
           maxOutputTokens: 16384,

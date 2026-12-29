@@ -62,7 +62,7 @@ export function ShareControl({
     };
   }, [open]);
 
-  // Below md the button is the Share row of the top menu (top-menu.tsx).
+  // Below md the button is the Share tile of the phone menu (top-menu.tsx).
   useEffect(() => {
     const onOpen = () => void show();
     window.addEventListener(SHARE_OPEN_EVENT, onOpen);

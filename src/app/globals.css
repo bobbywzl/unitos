@@ -327,6 +327,89 @@ select,
   touch-action: pan-y pinch-zoom;
 }
 
+/* Flip (SPEC.md §6, components/reader/flip-pages.tsx): below md the pane
+   shows one screen of the document at a time. It stays a scroll box, so a
+   jump and the reading position still set its place, and stops scrolling
+   under a finger: an upright swipe flips one screen. A text block keeps its
+   own rule (the finger selection, above), which finger-select.tsx reads.
+   The pane ends in a screen of empty room, so any line can stand first. */
+[data-reader-root][data-flip] {
+  overflow-y: hidden;
+  overscroll-behavior: none;
+  touch-action: pinch-zoom;
+}
+[data-reader-root][data-flip]::after {
+  content: "";
+  display: block;
+  height: var(--flip-room, 100dvh);
+}
+/* The two masks over the pane: the top one hides what is left of the line
+   before the screen's first, the foot one hides the line the screen's foot
+   would cut and holds the flip foot (the arrows and the share read). */
+.flip-mask {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 20;
+  background: var(--paper);
+}
+[data-page-editor] ~ .flip-mask {
+  background: var(--docs-canvas, var(--paper));
+}
+/* Measured, never seen: the gap over the first line and the flip foot's
+   height, each with the screen's safe area. */
+.flip-base {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  height: 0;
+  padding-top: calc(10px + env(safe-area-inset-top));
+  padding-bottom: calc(52px + env(safe-area-inset-bottom));
+}
+.flip-foot {
+  display: flex;
+  align-items: center;
+  height: 52px;
+  margin-bottom: env(safe-area-inset-bottom);
+  padding-left: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-sand-500);
+}
+.flip-arrow {
+  display: flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: var(--color-sand-600);
+}
+.flip-arrow:active {
+  background: var(--color-clay-100);
+}
+.flip-arrow:disabled {
+  opacity: 0.3;
+}
+/* The foot mask ends the screen: no fade over its last lines. */
+:has(> * [data-flip]) > .reader-fade,
+:has(> [data-flip]) > .reader-fade {
+  display: none;
+}
+
+/* A phone's reader at rest (below md, the phone menu closed: workspace.tsx,
+   components/reader/top-menu.tsx): the document alone. The pane's own
+   controls — the article's band with Read aloud, the page editor's header in
+   Viewing — are away until the menu opens, and stay while one is in use
+   (data-pane-busy: Read aloud picking or reading, edit mode, a pending
+   link). They keep their room, so nothing moves when they show. */
+@media (width < 48rem) {
+  [data-phone-rest] [data-reader-root]:not([data-pane-busy]) :is([data-article-band], [data-pane-controls]),
+  [data-phone-rest] [data-reader-root]:not([data-pane-busy]) .docs-shell[data-docs-mode="viewing"] > .docs-header {
+    visibility: hidden;
+  }
+}
+
 /* Highlights tint the paper behind the words; they never repaint the words.
    Browsers default <mark> to black-on-yellow, which is unreadable on the dark
    theme's highlight backgrounds — inherit keeps body text its own color, and
@@ -728,6 +811,153 @@ mark[data-held] {
 .ai-prose :where(ul, ol) > li > :where(ul, ol) {
   margin-top: 0.5em;
   margin-bottom: 0;
+}
+
+/* The Web sources section of an answer (markdown.tsx rehypeWebSources): one
+   closed row, a pill with the count of pages; a click opens the list. */
+.web-sources {
+  margin: 0.75em 0 0.25em;
+}
+.web-sources-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.2em 0.7em;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--sand-700);
+  font-size: 0.85em;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+.web-sources-head::-webkit-details-marker {
+  display: none;
+}
+.web-sources-head:hover {
+  background: var(--sand-200);
+}
+.web-sources-head::after {
+  content: "";
+  width: 0.4em;
+  height: 0.4em;
+  margin-left: 0.15em;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-0.1em) rotate(45deg);
+  transition: transform 120ms;
+}
+.web-sources[open] > .web-sources-head::after {
+  transform: translateY(0.1em) rotate(225deg);
+}
+.web-sources-count {
+  color: var(--sand-600);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The site preview (components/site-preview.tsx): the card a hover on a web
+   link shows. */
+.site-preview {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  width: min(340px, calc(100vw - 24px));
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--elev-lg);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+  text-decoration: none;
+  animation: site-preview-in 120ms ease-out;
+}
+@keyframes site-preview-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+.site-preview-image {
+  width: 100%;
+  aspect-ratio: 1.91 / 1;
+  object-fit: cover;
+  border-bottom: 1px solid var(--line);
+  background: var(--sand-200);
+}
+.site-preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px 13px;
+}
+.site-preview-site {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--sand-700);
+  font-size: 12px;
+  font-weight: 600;
+}
+.site-preview-site > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.site-preview-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+.site-preview-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.site-preview-description {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--sand-800);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+.site-preview-foot {
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--sand-600);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.site-preview-wait {
+  height: 10px;
+  width: 60%;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--sand-200);
+  animation: site-preview-wait 1s ease-in-out infinite alternate;
+}
+@keyframes site-preview-wait {
+  to {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-preview,
+  .site-preview-wait {
+    animation: none;
+  }
 }
 
 /* A note's text, on display and in the editor: one size and line height, so
@@ -2097,6 +2327,30 @@ html[data-signin-intro="on"] .si-after-intro {
     0 0 0 1px rgba(32, 30, 29, 0.07),
     0 30px 60px -28px rgba(92, 58, 26, 0.45),
     0 8px 20px -12px rgba(92, 58, 26, 0.25);
+}
+/* The card of a reader who came by an invitation's link: a clay border
+   that glows, so the place to sign in is found at once. */
+.si-invited {
+  box-shadow:
+    0 0 0 2px var(--color-clay, #c46a35),
+    0 0 0 7px rgba(196, 106, 53, 0.18),
+    0 0 44px 2px rgba(196, 106, 53, 0.45),
+    0 30px 60px -28px rgba(92, 58, 26, 0.45);
+  animation: si-invited-glow 2.2s ease-in-out infinite;
+}
+@keyframes si-invited-glow {
+  50% {
+    box-shadow:
+      0 0 0 2px var(--color-clay, #c46a35),
+      0 0 0 11px rgba(196, 106, 53, 0.1),
+      0 0 64px 8px rgba(196, 106, 53, 0.6),
+      0 30px 60px -28px rgba(92, 58, 26, 0.45);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .si-invited {
+    animation: none;
+  }
 }
 .si-tape {
   transform: translateX(-50%) rotate(-2.5deg);

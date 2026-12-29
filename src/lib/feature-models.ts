@@ -26,8 +26,9 @@ import {
   GEMINI_FLASH,
   GEMINI_ROUTING,
   CLAUDE_HAIKU_5_5,
-  CLAUDE_SONNET_5_5,
+  CLAUDE_SONNET_5_6,
   KIMI_ROUTING,
+  PREVIOUS_CLAUDE_DEFAULT,
   VISUALIZE_MODEL,
   VOICE_CLEAN_MODEL,
   CONVERSATION_TITLE_MODEL,
@@ -49,7 +50,7 @@ import { currentLang } from "@/lib/i18n/server";
 // the admin set in the gateway page's Model per function section. A call site asks
 // featureCall for its feature's model and never names a constant, so the
 // admin's choice reaches every call. A role's default id in a row still
-// follows the role (lib/models.ts): choosing claude-opus-5-5 means the opus
+// follows the role (lib/models.ts): choosing claude-opus-5-6 means the opus
 // role, wherever the bimonthly model update moves it. Any other id is
 // called as written.
 
@@ -254,6 +255,10 @@ async function loadRows(): Promise<void> {
   }
 }
 
+const CLAUDE_DEFAULT_AFTER: Record<string, string> = Object.fromEntries(
+  Object.entries(PREVIOUS_CLAUDE_DEFAULT).map(([now, before]) => [before, now]),
+);
+
 async function rows(): Promise<Partial<Record<Feature, string>>> {
   if (cache && Date.now() - cache.loadedAt < CACHE_MS) return cache.ids;
   loading ??= loadRows().finally(() => {
@@ -281,7 +286,9 @@ export async function featureModelId(feature: Feature): Promise<string> {
   // A row that names a Gemini id while Gemini is off (GEMINI_ROUTING), or a
   // GLM or Kimi id while that one is off (GLM_ROUTING, KIMI_ROUTING), gives
   // way to the feature's default: the provider would refuse the call.
-  if (row && !routedOff(row)) return row;
+  // A row that names the id a Claude default had before (Claude Opus 5.5)
+  // means the role, as it did when it was written: it is the default now.
+  if (row && !routedOff(row)) return CLAUDE_DEFAULT_AFTER[row] ?? row;
   const id = FEATURE_DEFAULTS[feature];
   const fallback = FEATURE_FALLBACKS[feature];
   return fallback && !modelConfigured(id) ? fallback : id;
@@ -308,12 +315,12 @@ export async function pictureFeature(feature: Feature): Promise<Feature> {
 // model that reads pictures (Gemini, Claude, Kimi); a text call takes GLM
 // first, the cheapest, while GLM_ROUTING is on. With GLM, Kimi, and Gemini
 // off, a failed Claude call runs again on the other Claude: Haiku 5.5, then
-// Sonnet 5.5.
+// Sonnet 5.6.
 // Gemini's ids stay in the lists: while GEMINI_ROUTING is off, they have no
 // key (modelConfigured) and are passed over. Claude Haiku 5.5 reads pictures
 // too, after Sonnet, which reads small print better.
-const PICTURE_FALLBACKS = [GEMINI_FLASH, CLAUDE_SONNET_5_5, CLAUDE_HAIKU_5_5, ...(KIMI_ROUTING ? [KIMI_K3] : [])];
-const TEXT_FALLBACKS = [...(GLM_ROUTING ? [GLM_5_3] : []), ...(KIMI_ROUTING ? [KIMI_K3] : []), GEMINI_FLASH, CLAUDE_HAIKU_5_5, CLAUDE_SONNET_5_5];
+const PICTURE_FALLBACKS = [GEMINI_FLASH, CLAUDE_SONNET_5_6, CLAUDE_HAIKU_5_5, ...(KIMI_ROUTING ? [KIMI_K3] : [])];
+const TEXT_FALLBACKS = [...(GLM_ROUTING ? [GLM_5_3] : []), ...(KIMI_ROUTING ? [KIMI_K3] : []), GEMINI_FLASH, CLAUDE_HAIKU_5_5, CLAUDE_SONNET_5_6];
 
 /** The model a streamed call runs again on when its model failed before
     any text came (a provider's outage, its balance spent: Moonshot refused

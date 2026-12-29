@@ -510,7 +510,7 @@ export function FloatingNoteEditor({
     actions.dockNote(edit.id, editing);
   }
 
-  // Back to the tray, from the editing row: the words typed stay, as Done
+  // Done, from the editing row: the words typed stay, as Done
   // keeps them.
   function close() {
     void done();
@@ -1069,7 +1069,7 @@ export function FloatingNoteEditor({
           </span>
         </div>
       ) : editing ? (
-        // Back to the tray and the note's assistant (SPEC.md §6) on one row; opened, the assistant's panel takes a row of its own.
+        // Done and the note's assistant (SPEC.md §6) on one row; opened, the assistant's panel takes a row of its own.
         <div className="mt-2 flex shrink-0 flex-wrap items-center gap-2">
           <button
             onClick={close}

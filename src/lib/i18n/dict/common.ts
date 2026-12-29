@@ -94,6 +94,12 @@ export const en = {
   less: "Less",
   settings: "Settings",
   signOut: "Sign out",
+  // The sign-up ask (components/sign-up-ask.tsx), for a virtual account:
+  // the button, the dialog's two titles, and the button that closes it.
+  signUp: "Sign up",
+  signUpToKeep: "Sign up to keep your work",
+  signUpToContinue: "Sign up to continue",
+  notNow: "Not now",
   cancel: "Cancel",
   stop: "Stop",
   close: "Close",

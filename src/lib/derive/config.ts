@@ -4,7 +4,7 @@ import { translate } from "@/lib/i18n/dictionaries";
 import type { ProjectPlan } from "@/lib/types";
 
 // The models (SPEC.md §2). The assistant — its answers and its edit
-// commands — runs on Claude Sonnet 5.5 (CLAUDE_SONNET_5_5 below): it reads
+// commands — runs on Claude Sonnet 5.6 (CLAUDE_SONNET_5_6 below): it reads
 // pictures, and it is the model the assistant's other surfaces already run
 // on (the note's assistant, Save as note, the assistant's suggestions);
 // Gemini 3.8 Flash ran it while GEMINI_ROUTING was on (the client is
@@ -12,22 +12,32 @@ import type { ProjectPlan } from "@/lib/types";
 // tools, the assistant with Web on, Stitch's answer, and the merge of notes; GLM 5.3
 // Flash, its small sibling, behind every reading but the parse — the
 // readings copy claims into structure, and Flash reads a million tokens for
-// a tenth of the price. The parse passes run on Claude Opus 5.5 at max
+// a tenth of the price. The parse passes run on Claude Opus 5.6 at max
 // effort (PARSE_MODEL below): what the parse gets wrong, every later tool
 // inherits.
 // Both run through the gateway (lib/gateway.ts): without it, a GLM id
 // resolves to Kimi K3 (lib/models.ts). Kimi K3, Moonshot AI's flagship,
 // keeps what GLM 5.3 cannot do: it reads images (VISION_MODEL: a circled
 // figure, a picture in the assistant, a video frame). The handwritten passes and Visualize
-// run on Claude Opus 5.5 (HANDWRITTEN_MODEL and VISUALIZE_MODEL below). The
+// run on Claude Opus 5.6 (HANDWRITTEN_MODEL and VISUALIZE_MODEL below). The
 // clients live in lib/kimi.ts (the OpenAI-compatible client: Kimi, and
 // under the gateway GLM) and lib/claude.ts, not here: client components
 // import this file.
 export const KIMI_K3 = "kimi-k3";
 export const GLM_5_3 = "glm-5.3";
 export const GLM_5_3_FLASH = "glm-5.3-flash";
-export const CLAUDE_FABLE_5_1 = "claude-fable-5-1";
-export const CLAUDE_OPUS_5_5 = "claude-opus-5-5";
+export const CLAUDE_FABLE_5_2 = "claude-fable-5-2";
+export const CLAUDE_OPUS_5_6 = "claude-opus-5-6";
+// The id each Claude default had before it: Claude Opus 5.5, Claude Sonnet
+// 5.5, Claude Fable 5.1 (to 2026-12-28). A FeatureModel row that names one
+// still means the role (lib/feature-models.ts), and a call the API answers
+// with 404 on a default runs again on the id before it
+// (lib/derive/json-call.ts).
+export const PREVIOUS_CLAUDE_DEFAULT: Record<string, string> = {
+  "claude-fable-5-2": "claude-fable-5-1",
+  "claude-opus-5-6": "claude-opus-5-5",
+  "claude-sonnet-5-6": "claude-sonnet-5-5",
+};
 // Kimi K3 is off: Moonshot refused every call at a balance of zero (20 Oct
 // 2026, exceeded_current_quota_error), and Highlight & ask answered nothing.
 // The features it served run elsewhere (VISION_MODEL, DISTILL below, the
@@ -36,15 +46,15 @@ export const CLAUDE_OPUS_5_5 = "claude-opus-5-5";
 export const KIMI_ROUTING = false;
 // GLM is off: Z.ai's token bundle ran out (Dec 2026), and without it a GLM
 // id resolves to Kimi K3, which is off too. Off, no feature's default is a
-// GLM id: the reader's tools run on Claude Sonnet 5.5 (TOOL_MODEL below),
+// GLM id: the reader's tools run on Claude Sonnet 5.6 (TOOL_MODEL below),
 // the readings on Claude Haiku 5.5 (READING_MODEL), Stitch's answer on
-// Claude Opus 5.5, and GLM leaves the fallback lists
+// Claude Opus 5.6, and GLM leaves the fallback lists
 // (lib/feature-models.ts). True routes all of it back.
 export const GLM_ROUTING = false;
 // Gemini is off: its API refused every call when the credit ran out (Nov
 // 2026). Off, no call goes to Gemini (geminiConfigured() in
 // lib/video/gemini.ts answers false whatever key is set): the assistant and
-// its commands run on Claude Sonnet 5.5, Web on searches with Claude's web
+// its commands run on Claude Sonnet 5.6, Web on searches with Claude's web
 // search (lib/web-search.ts), the video's text passes (naming the speakers,
 // tidying a transcript) run on Claude Haiku 5.5, and the passes that watch
 // or hear the media itself (a transcription rung, a clip's description, the
@@ -66,26 +76,26 @@ export const CLAUDE_HAIKU_5_5 = "claude-haiku-5-5";
 // While GLM is off this path is closed: the assistant is a Claude model and
 // searches with Claude's web search (lib/web-search.ts).
 export const WEB_SEARCH_MODEL = GLM_5_3;
-// Claude Sonnet 5.5 ($2 in, $10 out per million tokens, pictures, a 1M
+// Claude Sonnet 5.6 ($2 in, $10 out per million tokens, pictures, a 1M
 // context): the assistant while Gemini is off (DERIVATION_MODEL.SYNTHESIS),
 // and the voice command (SPEC.md §6, VOICE_MODEL below).
-export const CLAUDE_SONNET_5_5 = "claude-sonnet-5-5";
+export const CLAUDE_SONNET_5_6 = "claude-sonnet-5-6";
 // GLM 5.3 takes text alone. A call that carries an image — Highlight & ask on
 // a figure, a page image, a picture attached to the assistant, a video
 // frame — goes to the vision model instead, whatever the feature's model:
-// Claude Sonnet 5.5, which reads small print and numbers in a figure at
-// two fifths of Opus 5.5's price (Kimi K3 while KIMI_ROUTING).
+// Claude Sonnet 5.6, which reads small print and numbers in a figure at
+// half of Opus 5.6's price (Kimi K3 while KIMI_ROUTING).
 // The reader's tools (Explain, Simplify, Summarize, Ask, Compare, Analyze,
 // Extract, Formalize), the contents, and Merge with AI: GLM 5.3 while
-// GLM_ROUTING, else Claude Sonnet 5.5.
-export const TOOL_MODEL = GLM_ROUTING ? GLM_5_3 : CLAUDE_SONNET_5_5;
+// GLM_ROUTING, else Claude Sonnet 5.6.
+export const TOOL_MODEL = GLM_ROUTING ? GLM_5_3 : CLAUDE_SONNET_5_6;
 // The readings, which find and copy passages into structure (SALIENCE,
 // EXTRACT, FIND, Define, the glossary, the skeleton, the gist, the
 // recommended-links scan, the grammar check): GLM 5.3 Flash while
 // GLM_ROUTING, else Claude Haiku 5.5, Anthropic's cheapest ($0.10 in, $0.50
 // out per million tokens; $0.50 and $2.50 on a prompt over 100,000 tokens).
 export const READING_MODEL = GLM_ROUTING ? GLM_5_3_FLASH : CLAUDE_HAIKU_5_5;
-export const VISION_MODEL = KIMI_ROUTING ? KIMI_K3 : CLAUDE_SONNET_5_5;
+export const VISION_MODEL = KIMI_ROUTING ? KIMI_K3 : CLAUDE_SONNET_5_6;
 // Gemini's flash model reads video (SPEC.md §11): transcription and clip
 // descriptions. The client is lib/video/gemini.ts.
 export const GEMINI_FLASH = "gemini-3.7-flash";
@@ -114,17 +124,17 @@ export const GEMINI_3_8_FLASH = "gemini-3.8-flash";
 export type KimiEffort = "low" | "high" | "max";
 export const DEFAULT_EFFORT: KimiEffort = "high";
 
-// Reasoning effort per Claude call. Claude Fable 5.1 always reasons; "max" is
+// Reasoning effort per Claude call. Claude Fable 5.2 always reasons; "max" is
 // its slowest and its most thorough.
 export type ClaudeEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
 // An SVG chart (SPEC.md §2): a figure whose media is inline SVG. Wherever
 // a model reads one — Analyze on it, the assistant acting on it — the call
-// goes to Claude Opus 5.5 with the whole source (lib/derive/svg-chart.ts),
+// goes to Claude Opus 5.6 with the whole source (lib/derive/svg-chart.ts),
 // whatever the feature's model: reading a drawing from its code is where
-// Opus 5.5 leads, and GLM 5.3 reads it as XML with no picture. High effort,
+// Opus 5.6 leads, and GLM 5.3 reads it as XML with no picture. High effort,
 // not max: a chart of thousands of elements at max outlives the request.
-export const SVG_CHART_MODEL = CLAUDE_OPUS_5_5;
+export const SVG_CHART_MODEL = CLAUDE_OPUS_5_6;
 export const SVG_CHART_EFFORT: ClaudeEffort = "high";
 
 // Model per derivation type (SPEC.md §2). One place to change. GLM 5.3 for
@@ -141,15 +151,15 @@ export const DERIVATION_MODEL: Record<DerivationType, string> = {
   SALIENCE: READING_MODEL,
   EXTRACT: READING_MODEL,
   SUMMARIZE: TOOL_MODEL,
-  SYNTHESIS: GEMINI_ROUTING ? GEMINI_3_8_FLASH : CLAUDE_SONNET_5_5,
+  SYNTHESIS: GEMINI_ROUTING ? GEMINI_3_8_FLASH : CLAUDE_SONNET_5_6,
   FIND: READING_MODEL,
   DISTILL: KIMI_ROUTING ? KIMI_K3 : TOOL_MODEL, // Extract: the reader's question and the quotes that answer it
   FORMALIZE: TOOL_MODEL,
   ASK: TOOL_MODEL,
   COMPARE: TOOL_MODEL,
   ANALYZE: TOOL_MODEL, // an image attached goes to VISION_MODEL, an SVG chart to SVG_CHART_MODEL (api/derive)
-  VOICE: CLAUDE_SONNET_5_5, // the voice command (SPEC.md §6): VOICE_MODEL below, not a chat call
-  VISUALIZE: CLAUDE_OPUS_5_5, // the strongest model at drawing: the picture has to be faithful or refused (SPEC.md §20)
+  VOICE: CLAUDE_SONNET_5_6, // the voice command (SPEC.md §6): VOICE_MODEL below, not a chat call
+  VISUALIZE: CLAUDE_OPUS_5_6, // the strongest model at drawing: the picture has to be faithful or refused (SPEC.md §20)
   DEFINE: READING_MODEL, // one word in its sentence (SPEC.md §6)
 };
 
@@ -173,40 +183,40 @@ export const DERIVATION_EFFORT: Record<DerivationType, KimiEffort> = {
 
 // The voice command (SPEC.md §6): a spoken command over the open document and
 // the section's notes becomes pending notes with the document's quotes as
-// sources. Claude Sonnet 5.5: it follows a multi-part spoken instruction and
-// copies quotes exactly at a fifth of Opus 5.5's price ($2 / $10 per million
-// tokens against $5 / $25), and its context holds a whole document with the
+// sources. Claude Sonnet 5.6: it follows a multi-part spoken instruction and
+// copies quotes exactly at half of Opus 5.6's price ($2 / $10 per million
+// tokens against $4 / $20), and its context holds a whole document with the
 // notes; the document prefix is cached, so a second command on the same
 // document reads it at a tenth of the price. Deep Thinking runs at "high",
 // Fast Thinking at "low" (lib/assistant/thinking.ts).
-export const VOICE_MODEL = CLAUDE_SONNET_5_5;
+export const VOICE_MODEL = CLAUDE_SONNET_5_6;
 export const VOICE_EFFORT: Record<"fast" | "deep", ClaudeEffort> = { fast: "low", deep: "high" };
 
 // Save as note (SPEC.md §7): an answer organized into one note, its quotes
 // copied verbatim from the blocks the answer cites. The voice command's
-// reasons hold: Claude Sonnet 5.5 copies quotes exactly and keeps every point.
-export const ORGANIZE_MODEL = CLAUDE_SONNET_5_5;
+// reasons hold: Claude Sonnet 5.6 copies quotes exactly and keeps every point.
+export const ORGANIZE_MODEL = CLAUDE_SONNET_5_6;
 export const ORGANIZE_EFFORT: ClaudeEffort = "medium";
 export const ORGANIZE_MAX_OUTPUT_TOKENS = 16384;
 
 // The note's assistant (SPEC.md §6): a message about the open note becomes
 // an answer and, when the message asks for a change, the note as it should
-// read. Claude Sonnet 5.5, for the same reasons: it follows an instruction to
+// read. Claude Sonnet 5.6, for the same reasons: it follows an instruction to
 // the letter and keeps every quote word for word. With the web on, the web
 // feature's model answers, like every assistant surface.
-export const NOTE_ASSISTANT_MODEL = CLAUDE_SONNET_5_5;
+export const NOTE_ASSISTANT_MODEL = CLAUDE_SONNET_5_6;
 export const NOTE_ASSISTANT_EFFORT: Record<"fast" | "deep", ClaudeEffort> = { fast: "low", deep: "high" };
 export const NOTE_ASSISTANT_MAX_OUTPUT_TOKENS = 32768;
 
-// VISUALIZE (SPEC.md §20, Unitos Ultra) runs on Claude Opus 5.5 at high
+// VISUALIZE (SPEC.md §20, Unitos Ultra) runs on Claude Opus 5.6 at high
 // reasoning effort: the model first judges whether a picture can carry the
-// passage's core idea with certainty, and draws only then. Opus 5.5 leads the
+// passage's core idea with certainty, and draws only then. Opus 5.6 leads the
 // board for vector graphics written as code, which is what a visualization
-// is, and costs half of Claude Fable 5.1 for the same drawing. Not "max":
+// is, and costs half of Claude Fable 5.2 for the same drawing. Not "max":
 // at max the draw alone often took most of the route's 300 s, the check then
 // ran past it, and the host ended the function with nothing sent, which the
 // card read as an empty response.
-export const VISUALIZE_MODEL = CLAUDE_OPUS_5_5;
+export const VISUALIZE_MODEL = CLAUDE_OPUS_5_6;
 export const VISUALIZE_EFFORT: ClaudeEffort = "high";
 
 // The time budget of one Visualize run (the derive route's maxDuration is
@@ -273,14 +283,14 @@ export const CONNECT_EFFORT: KimiEffort = DEFAULT_EFFORT;
 // together skip every pass but the answer: the answer pass reads them
 // whole. Not a DerivationType — it runs through
 // /api/notebooks/[notebookId]/stitch.
-// While GLM is off (GLM_ROUTING) the answer pass runs on Claude Opus 5.5:
+// While GLM is off (GLM_ROUTING) the answer pass runs on Claude Opus 5.6:
 // the links it recommends, the links it proposes to remove, the page it
 // writes, and the similar links are the judgments the reader acts on. The
 // route and select passes, readings of the skeletons that name ids, run on
-// Claude Sonnet 5.5: a select call reads up to STITCH_SKELETON_BUDGET, and a
+// Claude Sonnet 5.6: a select call reads up to STITCH_SKELETON_BUDGET, and a
 // block it misses the answer pass never sees.
-export const STITCH_MODEL = GLM_ROUTING ? GLM_5_3 : CLAUDE_OPUS_5_5; // the answer pass
-export const STITCH_SELECT_MODEL = GLM_ROUTING ? GLM_5_3_FLASH : CLAUDE_SONNET_5_5; // the route and select passes: readings of the skeletons
+export const STITCH_MODEL = GLM_ROUTING ? GLM_5_3 : CLAUDE_OPUS_5_6; // the answer pass
+export const STITCH_SELECT_MODEL = GLM_ROUTING ? GLM_5_3_FLASH : CLAUDE_SONNET_5_6; // the route and select passes: readings of the skeletons
 export const STITCH_ROUTE_EFFORT: KimiEffort = "low";
 export const STITCH_SELECT_EFFORT: KimiEffort = "low";
 export const STITCH_SELECT_MAX_OUTPUT_TOKENS = 16384; // a list of ids, with the short reasoning before it
@@ -310,7 +320,7 @@ export const DISTILL_DEADLINE_MS = 270_000;
 // room for what the reader made, the conversation, and the answer. The
 // documents are the first context layer, kept for an hour
 // (lib/assistant/context.ts): the first message of the hour pays for them
-// in full (Claude Sonnet 5.5: about $1.30 at the limit), every later
+// in full (Claude Sonnet 5.6: about $1.30 at the limit), every later
 // message reads them at a twentieth of the price (about $0.03). Past the
 // limit a message reads the blocks the reading passes pick for it.
 export const ASSISTANT_WHOLE_TOKENS = 320_000;
@@ -341,14 +351,14 @@ export const CONTENTS_EFFORT: KimiEffort = "low";
 export const CONTENTS_MAX_OUTPUT_TOKENS = 16384; // a list of titles and block ids, with the short reasoning before it
 
 // The assistant's suggestions (SPEC.md §29): the assistant edits a rich text
-// as suggestions an editor accepts or rejects. Claude Sonnet 5.5, as the voice
+// as suggestions an editor accepts or rejects. Claude Sonnet 5.6, as the voice
 // command: it copies `find` exactly (a misquote is a skipped change) and
-// follows many rules at once at a fifth of Opus 5.5's price, and the
+// follows many rules at once at half of Opus 5.6's price, and the
 // document prefix is cached, so every window and every command on the same
 // document reads it from the cache. Deep Thinking at "high", Fast Thinking
 // at "low". A whole document runs one call per window of the scope's text,
 // SUGGEST_PARALLEL at once.
-export const SUGGEST_MODEL = CLAUDE_SONNET_5_5;
+export const SUGGEST_MODEL = CLAUDE_SONNET_5_6;
 export const SUGGEST_EFFORT: Record<"fast" | "deep", ClaudeEffort> = { fast: "low", deep: "high" };
 export const SUGGEST_MAX_OUTPUT_TOKENS = 32768; // room for the reasoning and the ops
 // The one pass (lib/assistant/one-pass.ts): a scope this long or shorter is
@@ -450,7 +460,7 @@ export const GRAMMAR_EFFORT: KimiEffort = "low";
 export const GRAMMAR_MAX_OUTPUT_TOKENS = 8192; // the short reasoning and a few issues per paragraph
 
 // The parse passes — the URL core, structure, and layout passes (SPEC.md §2)
-// — run on Claude Opus 5.5 at max effort, the strongest reader of a page's
+// — run on Claude Opus 5.6 at max effort, the strongest reader of a page's
 // own HTML. The passes answer with ops by block index, and what the parse
 // gets wrong every later tool inherits — a heading read as a paragraph, a
 // figure row split, a caption dropped — so the parse gets the strongest
@@ -462,7 +472,7 @@ export const GRAMMAR_MAX_OUTPUT_TOKENS = 8192; // the short reasoning and a few 
 // mechanical parse stands. A claude- id here runs through lib/claude.ts;
 // any other id through lib/kimi.ts (lib/model-call.ts), with the same
 // prompts, so the model is one constant.
-export const PARSE_MODEL = CLAUDE_OPUS_5_5;
+export const PARSE_MODEL = CLAUDE_OPUS_5_6;
 export const PARSE_EFFORT: ClaudeEffort = "max";
 
 // The vision check (SPEC.md §2, lib/parse/vision-check.ts): the last pass
@@ -478,10 +488,10 @@ export const VISION_CHECK_TILES = 8;
 export const UPLOAD_MODEL = PARSE_MODEL;
 
 // Handwritten documents (SPEC.md §16): Import PDF's judgment and conversion
-// read page images, and run on Claude Opus 5.5 at high effort. Not
+// read page images, and run on Claude Opus 5.6 at high effort. Not
 // DerivationTypes: classification runs inside Import PDF, conversion as a
 // background job. The client is lib/claude.ts.
-export const HANDWRITTEN_MODEL = CLAUDE_OPUS_5_5;
+export const HANDWRITTEN_MODEL = CLAUDE_OPUS_5_6;
 export const HANDWRITTEN_EFFORT: ClaudeEffort = "high";
 export const CLASSIFY_MODEL = HANDWRITTEN_MODEL;
 export const CONVERT_MODEL = HANDWRITTEN_MODEL;

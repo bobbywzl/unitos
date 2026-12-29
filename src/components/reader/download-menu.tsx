@@ -30,7 +30,7 @@ import type { TKey } from "@/lib/i18n/dictionaries";
 // changes. A recording
 // downloads as its transcript, never as its video or audio.
 
-/** Opens the menu from outside the header: the phone's More menu. */
+/** Opens the menu from outside the header: the phone menu. */
 export const DOWNLOAD_OPEN_EVENT = "dissect:open-download";
 
 type Format = "print" | "docx" | "pdf" | "html" | "md" | "txt" | "original";

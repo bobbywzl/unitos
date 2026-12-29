@@ -1,4 +1,5 @@
-// One flow for sign in and sign up on the front door (/signin). The first
+// One flow for sign in and sign up, behind Sign in on the front door
+// (/signin?mode=sign; ui-start-without-signup.mjs covers the front door). The first
 // screen: Sign in or sign up, the email, Continue, "or", Google, Apple. The
 // email decides the next step: no account → the sign-up box; an account with
 // a password → email and password; an account with no password → the email
@@ -46,7 +47,7 @@ const devices = [
 
 async function open(context) {
   const page = await context.newPage();
-  await page.goto(`${BASE}/signin`, { waitUntil: "networkidle", timeout: 120_000 });
+  await page.goto(`${BASE}/signin?mode=sign`, { waitUntil: "networkidle", timeout: 120_000 });
   const notice = page.locator('[role="dialog"]');
   if (await notice.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
     await notice.getByRole("button", { name: "Continue" }).click();
