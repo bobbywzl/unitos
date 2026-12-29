@@ -140,6 +140,81 @@ function partOf(grid: Grid, r0: number, r1: number): Grid {
   };
 }
 
+// A grid's rows under its last drawn row: a report shades its table's
+// head, or every other row, and draws nothing around the rest. The lines
+// right under the grid whose words each stand inside one of its columns
+// are its rows, down to a line that crosses a column line (a heading, a
+// paragraph), another grid, or a gap of four lines. Rows part where the
+// lines stand more than a line and a half apart; a row holds words in two
+// columns or more. Parse loop finding: OPM's performance report shades
+// the head of each table of measures and no row under it; the heads read
+// as paragraphs of "FY 2017 FY 2018 …" and the rows as paragraphs.
+function withRowsUnder(grid: Grid, items: Item[], grids: Grid[]): Grid {
+  const b = grid.box;
+  if (grid.xs.length < 4 || grid.cells.some((c) => c.rowspan > 1)) return grid;
+  const inner = grid.xs.slice(1, -1);
+  const column = (it: Item) => columnAt(it.x + it.w / 2, inner);
+  const fits = (it: Item) => it.x >= grid.xs[column(it)] - 2 && it.x + it.w <= grid.xs[column(it) + 1] + 2;
+  // The head's words fill half of its columns or more.
+  const head = items.filter((it) => it.str.trim() && inBox(it, b));
+  const filled = [...new Set(head.map(column))];
+  if (filled.length * 2 < grid.xs.length - 1 || !head.every(fits)) return grid;
+  // A head names its columns in words: a band of amounts is a row.
+  const worded = filled.filter((c) => head.some((it) => column(it) === c && /\p{L}{2}/u.test(it.str)));
+  if (worded.length * 3 < filled.length * 2) return grid;
+  const size = Math.max(...head.map((it) => it.size));
+  // A grid of the same width close above or under this one means bands of
+  // shading (a filing's statement, shaded row by row), and no head: the
+  // text-run finder reads that table.
+  const reach = size * 4.5;
+  const band = (g: Grid) => g !== grid && Math.abs(g.box.x1 - b.x1) < 3 && Math.abs(g.box.x2 - b.x2) < 3 && g.box.y2 > b.y1 - reach && g.box.y1 < b.y2 + reach;
+  if (grids.some(band)) return grid;
+  const taken = (it: Item) => grids.some((g) => g !== grid && inBox(it, g.box));
+  const under = items.filter((it) => it.str.trim() && it.y < b.y1 && it.x + it.w > b.x1 - 2 && it.x < b.x2 + 2);
+  const lines = buildLines(under, 0).sort((p, q) => q.y - p.y);
+  const kept: Line[] = [];
+  let floor = b.y1;
+  for (const line of lines) {
+    if (floor - line.y > reach) break;
+    // Rows that run into another grid are a banded table's too.
+    if (line.items.some(taken)) return grid;
+    // A line that crosses a column line with words in three columns or
+    // more is a row this grid's columns do not fit: the table is not this
+    // head's to read.
+    if (line.items.some((it) => !fits(it)) && new Set(line.items.map(column)).size >= 3) return grid;
+    if (line.items.some((it) => !fits(it) || it.size > size * 1.25)) break;
+    kept.push(line);
+    floor = line.yMin;
+  }
+  if (kept.length === 0) return grid;
+  // Rows: lines a line and a half apart or less are one row's.
+  const gaps = kept.slice(1).map((l, k) => kept[k].y - l.y);
+  const tight = gaps.length > 0 ? Math.max(Math.min(...gaps), size * 0.9) : size;
+  const groups: Line[][] = [];
+  kept.forEach((line, k) => {
+    if (k > 0 && kept[k - 1].y - line.y <= tight * 1.6) groups[groups.length - 1].push(line);
+    else groups.push([line]);
+  });
+  // A row holds words in two columns or more: the first group that holds
+  // one column's words alone ends the table (a note under it).
+  const rows: Line[][] = [];
+  for (const group of groups) {
+    if (new Set(group.flatMap((l) => l.items.map(column))).size < 2) break;
+    rows.push(group);
+  }
+  if (rows.length === 0) return grid;
+  const top = (g: Line[]) => Math.max(...g.map((l) => l.y + l.size));
+  const low = (g: Line[]) => Math.min(...g.map((l) => l.yMin));
+  const edges = rows.map((g, k) => (k + 1 < rows.length ? (low(g) + top(rows[k + 1])) / 2 : low(g) - size * 0.4));
+  const ys = [...grid.ys, ...edges];
+  const first = grid.ys.length - 1;
+  const cells: GridCell[] = [...grid.cells];
+  rows.forEach((_, r) => {
+    for (let c = 0; c + 1 < grid.xs.length; c++) cells.push({ x1: grid.xs[c], x2: grid.xs[c + 1], y1: ys[first + r + 1], y2: ys[first + r], row: first + r, col: c, rowspan: 1, colspan: 1 });
+  });
+  return { box: { ...b, y1: ys[ys.length - 1] }, xs: grid.xs, ys, cells };
+}
+
 // A grid is a table when its text fills it: two rows and two columns at
 // least, words in two cells or more and in a third of its cells, and no
 // listing or prose inside, and no picture but one a cell holds alone (a
@@ -917,6 +992,7 @@ function findRuledTables(all: Item[], page: PageDrawing, pageWidth: number, page
       const parts = splitStacked(grid);
       return parts.length > 1 && parts.some((part) => isGroupGrid(part, items.filter((it) => inBox(it, part.box)))) ? [grid] : parts;
     })
+    .map((grid, _, all) => withRowsUnder(grid, items, all))
     .filter((grid) => {
       const g = grid.box;
       const inWider = wide.some(
