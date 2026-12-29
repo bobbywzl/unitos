@@ -1069,19 +1069,21 @@ const NoteCardBody = memo(function NoteCardBody({
         {/* The note's assistant (SPEC.md §6) at the row's end; opened, its
             panel takes a row of its own, and a change it proposes lands in
             the draft on Apply. A note that does not fold — a pending note,
-            a compare pane — keeps Done and Cancel: no collapse closes its
+            a compare pane — keeps Cancel beside Done: no collapse closes its
             editor. */}
         <div className="mt-2 flex shrink-0 flex-wrap items-center gap-2">
+          {/* Done on a note that folds: the words are saved and the note
+              collapses, as the chevron does. */}
+          <button
+            data-no-drag
+            onClick={() => (opensInEditor ? collapseEditor() : void done())}
+            data-track="note-save"
+            className="rounded-full bg-sage-600 px-3.5 py-1 text-xs font-semibold text-sage-fg hover:bg-sage-700"
+          >
+            {t("common.done")}
+          </button>
           {!opensInEditor && (
             <>
-              <button
-                data-no-drag
-                onClick={() => void done()}
-                data-track="note-save"
-                className="rounded-full bg-sage-600 px-3.5 py-1 text-xs font-semibold text-sage-fg hover:bg-sage-700"
-              >
-                {t("common.done")}
-              </button>
               <button
                 data-no-drag
                 onClick={cancel}
