@@ -730,6 +730,51 @@ mark[data-held] {
   margin-bottom: 0;
 }
 
+/* The Web sources section of an answer (markdown.tsx rehypeWebSources): one
+   closed row, a pill with the count of pages; a click opens the list. */
+.web-sources {
+  margin: 0.75em 0 0.25em;
+}
+.web-sources-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.2em 0.7em;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--sand-700);
+  font-size: 0.85em;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+.web-sources-head::-webkit-details-marker {
+  display: none;
+}
+.web-sources-head:hover {
+  background: var(--sand-200);
+}
+.web-sources-head::after {
+  content: "";
+  width: 0.4em;
+  height: 0.4em;
+  margin-left: 0.15em;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-0.1em) rotate(45deg);
+  transition: transform 120ms;
+}
+.web-sources[open] > .web-sources-head::after {
+  transform: translateY(0.1em) rotate(225deg);
+}
+.web-sources-count {
+  color: var(--sand-600);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
 /* A note's text, on display and in the editor: one size and line height, so
    the note keeps its shape when the editor opens and when Done closes it. The
    display side is prose-sm (markdown.tsx); the editor's textarea and the copy
