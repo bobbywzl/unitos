@@ -148,7 +148,7 @@ export function NotesInReaderFrame({ active, onDone }: { active: boolean; onDone
               </p>
             </div>
             <span data-t="to-tray" className="ml-auto rounded-full px-2.5 py-1 text-xs text-sand-600">
-              Back to the tray
+              Done
             </span>
             <div className="mt-1 flex items-center gap-2 rounded-2xl border border-[color-mix(in_srgb,var(--kind-assistant)_28%,transparent)] bg-card px-3 py-2 shadow-soft">
               <SparkleIcon size={16} className="text-clay" />
