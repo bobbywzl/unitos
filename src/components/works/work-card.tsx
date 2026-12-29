@@ -7,7 +7,6 @@ import { MoreIcon } from "@/components/icons";
 import { useEscapeLayer } from "@/lib/escape-layers";
 import { isImeKey, useImeGuard } from "@/lib/ime";
 import { LoadingDots } from "@/components/thinking";
-import { TierMark } from "@/components/tier-mark";
 import { Instruments } from "@/components/works/instruments";
 import { focusMenuIfKey, menuButtonKeys, menuKeys } from "@/lib/menu-keys";
 
@@ -207,12 +206,6 @@ export function WorkCard({
                   : offline.saved
                     ? t("works.removeOffline")
                     : t("works.saveOffline")}
-                {!offline.ultra && !offline.saved && (
-                  <span className="ml-auto flex items-center gap-1 text-[11px] text-sand-600">
-                    <TierMark state="ultra" size={10} />
-                    {t("reader.ultra")}
-                  </span>
-                )}
               </button>
             )}
             {(!work.shared || work.shared.role === "editor") && (

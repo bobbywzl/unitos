@@ -284,6 +284,23 @@ model NotebookVisit {
   @@unique([notebookId, userId])
 }
 
+// Offline audio (SPEC.md §17): one row per account per document per month
+// the account saved the document's audio in. The month's rows are counted
+// against the tier's limit (lib/offline/audio-limit.ts). No audio is stored
+// here: the audio is in the browser's offline copy. No relation: a deleted
+// document or account leaves the count as it was.
+model OfflineAudio {
+  id         String   @id @default(cuid())
+  userId     String
+  documentId String
+  month      String // "2026-12", UTC
+  makes      Int      @default(1) // times the audio was made this month
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, documentId, month])
+  @@index([userId, month])
+}
+
 // The digest: the stored context the assistant reads (SPEC.md §7). One row per
 // corpus per user holding the whole corpus, serialized: every document (text
 // and transcript), note, annotation, distillation, extraction, summary,

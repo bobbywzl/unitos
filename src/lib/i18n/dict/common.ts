@@ -168,7 +168,7 @@ export const en = {
   offlineTitle: "Offline",
   offlinePageBody: "Only projects saved for offline are shown. Everything else needs a connection.",
   offlineEmpty:
-    "No project is saved for offline. Online, open a project's ⋯ menu and press Save for offline. Unitos Ultra.",
+    "No project is saved for offline. Online, open a project's ⋯ menu and press Save for offline.",
   offlineSavedAt: "Saved {date}",
   offlineOpen: "Open",
   streamIncomplete: "The answer did not arrive whole. Try again.",

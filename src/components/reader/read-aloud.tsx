@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { kept, savedSpeech, voicesUrl } from "@/lib/offline/audio-clips";
 import { READING_LINE_PX } from "@/lib/reading-position";
 import { audioSounds, holdAudio, releaseAudio } from "@/lib/voice/background";
 import { speakText } from "@/lib/voice/browser-voice";
@@ -112,6 +113,16 @@ export async function fetchSpeakerVoices(
     }
   } catch (err) {
     console.warn("[voice] no speaker voices in time:", err);
+  }
+  // No answer: the speaker voices the document's saved audio was read with
+  // (lib/offline/audio-save.ts), so the reading cuts the same pieces.
+  const saved = await kept(voicesUrl(documentId));
+  if (saved) {
+    try {
+      return (await saved.json()) as SpeakerVoices | null;
+    } catch {
+      // Not readable: the document's own labels, below.
+    }
   }
   const labeled = labeledSpeakers(blocks);
   return labeled ? { speakers: labeled.names.map((name) => ({ name, gender: null })), blocks: labeled.blocks } : null;
@@ -301,16 +312,23 @@ export function useReadAloud({
     if (known) return known;
     const piece = pieces.current[i];
     const clip = (async (): Promise<Clip> => {
-      if (browserOnly.current) return { browser: true };
+      // The piece's audio saved with an offline copy
+      // (lib/offline/audio-clips.ts) plays first: no network, no cost.
+      const saved = await savedSpeech(piece.text, readVoiceChoice(), piece.speaker);
       let res: Response;
-      try {
-        res = await fetchSpeech(piece.text, signal, piece.speaker);
-      } catch (err) {
-        if (signal.aborted) throw err;
-        // No answer in time, or no network: the browser voice reads the rest.
-        console.warn("[voice] /api/speech did not answer; the browser voice reads:", err);
-        browserOnly.current = true;
-        return { browser: true };
+      if (saved) {
+        res = saved;
+      } else {
+        if (browserOnly.current) return { browser: true };
+        try {
+          res = await fetchSpeech(piece.text, signal, piece.speaker);
+        } catch (err) {
+          if (signal.aborted) throw err;
+          // No answer in time, or no network: the browser voice reads the rest.
+          console.warn("[voice] /api/speech did not answer; the browser voice reads:", err);
+          browserOnly.current = true;
+          return { browser: true };
+        }
       }
       if (res.status === 503) {
         browserOnly.current = true;

@@ -1,6 +1,7 @@
 "use client";
 
 import { ACCOUNT_HEADER } from "@/lib/constants";
+import { AUDIO_PATH } from "@/lib/offline/audio-clips";
 import { SAVED, openDb, tx } from "@/lib/offline/db";
 import { readAccountCookie, tabAccount } from "@/lib/tab-account";
 
@@ -213,7 +214,8 @@ export async function saveProject(
 
   const keep = new Set([...pages, ...assets].map((u) => new URL(u, location.origin).href));
   for (const req of await cache.keys()) {
-    if (!keep.has(req.url)) await cache.delete(req);
+    // A document's audio stays through a refresh (lib/offline/audio-clips.ts).
+    if (!keep.has(req.url) && !new URL(req.url).pathname.startsWith(AUDIO_PATH)) await cache.delete(req);
   }
 
   const row: SavedProject = {
