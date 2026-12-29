@@ -1,103 +1,33 @@
 "use client";
 
 import { useReducer, useRef } from "react";
-import { ANNOTATIONS, ANNOTATIONS_2, kindColor, type Annotation } from "./paper";
-import { KIND, KindCard, ThreeWays, TourCursor, TourStage, useTour, type Director, type KindKey } from "./tour";
+import { ChevronDownIcon, LocateIcon, MoreIcon, PinIcon, ReplyIcon, SearchIcon } from "@/components/icons";
+import { BackPill, KIND_NAME, KindIcon, kindVar, OTHER_PAPER, PAPER, PROJECT, type TrayAnnotation } from "./app";
+import { PAPER_ANNOTATIONS } from "./overview";
+import { TourCursor, TourStage, useTour, type Director } from "./tour";
 
-// The Annotations full page screen of the tour: every annotation as a tile
-// in boxes. The cursor presses Section, and the tiles glide from their
-// boxes by type into their annotation sections; it presses Project, and
-// the second document's annotations join; it presses a tile, and the
-// annotation opens. A tile's place is computed (layout), so a regroup is
-// one move per tile (tour.tsx).
+// The Annotations full page screen of the tour: every annotation of the
+// project as a tile, in a box per document. A press on a tile opens the
+// annotation, and the search box keeps the tiles that hold the words typed.
 
-type Group = "type" | "section";
-type Scope = "article" | "project";
+const OTHER: TrayAnnotation[] = [
+  { id: "o1", kind: "explain", text: "The fixed-length bottleneck" },
+  { id: "o2", kind: "highlight", hue: "#a78bfa", text: "automatically soft-search for parts of a source sentence" },
+  { id: "o3", kind: "comment", text: "Same idea as attention, three years earlier." },
+];
+const BOXES = [
+  { name: PAPER, items: PAPER_ANNOTATIONS as TrayAnnotation[] },
+  { name: OTHER_PAPER, items: OTHER },
+];
+const QUERY = "attention";
+const OPEN = "explain";
 
-const TILE_W = 88;
-const TILE_H = 96;
-const GAP = 6; // between tiles
-const PAD = 8; // a box's padding
-const HEAD = 20; // a box's title row
-const BOX_GAP = 8;
-const AREA_W = 696;
-
-const TYPE_ORDER: KindKey[] = ["highlight", "simplify", "explain", "analyze", "visualize", "comment", "assistant"];
-const TYPE_NAME: Record<KindKey, string> = {
-  highlight: "Highlights",
-  simplify: "Simplified",
-  explain: "Explanations",
-  analyze: "Analyses",
-  visualize: "Visualizations",
-  comment: "Comments",
-  assistant: "Assistant",
-};
-const SECTIONS = ["Key claims", "To check", "For the essay"];
-const SECTION_COLOR: Record<string, string> = { "Key claims": "#c67139", "To check": "#3f6fbf", "For the essay": "#7a8a5e" };
-
-type Placed = { key: string; label: string; color: string; x: number; y: number; w: number; h: number; count: number };
-
-/** Where every box and every tile stands for one grouping: boxes flow in rows and wrap. */
-function layout(items: Annotation[], group: Group): { boxes: Placed[]; at: Map<string, { x: number; y: number }> } {
-  const keys = group === "type" ? TYPE_ORDER : SECTIONS;
-  const boxes: Placed[] = [];
-  const at = new Map<string, { x: number; y: number }>();
-  let x = 0;
-  let y = 0;
-  for (const key of keys) {
-    const own = items.filter((a) => (group === "type" ? a.kind === key : a.section === key));
-    if (own.length === 0) continue;
-    const w = own.length * TILE_W + (own.length - 1) * GAP + PAD * 2;
-    const h = HEAD + TILE_H + PAD;
-    if (x > 0 && x + w > AREA_W) {
-      x = 0;
-      y += h + BOX_GAP;
-    }
-    boxes.push({
-      key: `${group}-${key}`,
-      label: group === "type" ? TYPE_NAME[key as KindKey] : key,
-      color: group === "type" ? KIND[key as KindKey].color : SECTION_COLOR[key],
-      x,
-      y,
-      w,
-      h,
-      count: own.length,
-    });
-    own.forEach((a, i) => at.set(a.id, { x: x + PAD + i * (TILE_W + GAP), y: y + HEAD }));
-    x += w + BOX_GAP;
-  }
-  return { boxes, at };
-}
-
-type State = { group: Group; scope: Scope; pressed: string | null; open: boolean };
-const FIRST: State = { group: "type", scope: "article", pressed: null, open: false };
-const LAST: State = { group: "section", scope: "project", pressed: null, open: false };
+type State = { open: boolean; field: boolean; query: string };
+const FIRST: State = { open: false, field: false, query: "" };
+const LAST: State = { ...FIRST, query: QUERY };
 const reduce = (s: State, p: Partial<State>): State => ({ ...s, ...p });
 
-function Seg({ items, on, pressed }: { items: { t: string; label: string }[]; on: string; pressed: string | null }) {
-  return (
-    <span style={{ display: "inline-flex", borderRadius: 9999, background: "#f1ebe0", padding: 2 }}>
-      {items.map((it) => (
-        <span
-          key={it.t}
-          data-t={it.t}
-          style={{
-            borderRadius: 9999,
-            padding: "2px 10px",
-            fontWeight: 700,
-            fontSize: 10,
-            background: pressed === it.t ? "#c67139" : on === it.t ? "#ffffff" : "transparent",
-            color: pressed === it.t ? "#ffffff" : on === it.t ? "#2e2b25" : "#82796a",
-            boxShadow: on === it.t && pressed !== it.t ? "0 1px 3px rgba(46,43,37,0.16)" : "none",
-            transition: "background-color 160ms, color 160ms",
-          }}
-        >
-          {it.label}
-        </span>
-      ))}
-    </span>
-  );
-}
+const styleOf = (a: TrayAnnotation) => ({ ["--kind" as string]: kindVar(a.kind, a.hue) });
 
 export function AnnotationsFullPageFrame({ active, onDone }: { active: boolean; onDone: () => void }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -106,177 +36,105 @@ export function AnnotationsFullPageFrame({ active, onDone }: { active: boolean; 
 
   const script = async (d: Director) => {
     await d.sleep(1300);
-    await d.press("by-section", {}, () => set({ pressed: "by-section" }));
-    set({ pressed: null, group: "section" });
-    await d.sleep(1900);
-    await d.press("scope-project", {}, () => set({ pressed: "scope-project" }));
-    set({ pressed: null, scope: "project" });
-    await d.sleep(1700);
-    await d.press("tile-m7", { ay: 0.6 }, () => set({ pressed: "tile-m7" }));
-    set({ pressed: null, open: true });
+    await d.press(`tile-${OPEN}`);
+    set({ open: true });
     await d.sleep(2300);
-    await d.press("open-close", {}, () => set({ open: false }));
-    await d.sleep(900);
+    // A press beside the card closes it.
+    await d.press("beside");
+    set({ open: false });
+    await d.sleep(500);
+    await d.press("search", { ax: 0.12 }, () => set({ field: true }));
+    await d.type(QUERY, (query) => set({ query }), 90);
+    await d.sleep(2400);
   };
 
   useTour(active, stage, cursor, script, () => set(FIRST), () => set(LAST), onDone);
 
-  const items = s.scope === "project" ? [...ANNOTATIONS, ...ANNOTATIONS_2] : ANNOTATIONS;
-  const { boxes, at } = layout(items, s.group);
+  const boxes = BOXES.map((b) => ({ ...b, items: b.items.filter((a) => a.text.toLowerCase().includes(s.query)) })).filter((b) => b.items.length > 0);
+  const count = boxes.reduce((n, b) => n + b.items.length, 0);
+  const opened = PAPER_ANNOTATIONS.find((a) => a.id === OPEN);
 
   return (
     <TourStage stageRef={stage} label="Annotations full page">
-      {/* the page's head: the title, the scope, the grouping */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, height: 40, padding: "0 12px", background: "#ffffff", borderBottom: "1px solid #e8dfd0" }}>
-        <span style={{ fontFamily: "var(--font-caprasimo), var(--font-figtree), system-ui, sans-serif", fontSize: 15, color: "#2e2b25" }}>Annotations</span>
-        <span style={{ borderRadius: 9999, background: "#e8dfd0", padding: "0 7px", fontSize: 9.5, fontWeight: 700, color: "#645c50" }}>{items.length}</span>
-        <span style={{ marginLeft: "auto" }} />
-        <Seg
-          on={`scope-${s.scope}`}
-          pressed={s.pressed}
-          items={[
-            { t: "scope-article", label: "Article" },
-            { t: "scope-project", label: "Project" },
-            { t: "scope-all", label: "All projects" },
-          ]}
-        />
-        <span style={{ color: "#82796a", fontSize: 10 }}>Group by</span>
-        <Seg
-          on={`by-${s.group}`}
-          pressed={s.pressed}
-          items={[
-            { t: "by-type", label: "Type" },
-            { t: "by-section", label: "Section" },
-            { t: "by-document", label: "Document" },
-          ]}
-        />
-      </div>
-
-      {/* the boxes, and the tiles over them */}
-      <div style={{ position: "absolute", left: 12, top: 54, width: AREA_W, bottom: 0 }}>
-        {boxes.map((b) => (
-          <div
-            key={b.key}
-            className="si-t-fade"
-            style={{
-              position: "absolute",
-              left: b.x,
-              top: b.y,
-              width: b.w,
-              height: b.h,
-              borderRadius: 12,
-              background: `color-mix(in srgb, ${b.color} 7%, #ffffff)`,
-              boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${b.color} 30%, transparent)`,
-              transition: "width 520ms cubic-bezier(0.4, 0, 0.2, 1)",
-            }}
-          >
-            <p
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 5,
-                height: HEAD,
-                padding: "2px 9px 0",
-                fontSize: 9,
-                fontWeight: 700,
-                letterSpacing: "0.07em",
-                textTransform: "uppercase",
-                color: b.color,
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-              }}
-            >
-              {b.label}
-              <span style={{ fontWeight: 600, opacity: 0.7 }}>{b.count}</span>
-            </p>
-          </div>
-        ))}
-        {items.map((a) => {
-          const p = at.get(a.id);
-          if (!p) return null;
-          const color = kindColor(a);
-          const down = s.pressed === `tile-${a.id}`;
-          return (
-            <div
-              key={a.id}
-              data-t={`tile-${a.id}`}
-              className="si-t-fade"
-              style={{
-                position: "absolute",
-                left: 0,
-                top: 0,
-                width: TILE_W,
-                height: TILE_H,
-                transform: `translate(${p.x}px, ${p.y}px)${down ? " scale(0.96)" : ""}`,
-                transition: "transform 620ms cubic-bezier(0.4, 0, 0.2, 1)",
-                borderRadius: 9,
-                background: a.kind === "highlight" ? `color-mix(in srgb, ${color} 22%, #ffffff)` : "#ffffff",
-                boxShadow: `0 2px 8px rgba(46,43,37,0.1), inset 0 0 0 1px color-mix(in srgb, ${color} 45%, transparent)`,
-                overflow: "hidden",
-                display: "flex",
-                flexDirection: "column",
-              }}
-            >
-              <span
-                style={{
-                  padding: "3px 7px",
-                  fontSize: 8,
-                  fontWeight: 700,
-                  letterSpacing: "0.08em",
-                  textTransform: "uppercase",
-                  color,
-                  background: `color-mix(in srgb, ${color} 12%, transparent)`,
-                }}
-              >
-                {KIND[a.kind].name}
-              </span>
-              <span style={{ flex: 1, padding: "5px 7px 0", fontSize: 10, lineHeight: 1.35, color: "#2e2b25" }}>{a.gist}</span>
-              <span style={{ padding: "0 7px 5px", fontSize: 8, color: "#82796a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {a.doc}
-              </span>
+      <div className="absolute inset-0 px-6 pt-[26px]">
+        <div className="flex items-center gap-4">
+          <BackPill />
+          <span className="text-[13px] text-sand-600">{PROJECT}</span>
+        </div>
+        <div className="mt-5 flex items-center gap-4">
+          <span className="font-display text-[38px] leading-[1.2]">Annotations</span>
+          <span className="text-[13px] text-sand-600">{count}</span>
+        </div>
+        <div data-t="search" className={`mt-4 flex items-center gap-3 rounded-full bg-card px-5 py-3 text-[15px] shadow-soft${s.field ? " outline-2 outline-clay" : ""}`}>
+          <SearchIcon size={17} className="text-sand-600" />
+          {s.field || s.query ? <span className={s.field ? "si-t-caret" : ""}>{s.query}</span> : <span className="text-sand-500">Search annotations</span>}
+        </div>
+        <div className="flex items-start gap-5 pt-[22px]">
+          {boxes.map((b) => (
+            <div key={b.name} className="flex min-w-0 flex-1 flex-col gap-3 rounded-[28px] bg-sand-100 p-4">
+              <div className="flex items-center gap-2 px-1">
+                <span className="min-w-0 font-display text-[19px] leading-[1.4]">{b.name}</span>
+                <span className="text-[12.5px] text-sand-600">{b.items.length}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {b.items.map((a) => (
+                  <div key={a.id} data-t={`tile-${a.id}`} className="kind-box flex min-h-[104px] flex-col gap-1.5 !rounded-[18px] p-3 shadow-soft" style={styleOf(a)}>
+                    <span className="kind-box-name">
+                      <KindIcon kind={a.kind} hue={a.hue} />
+                      {KIND_NAME[a.kind]}
+                      <span className="ml-auto text-sand-500">
+                        <PinIcon size={13} />
+                      </span>
+                    </span>
+                    <span className="line-clamp-3 text-[12.5px] leading-normal text-sand-900">{a.text}</span>
+                  </div>
+                ))}
+              </div>
             </div>
-          );
-        })}
+          ))}
+        </div>
       </div>
 
-      {/* a tile, opened */}
-      {s.open && (
-        <div className="si-t-fade" style={{ position: "absolute", inset: 0, zIndex: 20, background: "rgba(32,30,29,0.36)" }}>
-          <div className="si-t-pop" style={{ position: "absolute", left: 170, right: 170, top: 70 }}>
-            <KindCard
-              kind="visualize"
-              head={
-                <span
-                  data-t="open-close"
-                  style={{
-                    marginLeft: "auto",
-                    marginRight: 2,
-                    display: "flex",
-                    width: 17,
-                    height: 17,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: 9999,
-                    background: "#ffffff",
-                    color: "#474238",
-                    fontSize: 9,
-                    fontWeight: 700,
-                  }}
-                >
-                  ✕
+      {s.open && opened && (
+        <div className="si-t-fade absolute inset-0 z-50 flex justify-center bg-black/25 pt-[120px]">
+          <span data-t="beside" className="absolute bottom-24 left-1/2 size-8" />
+          <div className="pop-in h-fit w-[560px]">
+            <div className="kind-box shadow-float" style={styleOf(opened)}>
+              <div className="kind-box-head">
+                <span className="flex size-[18px] items-center justify-center text-sand-500">
+                  <ChevronDownIcon size={11} />
                 </span>
-              }
-            >
-              <p style={{ marginBottom: 6, borderLeft: `2px solid ${KIND.visualize.color}`, paddingLeft: 7, color: "#645c50", fontSize: 10 }}>
-                Self-attention, sometimes called intra-attention, is an attention mechanism relating different positions of a single sequence
-              </p>
-              <ThreeWays big />
-              <p style={{ marginTop: 6, fontSize: 9.5, color: "#82796a" }}>Attention Is All You Need · For the essay</p>
-            </KindCard>
+                <span className="kind-box-name">
+                  <KindIcon kind="explain" />
+                  {KIND_NAME.explain}
+                </span>
+                <span className="ml-auto flex items-center gap-2 text-sand-500">
+                  <span className="kind-box-quote">
+                    <LocateIcon size={13} />
+                  </span>
+                  <PinIcon size={13} />
+                  <MoreIcon size={14} />
+                </span>
+              </div>
+              <div className="kind-box-body text-[13px]">
+                <div className="prose prose-sm ai-prose max-w-none prose-p:my-1.5 prose-ul:my-1.5">
+                  <p>
+                    <strong>Recurrent networks</strong> read a sequence one step at a time and carry a memory forward.
+                  </p>
+                  <ul>
+                    <li>Every step waits for the one before it.</li>
+                    <li>Long sentences train slowly.</li>
+                  </ul>
+                </div>
+                <span className="mt-1.5 flex w-fit items-center gap-1.5 rounded-full border border-sand-300 bg-card px-3 py-1 text-[12.5px] font-semibold text-sand-800">
+                  <ReplyIcon size={13} />
+                  Reply
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       )}
-
       <TourCursor cursorRef={cursor} />
     </TourStage>
   );

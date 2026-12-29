@@ -594,6 +594,8 @@ export const en = {
 
   // The layout step of a URL add (ingest-progress.tsx)
   stepLayingOut: "Laying out the page",
+  blockGame: "Block game",
+  blockGameLine: "(extending your attention span...)",
   stepChecking: "Checking the page against the reader",
   // The figure check (upload-assistant.tsx, ingest-progress.tsx; SPEC.md §15)
   detailCaptionsWithoutFigure1: "{n} caption without a figure",

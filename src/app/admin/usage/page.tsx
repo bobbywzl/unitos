@@ -1,5 +1,3 @@
-import { TimeIn } from "@/components/local-time";
-import { TIME_SLOT } from "@/lib/time-slot";
 import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { isAdmin } from "@/lib/admin-auth";
@@ -19,12 +17,18 @@ import { anthropicAdminConfigured, anthropicBill, moonshotBalance, moonshotSpend
 import { ProviderBills, type ProviderCard } from "@/components/admin/provider-bills";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 import { serverT } from "@/lib/i18n/server";
-import { BarList, DailyChart, fmtTok, fmtUsd, Tile } from "@/components/admin/charts";
+import { BarList, CostTable, DailyChart, fmtTok, fmtUsd, fmtUsdFine, Tile, type CostRow } from "@/components/admin/charts";
+import { UsageWindowSwitch } from "@/components/admin/usage-window";
+import { tzOffsetOf, usageWindowDays, usageWindowOf, usageWindowStart, type UsageWindow } from "@/lib/usage-window";
 
 export const dynamic = "force-dynamic";
 
 // Admin: AI cost and tokens (Scalae admin pattern) — totals, per function,
-// per model, per account, per day. Server-rendered. With the gateway set
+// per model, per provider, per account, per day. Server-rendered. The Cost
+// section is the app's own record over one window, picked with the switch
+// (lib/usage-window.ts): its tiles and its four tables all read that
+// window and carry the same columns, so a function's cost per call today
+// reads off one row. With the gateway set
 // (SPEC.md §2), the figures are the gateway's: every call it carried, at
 // the provider's price, under the model that answered; the app's own
 // records then cover only what the gateway does not price — Deepgram,
@@ -47,7 +51,7 @@ async function fetched<T>(run: () => Promise<T>): Promise<Fetched<T>> {
   }
 }
 
-export default async function AdminUsagePage() {
+export default async function AdminUsagePage({ searchParams }: { searchParams: Promise<{ w?: string; tz?: string }> }) {
   if (!(await isAdmin())) redirect("/admin/login");
   const t = await serverT();
 
@@ -58,50 +62,25 @@ export default async function AdminUsagePage() {
 
   const gateway = gatewayConfigured() && gatewayAdminConfigured();
 
-  // The horizons (SPEC.md §7): the app's own records are kept for good, so
-  // every window is a slice of one history — the last 7, 30, 90, and 365
-  // days, and all time since the first call — each with its total and its
-  // averages per day and per call. All time's days run from the first
-  // record, so its per-day average is over days the app was in use.
+  // The window (SPEC.md §7): the app's own records are kept for good, so
+  // every window is a slice of one history. All time's days run from the
+  // first record, so its cost per day is over days the app was in use.
+  const params = await searchParams;
+  const win = usageWindowOf(params.w);
+  const winStart = usageWindowStart(win, now, tzOffsetOf(params.tz));
+  const inWindow = winStart ? { createdAt: { gte: winStart } } : {};
   const first = await db.usageEvent.findFirst({ orderBy: { createdAt: "asc" }, select: { createdAt: true } });
   const firstDay = first ? new Date(first.createdAt) : new Date(now);
   const allDays = Math.max(1, Math.ceil((now - firstDay.getTime()) / 86_400_000));
-  const HORIZONS: { key: string; days: number | null }[] = [
-    { key: "7", days: 7 },
-    { key: "30", days: 30 },
-    { key: "90", days: 90 },
-    { key: "365", days: 365 },
-    { key: "all", days: null },
-  ];
-  const horizons = await Promise.all(
-    HORIZONS.map(async (h) => {
-      const since = h.days === null ? undefined : new Date(now - h.days * 86_400_000);
-      const agg = await db.usageEvent.aggregate({
-        where: since ? { createdAt: { gte: since } } : {},
-        _count: true,
-        _sum: { inputTokens: true, outputTokens: true, costUsd: true },
-      });
-      const days = h.days === null ? allDays : Math.min(h.days, allDays);
-      const cost = agg._sum.costUsd ?? 0;
-      return {
-        key: h.key,
-        days,
-        cost,
-        calls: agg._count,
-        tokens: (agg._sum.inputTokens ?? 0) + (agg._sum.outputTokens ?? 0),
-        perDay: cost / days,
-        callsPerDay: agg._count / days,
-        perCall: agg._count > 0 ? cost / agg._count : 0,
-      };
-    }),
-  );
+  const winDays = usageWindowDays(win, allDays);
 
   // The providers' balances, kept before the bills are read (one row an hour at most).
   await snapshotBalances();
 
   const [totals, cost30, byFeature, byModel, byUser, byDayRaw, users, byModel30, byFeature30, spend, tags, anthropic, balance, moonshot] = await Promise.all([
-    // All time: the app's records are never deleted (SPEC.md §7).
+    // The window's totals. The app's records are never deleted (SPEC.md §7).
     db.usageEvent.aggregate({
+      where: inWindow,
       _count: true,
       _sum: { inputTokens: true, outputTokens: true, cacheReadTokens: true, costUsd: true },
     }),
@@ -111,18 +90,21 @@ export default async function AdminUsagePage() {
     }),
     db.usageEvent.groupBy({
       by: ["feature"],
+      where: inWindow,
       _count: true,
       _sum: { inputTokens: true, outputTokens: true, costUsd: true },
       orderBy: { _sum: { costUsd: "desc" } },
     }),
     db.usageEvent.groupBy({
       by: ["model"],
+      where: inWindow,
       _count: true,
       _sum: { inputTokens: true, outputTokens: true, costUsd: true },
       orderBy: { _sum: { costUsd: "desc" } },
     }),
     db.usageEvent.groupBy({
       by: ["userId"],
+      where: inWindow,
       _count: true,
       _sum: { inputTokens: true, outputTokens: true, costUsd: true },
       orderBy: { _sum: { costUsd: "desc" } },
@@ -250,7 +232,7 @@ export default async function AdminUsagePage() {
 
   const rowsOf = (
     rows: { label: string; _count: number; _sum: { inputTokens: number | null; outputTokens: number | null; costUsd: number | null } }[],
-  ) =>
+  ): CostRow[] =>
     rows.map((r) => ({
       label: r.label,
       costUsd: r._sum.costUsd ?? 0,
@@ -287,12 +269,6 @@ export default async function AdminUsagePage() {
             <Tile label={t("admin.usageCacheRead")} value={fmtTok(spend.data.cacheReadTokens)} />
           </div>
           <p className="text-xs text-sand-500">{t("admin.usageAppCountHint")}</p>
-
-          <HorizonTable
-            t={t}
-            rows={horizons}
-            firstDay={firstDay}
-          />
 
           <DailyChart title={t("admin.gatewayDaily")} days={spend.data.days} />
 
@@ -346,77 +322,57 @@ export default async function AdminUsagePage() {
               <BarList t={t} title={t("admin.usageOutsideBy")} rows={outsideByFeature} />
             </div>
           )}
+
+          <CostSection
+            t={t}
+            win={win}
+            days={winDays}
+            totals={{
+              costUsd: totals._sum.costUsd ?? 0,
+              calls,
+              inputTokens: totals._sum.inputTokens ?? 0,
+              outputTokens: totals._sum.outputTokens ?? 0,
+            }}
+            byFunction={rowsOf(byFeature.map((r) => ({ ...r, label: r.feature })))}
+            byModel={rowsOf(byModel.map((r) => ({ ...r, label: r.model })))}
+            byProvider={rowsOf(byProvider)}
+            byAccount={rowsOf(
+              byUser.map((r) => ({
+                ...r,
+                label: r.userId
+                  ? (emailOf.get(r.userId) ?? (r.userId === "user-1" ? t("admin.localReader") : r.userId))
+                  : t("admin.usageBackground"),
+              })),
+            )}
+          />
         </div>
-      ) : calls === 0 ? (
+      ) : !first ? (
         <p className="text-sm text-sand-600">{t("admin.usageEmpty")}</p>
       ) : (
         <div id="app" className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Tile label={t("admin.usageCostAll")} value={fmtUsd(totals._sum.costUsd ?? 0)} />
-            <Tile label={t("admin.usageCost30")} value={fmtUsd(cost30._sum.costUsd ?? 0)} />
-            <Tile label={t("admin.usageCalls")} value={calls.toLocaleString()} />
-            <Tile label={t("admin.usageTokensIn")} value={fmtTok(totals._sum.inputTokens ?? 0)} />
-            <Tile label={t("admin.usageTokensOut")} value={fmtTok(totals._sum.outputTokens ?? 0)} />
-            <Tile label={t("admin.usageCacheRead")} value={fmtTok(totals._sum.cacheReadTokens ?? 0)} />
-          </div>
-
-          <HorizonTable
-            t={t}
-            rows={horizons}
-            firstDay={firstDay}
-          />
-
           <DailyChart title={t("admin.usageDaily")} days={days} />
-
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <BarList
-              t={t}
-              title={t("admin.usageByProvider")}
-              rows={rowsOf(byProvider)}
-            />
-            <BarList
-              t={t}
-              title={t("admin.usageByFunction")}
-              rows={rowsOf(byFeature.map((r) => ({ ...r, label: r.feature })))}
-            />
-            <BarList
-              t={t}
-              title={t("admin.usageByModel")}
-              rows={rowsOf(byModel.map((r) => ({ ...r, label: r.model })))}
-            />
-          </div>
-
-          <div className="overflow-x-auto rounded-2xl bg-card p-4 shadow-soft">
-            <p className="mb-2 text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase">
-              {t("admin.usageByUser")}
-            </p>
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b border-line text-left text-[10px] tracking-wider text-sand-500 uppercase">
-                  <th className="py-2 font-semibold">{t("admin.usageColAccount")}</th>
-                  <th className="px-3 py-2 text-right font-semibold">{t("admin.usageColCalls")}</th>
-                  <th className="px-3 py-2 text-right font-semibold">{t("admin.usageColInput")}</th>
-                  <th className="px-3 py-2 text-right font-semibold">{t("admin.usageColOutput")}</th>
-                  <th className="py-2 text-right font-semibold">{t("admin.usageColCost")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {byUser.map((r) => (
-                  <tr key={r.userId ?? "-"}>
-                    <td className="max-w-[240px] truncate py-2 text-sand-800">
-                      {r.userId
-                        ? (emailOf.get(r.userId) ?? (r.userId === "user-1" ? t("admin.localReader") : r.userId))
-                        : t("admin.usageBackground")}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{r._count.toLocaleString()}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{fmtTok(r._sum.inputTokens ?? 0)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{fmtTok(r._sum.outputTokens ?? 0)}</td>
-                    <td className="py-2 text-right font-semibold tabular-nums">{fmtUsd(r._sum.costUsd ?? 0)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <CostSection
+            t={t}
+            win={win}
+            days={winDays}
+            totals={{
+              costUsd: totals._sum.costUsd ?? 0,
+              calls,
+              inputTokens: totals._sum.inputTokens ?? 0,
+              outputTokens: totals._sum.outputTokens ?? 0,
+            }}
+            byFunction={rowsOf(byFeature.map((r) => ({ ...r, label: r.feature })))}
+            byModel={rowsOf(byModel.map((r) => ({ ...r, label: r.model })))}
+            byProvider={rowsOf(byProvider)}
+            byAccount={rowsOf(
+              byUser.map((r) => ({
+                ...r,
+                label: r.userId
+                  ? (emailOf.get(r.userId) ?? (r.userId === "user-1" ? t("admin.localReader") : r.userId))
+                  : t("admin.usageBackground"),
+              })),
+            )}
+          />
         </div>
       )}
     </main>
@@ -462,47 +418,59 @@ function SpendingTable({ t, aiPerMonth }: { t: TFunc; aiPerMonth: number }) {
   );
 }
 
-type HorizonRow = { key: string; days: number; cost: number; calls: number; tokens: number; perDay: number; callsPerDay: number; perCall: number };
-
-// The horizons table: one row per window, its total and its averages. The
-// all-time row says when the record starts.
-function HorizonTable({ t, rows, firstDay }: { t: TFunc; rows: HorizonRow[]; firstDay: Date }) {
-  const label = (row: HorizonRow) =>
-    row.key === "all" ? (
-      <TimeIn text={t("admin.usageHorizonAll", { date: TIME_SLOT })} at={firstDay} dateOnly />
-    ) : (
-      t("admin.usageHorizonDays", { n: row.key })
-    );
+// The Cost section: the app's own record over the window the switch picks.
+// The tiles are the window's totals; the four tables split it by function,
+// model, provider, and account, each with the same columns.
+function CostSection({
+  t,
+  win,
+  days,
+  totals,
+  byFunction,
+  byModel,
+  byProvider,
+  byAccount,
+}: {
+  t: TFunc;
+  win: UsageWindow;
+  days: number;
+  totals: { costUsd: number; calls: number; inputTokens: number; outputTokens: number };
+  byFunction: CostRow[];
+  byModel: CostRow[];
+  byProvider: CostRow[];
+  byAccount: CostRow[];
+}) {
+  const labels: Record<UsageWindow, string> = {
+    today: t("admin.usageWinToday"),
+    "7": t("admin.usageWinDays", { n: 7 }),
+    "30": t("admin.usageWinDays", { n: 30 }),
+    "90": t("admin.usageWinDays", { n: 90 }),
+    all: t("admin.usageWinAll"),
+  };
   return (
-    <div className="overflow-x-auto rounded-2xl bg-card p-4 shadow-soft">
-      <p className="mb-2 text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase">{t("admin.usageHorizons")}</p>
-      <p className="mb-2 text-xs text-sand-500">{t("admin.usageHorizonsHint")}</p>
-      <table className="w-full text-xs">
-        <thead>
-          <tr className="border-b border-line text-left text-[10px] tracking-wider text-sand-500 uppercase">
-            <th className="py-2 font-semibold">{t("admin.usageColWindow")}</th>
-            <th className="px-3 py-2 text-right font-semibold">{t("admin.usageColCost")}</th>
-            <th className="px-3 py-2 text-right font-semibold">{t("admin.usageColCalls")}</th>
-            <th className="px-3 py-2 text-right font-semibold">{t("admin.gatewayColTokens")}</th>
-            <th className="px-3 py-2 text-right font-semibold">{t("admin.usageColPerDay")}</th>
-            <th className="px-3 py-2 text-right font-semibold">{t("admin.usageColCallsPerDay")}</th>
-            <th className="py-2 text-right font-semibold">{t("admin.usageColPerCall")}</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-line">
-          {rows.map((row) => (
-            <tr key={row.key}>
-              <td className="py-2 text-sand-800">{label(row)}</td>
-              <td className="px-3 py-2 text-right font-semibold tabular-nums">{fmtUsd(row.cost)}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{row.calls.toLocaleString()}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{fmtTok(row.tokens)}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{fmtUsd(row.perDay)}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{row.callsPerDay.toFixed(1)}</td>
-              <td className="py-2 text-right tabular-nums">{fmtUsd(row.perCall)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <section id="cost" className="scroll-mt-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <h2 className="text-lg font-bold text-sand-800">{t("admin.usageCost")}</h2>
+        <UsageWindowSwitch current={win} labels={labels} />
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <Tile label={t("admin.usageColCost")} value={fmtUsd(totals.costUsd)} />
+        <Tile label={t("admin.usageColPerDay")} value={fmtUsd(totals.costUsd / days)} />
+        <Tile label={t("admin.usageColPerCall")} value={fmtUsdFine(totals.calls > 0 ? totals.costUsd / totals.calls : 0)} />
+        <Tile label={t("admin.usageColCalls")} value={totals.calls.toLocaleString()} />
+        <Tile label={t("admin.usageTokensIn")} value={fmtTok(totals.inputTokens)} />
+        <Tile label={t("admin.usageTokensOut")} value={fmtTok(totals.outputTokens)} />
+      </div>
+      {totals.calls === 0 ? (
+        <p className="text-sm text-sand-600">{t("admin.usageWinEmpty")}</p>
+      ) : (
+        <>
+          <CostTable t={t} name={t("admin.usageColFunction")} rows={byFunction} mono />
+          <CostTable t={t} name={t("admin.usageColModel")} rows={byModel} mono />
+          <CostTable t={t} name={t("admin.usageColProvider")} rows={byProvider} mono />
+          <CostTable t={t} name={t("admin.usageColAccount")} rows={byAccount} />
+        </>
+      )}
+    </section>
   );
 }

@@ -27,8 +27,8 @@ export function restoreLiftScroll() {
 // dnd-kit's own pointer sensor takes a hold or a distance, never both, so
 // this one is written out: the pointer holds still for HOLD_MS (a finger for
 // TOUCH_HOLD_MS) and the card lifts, or a mouse moves HOLD_DISTANCE_PX and it
-// lifts at once; a press that ends first is a click, and a finger that drifts
-// first is a scroll.
+// lifts at once, however slow the move; a press that ends first is a click,
+// and a finger that drifts first is a scroll.
 // A press on an input, a text field, or a control marked data-no-drag never
 // starts a drag. Escape puts a lifted card back and does nothing else.
 
@@ -153,7 +153,9 @@ export class HoldSensor implements SensorInstance {
         this.props.onMove(at);
         return;
       }
-      if (moved > HOLD_TOLERANCE_PX) {
+      // A mouse's move never ends the press: it lifts the card above, or it
+      // is still too short. Only a finger's drift is a scroll.
+      if (!this.mouse && moved > HOLD_TOLERANCE_PX) {
         this.onCancel();
         return;
       }
