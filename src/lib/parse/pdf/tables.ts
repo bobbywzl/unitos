@@ -1102,6 +1102,38 @@ export function findTableRuns(lines: Line[], ctx: PageContext): number[] {
         continue;
       }
       if (next.size > ctx.bodySize * 1.15) break;
+      // A group's label inside a statement: a line of one cell that ends
+      // in a colon, at the rows' pitch under two rows or more, at the
+      // first column or set in a step from it, with a row at the rows'
+      // pitch right under it. It is a row however long: a lead-in stands
+      // over its table, a paragraph's space above it (heavy set finding:
+      // Intel's 10-Q, statement of cash flows: "Cash flows provided by
+      // (used for) operating activities:", eight words, ended the run
+      // after two rows, and the statement read as four tables and five
+      // paragraphs).
+      if (multi >= 2 && !bulleted(next) && /:$/.test(next.text.trim())) {
+        const gaps = members.slice(1).map((k, n) => lines[members[n]].y - lines[k].y).filter((g) => g > 0);
+        const pitch = median(gaps);
+        const under = lines[j + 1];
+        const first = Math.min(...members.map((k) => lines[k].x));
+        if (
+          gaps.length > 0 &&
+          gap <= pitch * 1.25 &&
+          next.x >= first - 2 &&
+          next.x <= first + next.size * 3 &&
+          under !== undefined &&
+          !under.table &&
+          cells[j + 1] >= 2 &&
+          next.y - under.y > 0 &&
+          next.y - under.y <= pitch * 1.25 &&
+          !isLabelLine(under, ctx)
+        ) {
+          members.push(j);
+          leftOnlyCount++;
+          j++;
+          continue;
+        }
+      }
       if (bulleted(next) || leadIn(next.text)) break;
       const columns = clusterColumns(members.map((k) => lines[k]));
       const aligned = isAlignedLine(next, columns);
