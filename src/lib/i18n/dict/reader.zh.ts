@@ -56,6 +56,7 @@ export const zh: Record<keyof typeof en, string> = {
   readSpeed: "速度",
   readPause: "暂停",
   readResume: "继续",
+  readGoTo: "回到朗读处",
   defineTitle: "定义",
   assistantTitle: "助手",
   explainTitle: "解释",

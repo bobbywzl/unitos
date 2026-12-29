@@ -70,7 +70,7 @@ export const en = {
   // the order they play, | separated — the tab of each and the caption
   // under it.
   deckTabs: "Import|Reader|Annotations|Notes|Notes full page|Annotations full page|Graph|Collaboration",
-  deckCaptions: "Drop a PDF or paste a link. Unitos turns it into a document you can work on.|Select a passage. Simplify, explain, analyze, visualize, comment, or ask.|Zoom out. Every annotation of the document, in its kind color.|Notes beside the article. Drag a highlight into a note.|Compare notes. Hold one over another to merge.|Every annotation as a tile: by type, by section, or by document.|Every document and every link, drawn. The assistant answers across them.|Share a project. Every change signed.",
+  deckCaptions: "Drop a PDF or paste a link. Unitos turns it into a document you can work on.|Select a passage. Highlight, simplify, comment, explain, ask, or visualize.|Zoom out. Every annotation of the document, in its kind color.|Add a passage to a note. Write beside the article.|Compare notes side by side. Merge two into one.|Every annotation of the project on one page. Open one, or search them all.|Every document and every link, drawn. The assistant answers across them.|Share a project. Read, comment, and reply together.",
   deckPrev: "Previous screen",
   deckNext: "Next screen",
 

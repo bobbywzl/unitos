@@ -219,3 +219,30 @@ export function linkPicker(input: {
 
   return { take, taken };
 }
+
+/** The fewest characters a quote at a note's end shows. */
+const CONTEXT_MIN = 60;
+/** The most characters a widened quote takes. */
+const CONTEXT_MAX = 400;
+
+/** The span of a block a link shows for a note anchored at start..end: the
+    reader's own quote when it is long enough to read alone, else the whole
+    sentence around it, else the whole block. A note anchored on one word
+    ("experience.") says nothing about what the note is on; the sentence
+    does. The note's own anchor is not changed: this is the link's quote. */
+export function contextSpan(text: string, start: number, end: number): { start: number; end: number } {
+  if (end - start >= CONTEXT_MIN) return { start, end };
+  const stops = /[.!?。！？]["”’)\]]*\s+|[。！？]|\n+/g;
+  let from = 0;
+  let to = text.length;
+  for (const m of text.matchAll(stops)) {
+    const at = m.index + m[0].length;
+    if (at <= start) from = at;
+    else if (at >= end && to === text.length) to = at;
+  }
+  const sentence = { start: from, end: from + text.slice(from, to).trimEnd().length };
+  if (sentence.end - sentence.start >= CONTEXT_MIN && sentence.end - sentence.start <= CONTEXT_MAX) return sentence;
+  const whole = { start: 0, end: text.trimEnd().length };
+  if (whole.end <= CONTEXT_MAX) return whole;
+  return sentence.end - sentence.start <= CONTEXT_MAX ? sentence : { start, end };
+}

@@ -53,7 +53,7 @@ const context = (cookies = []) =>
     if (cookies.length) await c.addCookies(cookies);
     return c;
   });
-const card = (page) => page.locator(".si-paper:not([role=dialog] *)");
+const card = (page) => page.locator(".si-card");
 
 // 1. The owner shares the project: one invitation, one email.
 const ownerCtx = await context(owner.cookies);

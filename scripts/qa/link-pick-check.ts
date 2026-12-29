@@ -1,6 +1,6 @@
 // Which proposed links are stored (lib/graph/link-pick.ts): run with
 //   npx tsx scripts/qa/link-pick-check.ts
-import { copyOf, linkPicker, type Passage } from "../../src/lib/graph/link-pick";
+import { contextSpan, copyOf, linkPicker, type Passage } from "../../src/lib/graph/link-pick";
 import { STITCH_LINKS_AI_ENDS, STITCH_LINKS_MAX, STITCH_LINKS_PER_PAIR } from "../../src/lib/graph/stitch-limits";
 
 let failed = 0;
@@ -56,5 +56,13 @@ check("the same note takes no second link to that document", notes.take(onNote("
 const ai = Array.from({ length: STITCH_LINKS_AI_ENDS + 1 }, (_, i) => notes.take(onNote(`tool-${i}`, false)));
 check(`${STITCH_LINKS_AI_ENDS} links end on a tool's output`, ai, [...Array.from({ length: STITCH_LINKS_AI_ENDS }, () => null), "ai"]);
 check("the reader's notes still take links after that", notes.take(onNote("mine-2", true)), null);
+
+const para = "Marketers get control across devices. A user who mutes an ad stops seeing it everywhere, which improves the experience. Reach gets cheaper.";
+const at = para.indexOf("experience.");
+const span = contextSpan(para, at, at + "experience.".length);
+check("a note on one word shows its sentence", para.slice(span.start, span.end), "A user who mutes an ad stops seeing it everywhere, which improves the experience.");
+const long = "A user who mutes an ad stops seeing it everywhere, which improves the experience.";
+check("a note on a full sentence keeps its quote", contextSpan(para, para.indexOf(long), para.indexOf(long) + long.length), { start: para.indexOf(long), end: para.indexOf(long) + long.length });
+check("a note on a word of a short block shows the block", contextSpan("Sundar Pichai: thanks.", 0, 6), { start: 0, end: 22 });
 
 process.exit(failed > 0 ? 1 : 0);
