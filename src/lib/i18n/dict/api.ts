@@ -210,6 +210,10 @@ export const en = {
   visualizeNeedsKey: "ANTHROPIC_API_KEY is not set. Visualize needs it.",
   continueNeedsUltra: "Continuing a tool's output into a conversation is Unitos Ultra.",
   offlineNeedsUltra: "Save for offline is Unitos Ultra.",
+  // Offline audio (SPEC.md §17).
+  offlineNeedsTier: "Save for offline needs a tier.",
+  offlineAudioLimit: "Audio limit reached: {n} documents a month.",
+  offlineAudioMade: "This document's audio was saved 3 times this month.",
   salienceNoSpans: "Salience returned no resolvable spans",
   distillNoQuotes: "Extract returned no resolvable quotes",
   extractionNotFound: "Extraction not found",

@@ -65,7 +65,7 @@ import {
   subscribeRunning,
   subscribeSaved,
 } from "@/lib/offline/saved";
-import { TierMark } from "@/components/tier-mark";
+import { saveAudio } from "@/lib/offline/audio-save";
 import { ACCOUNT_HEADER } from "@/lib/constants";
 import { tabAccount } from "@/lib/tab-account";
 import { escapeLayerOpen, focusWhenDrawn, useEscapeLayer } from "@/lib/escape-layers";
@@ -400,7 +400,7 @@ export function Workspace({
       (err: unknown) => {
         const status = (err as { status?: number }).status;
         setOfflineToast({
-          text: status === 403 ? t("works.offlineNeedsUltra") : t("works.offlineSaveFailed"),
+          text: status === 403 ? t("works.offlineNeedsTier") : t("works.offlineSaveFailed"),
           plans: status === 403 && collab.billing,
         });
       },
@@ -431,12 +431,26 @@ export function Workspace({
       await removeSaved(notebook.id);
       return;
     }
-    if (!collab.ultra) {
-      setOfflineToast({ text: t("works.offlineNeedsUltra"), plans: collab.billing });
-      return;
-    }
     // The toast comes from the effect on the running save.
-    await startSave(notebook.id).catch(() => undefined);
+    const saved = await startSave(notebook.id).then(
+      () => true,
+      () => false,
+    );
+    // The open document's audio goes with the copy (SPEC.md §17). The Save
+    // audio button beside Read aloud shows how far it is.
+    if (!saved || !activeDocumentId) return;
+    saveAudio(notebook.id, activeDocumentId).then(
+      (count) => {
+        if (!count.has) return;
+        const text =
+          count.limit === null ? t("works.audioSaved") : t("works.audioSavedLeft", { n: Math.max(0, count.limit - count.used) });
+        setOfflineToast({ text, plans: false });
+      },
+      (err: unknown) => {
+        const limit = (err as { status?: number }).status === 403;
+        setOfflineToast({ text: limit && err instanceof Error ? err.message : t("works.audioFailed"), plans: limit && collab.billing });
+      },
+    );
   }
   // The ? nudge for a new reader (the welcome flow points here): a pulsing
   // dot on the guide button until the guide is opened once on this browser.
@@ -1100,11 +1114,6 @@ export function Workspace({
           >
             <OfflineIcon size={17} />
             <span className="max-lg:hidden">{t(offlineSaved ? "works.offlineBadge" : "works.saveOffline")}</span>
-            {!collab.ultra && !offlineSaved && (
-              <span className="absolute -top-1 -right-1">
-                <TierMark state="ultra" size={11} />
-              </span>
-            )}
           </button>
         )}
         <button
@@ -1491,7 +1500,6 @@ export function Workspace({
                 >
                   <OfflineIcon size={15} />
                   {t(offlineSaved ? "works.removeOffline" : "works.saveOffline")}
-                  {!collab.ultra && !offlineSaved && <TierMark state="ultra" size={10} />}
                 </button>
               )}
               <button data-more-row onClick={openGuide} data-track="more:guide" className={MORE_ROW}>

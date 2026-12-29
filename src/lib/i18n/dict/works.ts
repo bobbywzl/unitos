@@ -41,6 +41,13 @@ export const en = {
   progressCounting: "Counting…",
   offlineBadge: "Offline",
   offlineNeedsUltra: "Save for offline is Unitos Ultra.",
+  offlineNeedsTier: "Save for offline needs a tier.",
+  // Offline audio (SPEC.md §17): the button beside Read aloud in a project
+  // saved for offline, and its lines.
+  saveAudio: "Save audio",
+  audioSaved: "Audio saved",
+  audioSavedLeft: "Audio saved. {n} left this month.",
+  audioFailed: "Audio not saved. Try again.",
   offlineSaved: "Saved for offline. It opens without a connection.",
   offlineSaveFailed: "Save for offline failed. Try again.",
   // Welcome flow (first visit): the splash, then the nudges — the onboarding

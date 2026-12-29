@@ -133,6 +133,7 @@ import { type BlockData, type Highlight, ToolSymbol } from "@/components/reader/
 import { useUnderDocsHeader } from "@/components/reader/under-docs-header";
 import { FingerSelect } from "@/components/reader/finger-select";
 import { JottingLayer } from "@/components/reader/jotting-layer";
+import { OfflineAudioButton } from "@/components/offline/audio-button";
 import { fetchSpeakerVoices, hasReadableBlocks, ReadAloudMark, ReadAloudSpeed, useReadAloud } from "@/components/reader/read-aloud";
 import { setAudioSpeed, subscribeVoiceSpeed } from "@/lib/voice/speed";
 import { piecesFromWord, ReadAloudPick } from "@/components/reader/read-aloud-pick";
@@ -10979,9 +10980,14 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   // The speed menu opens under the button on hover (read-aloud.tsx). The
   // button and its parts carry no tooltip: the menu is where it would be.
   const readAloudButton = !readable ? null : (
-    <ReadAloudSpeed label={t("reader.readSpeed")} open={readAloudActive || readPick}>
-      {readAloudControl}
-    </ReadAloudSpeed>
+    <span className="flex items-center gap-1.5">
+      <ReadAloudSpeed label={t("reader.readSpeed")} open={readAloudActive || readPick}>
+        {readAloudControl}
+      </ReadAloudSpeed>
+      {/* In a project saved for offline: the document's audio goes into
+          the offline copy (SPEC.md §17). */}
+      <OfflineAudioButton projectId={notebookId} documentId={documentId} onNote={(message) => showToast(message)} />
+    </span>
   );
   // The annotation each card over the article holds, as a reference
   // (lib/annotation-reference.ts): what its grip and a hold on it drag.
