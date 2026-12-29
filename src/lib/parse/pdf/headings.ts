@@ -24,11 +24,16 @@ const HEADING_NUMBER_RE = /^(\d{1,2}|[A-Z])((?:\.\d{1,2})*)\.?[.)]?\s/;
 // sections "第1節", over the numbered parts "1", "2" (a white paper's
 // section and its first part read at one level).
 const CJK_PART_RE = /^第\s*[0-9０-９一二三四五六七八九十百]+\s*([章編部節])/;
+// A date opens a heading with its day, no number of a section (profile set
+// finding: a patient profile's visit notes, "12 November 2026, follow-up
+// visit" under "6. Visit notes", read as section 12 at the level of
+// section 6).
+const DATE_START_RE = /^\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\.?,?\s+(?:\d{4}|\d{2})\b/i;
 function headingDepth(text: string): number | null {
   const cjk = CJK_PART_RE.exec(text);
   if (cjk) return cjk[1] === "節" ? 0 : -1;
   const m = HEADING_NUMBER_RE.exec(text);
-  if (!m) return null;
+  if (!m || DATE_START_RE.test(text)) return null;
   return 1 + (m[2].match(/\./g)?.length ?? 0);
 }
 // A run-in heading's lead: a number with a sub-number, words, a period
