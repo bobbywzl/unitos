@@ -2,7 +2,8 @@
 // no call leaves this machine. One WebSocket server on :3397.
 //   GEMINI_API_KEY=mock GEMINI_LIVE_URL=ws://localhost:3397/live
 //
-// A text in: a tone as 24 kHz PCM, 50 ms per character, then turnComplete.
+// A text in: a tone as 24 kHz PCM, 50 ms per letter, silent at a space and
+// longer at a comma and a sentence end, then turnComplete.
 // A recording in (activityStart … activityEnd): its transcript, in two
 // messages, then turnComplete: "heard <seconds> seconds", or MOCK_LIVE_WORDS.
 // A recording of silence (every sample near zero) has no words.
@@ -25,10 +26,21 @@ const server = http.createServer((req, res) => {
 });
 const wss = new WebSocketServer({ server });
 
-function tone(seconds) {
-  const pcm = Buffer.alloc(Math.round(seconds * 24_000) * 2);
-  for (let i = 0; i < pcm.length / 2; i++) pcm.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / 24_000)), i * 2);
-  return pcm;
+/** A voice for `said`: a tone for each letter and digit, 50 ms each, silence
+    for a space, and a pause after a comma (200 ms) and a sentence end
+    (400 ms), so the page can find the word being read. */
+function tone(said) {
+  const parts = [];
+  let n = 0;
+  for (const c of said) {
+    const loud = /[\p{L}\p{N}]/u.test(c);
+    const seconds = loud || c === " " ? 0.05 : /[.!?。！？]/.test(c) ? 0.4 : /[,;:，；：—]/.test(c) ? 0.2 : 0.05;
+    const part = Buffer.alloc(Math.round(seconds * 24_000) * 2);
+    if (loud) for (let i = 0; i < part.length / 2; i++) part.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * 440 * (n + i)) / 24_000)), i * 2);
+    n += part.length / 2;
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
 }
 
 wss.on("connection", (ws, req) => {
@@ -52,7 +64,7 @@ wss.on("connection", (ws, req) => {
     if (typeof input.text === "string") {
       entry.text = input.text;
       const said = input.text.replace(/^Read this text aloud, word for word:\n\n/, "");
-      const pcm = tone(said.length * 0.05);
+      const pcm = tone(said);
       // MOCK_LIVE_PACE=1 sends the voice as fast as it plays, as the real
       // model does; unset, all at once.
       const pace = Number(process.env.MOCK_LIVE_PACE ?? 0);
@@ -90,7 +102,7 @@ wss.on("connection", (ws, req) => {
         send({ serverContent: { inputTranscription: { text: words.slice(0, half) } } });
         send({ serverContent: { inputTranscription: { text: words.slice(half) } } });
       }
-      send({ serverContent: { modelTurn: { parts: [{ inlineData: { data: tone(0.1).toString("base64") } }] } } });
+      send({ serverContent: { modelTurn: { parts: [{ inlineData: { data: tone("ab").toString("base64") } }] } } });
       send({ serverContent: { turnComplete: true } });
     }
   });

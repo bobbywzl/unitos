@@ -575,6 +575,20 @@ export function MuteIcon(props: IconProps) {
 }
 
 // Crosshair: jump to the anchor in the reader.
+// Read aloud's Go to button: the view's four corners around a dot, the
+// word being read brought into view.
+export function ReadingSpotIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M3 8V5a2 2 0 0 1 2-2h3" />
+      <path d="M16 3h3a2 2 0 0 1 2 2v3" />
+      <path d="M21 16v3a2 2 0 0 1-2 2h-3" />
+      <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
+      <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+    </Icon>
+  );
+}
+
 export function LocateIcon(props: IconProps) {
   return (
     <Icon {...props}>

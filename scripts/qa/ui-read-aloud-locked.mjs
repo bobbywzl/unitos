@@ -72,7 +72,7 @@ h = await held();
 check("Play on the lock screen goes on reading", h.state === "playing" && !h.loop[0].paused, JSON.stringify(h));
 
 // The page hidden, as behind a lock: the reading goes on to the next block.
-const markAt = () => page.evaluate(() => document.querySelector("[data-read-aloud-mark]")?.style.top ?? null);
+const markAt = () => page.evaluate(() => document.querySelector("[data-read-aloud-block]")?.getAttribute("data-read-aloud-block") ?? null);
 const before = await markAt();
 await page.evaluate(() => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });

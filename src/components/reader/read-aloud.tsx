@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { READING_LINE_PX } from "@/lib/reading-position";
 import { audioSounds, holdAudio, releaseAudio } from "@/lib/voice/background";
 import { speakText } from "@/lib/voice/browser-voice";
 import { readVoiceChoice } from "@/lib/voice/choice";
 import { fetchSpeech, pcmRate, PcmVoice, voiceContext } from "@/lib/voice/pcm";
+import { learnPace, Pauses, readWords, wordAt, type Heard, type ReadWord } from "@/lib/voice/word-times";
 import {
   DEFAULT_SPEED,
   readVoiceSpeed,
@@ -30,9 +31,11 @@ import {
 // (POST /api/speech: the voice model, Gemini 4 Live, then the free Edge
 // voice, then OpenAI TTS when its key is set; the browser voice when the route answers 503, and for the rest of the
 // reading after that, so no block waits on a server that cannot read). The next two blocks' audio is fetched while
-// one plays, so the reading runs on without gaps. The block being read
-// carries the read-aloud mark, drawn over the pane, never in the text, and
-// the pane follows it while the reader has not scrolled away.
+// one plays, so the reading runs on without gaps. The word being read
+// carries the read-aloud mark, drawn over the pane, never in the text: it
+// glides from word to word with the voice (lib/voice/word-times.ts), and
+// the pane follows it while the reader has not scrolled away. The Go to
+// button brings the pane back to it.
 //
 // A document that is a conversation is read in speaker voices
 // (lib/voice/speakers.ts): each speaker's blocks in a voice of their own,
@@ -142,8 +145,41 @@ function cut(text: string): string[] {
 }
 
 // A piece's audio: a file to play (the MP3 of the Edge voice), the voice
-// model's PCM, which plays while it streams, or the browser voice.
-type Clip = { url: string } | { pcm: PcmVoice } | { browser: true };
+// model's PCM, which plays while it streams, or the browser voice. A file
+// comes with its voice's start, end, and pauses, for the word being read.
+type Clip = { url: string; heard: Promise<Heard | null> } | { pcm: PcmVoice } | { browser: true };
+
+/** The word being read (lib/voice/word-times.ts), as the page draws it. */
+export type ReadingWord = {
+  blockId: string;
+  /** The pieces of the block that the reading holds, joined by a space, and
+      where the piece being read starts in them: the drawn block's words
+      are matched to these. */
+  blockText: string;
+  offset: number;
+  words: ReadWord[];
+  /** The word spoken now; null when the voice does not say (a browser
+      voice with no word events). */
+  index: number | null;
+  /** 0 on the word, rising to 1 as the voice moves to the next word. */
+  glide: number;
+};
+
+/** An audio file's start, end, and pauses: the file decoded to samples.
+    Null when the browser cannot decode it. */
+async function heardIn(file: Blob): Promise<Heard | null> {
+  const ctx = voiceContext();
+  if (!ctx) return null;
+  try {
+    const audio = await ctx.decodeAudioData(await file.arrayBuffer());
+    const pauses = new Pauses(audio.sampleRate);
+    pauses.push(audio.getChannelData(0));
+    pauses.end();
+    return pauses.heard;
+  } catch {
+    return null;
+  }
+}
 
 /** A short silent sound: played on the button's press, it lets the audio
     element play the pieces that arrive later (Safari plays sound only from a
@@ -208,6 +244,13 @@ export function useReadAloud({
   const controls = useRef({ pause: () => {}, resume: () => {}, stop: () => {} });
   // The route answered 503 once: the browser voice reads the rest.
   const browserOnly = useRef(false);
+  // The word being read: the piece, its words, and what says where the
+  // voice is in them. `sounding` is false from a piece's turn until its
+  // audio is the one that plays.
+  const reading = useRef<{ blockId: string; blockText: string; offset: number; words: ReadWord[] } | null>(null);
+  const sounding = useRef(false);
+  const fileHeard = useRef<Heard | null>(null);
+  const browserWord = useRef<number | null>(null);
   useEffect(() => {
     onErrorRef.current = onError;
     failedLineRef.current = failedLine;
@@ -247,6 +290,8 @@ export function useReadAloud({
     releaseAudio();
     release();
     pieces.current = [];
+    reading.current = null;
+    sounding.current = false;
     setState("idle");
     setBlockId(null);
   }, [release]);
@@ -278,7 +323,8 @@ export function useReadAloud({
       // The voice model's stream starts to play before it has all come.
       const rate = pcmRate(res);
       if (rate !== null) return { pcm: new PcmVoice(res, rate) };
-      return { url: URL.createObjectURL(await res.blob()) };
+      const file = await res.blob();
+      return { url: URL.createObjectURL(file), heard: heardIn(file) };
     })();
     // A prefetched clip that fails says so when its turn comes.
     clip.then(() => ready.current.add(i)).catch(() => {});
@@ -295,7 +341,25 @@ export function useReadAloud({
         stop();
         return;
       }
-      setBlockId(pieces.current[i].blockId);
+      const piece = pieces.current[i];
+      // The pieces of the piece's block that the reading holds: a long
+      // block is read in pieces, and a reading from a word starts inside one.
+      let first = i;
+      while (first > 0 && pieces.current[first - 1].blockId === piece.blockId) first--;
+      let last = i;
+      while (last + 1 < pieces.current.length && pieces.current[last + 1].blockId === piece.blockId) last++;
+      const own = pieces.current.slice(first, last + 1).map((p) => p.text);
+      const words = readWords(piece.text);
+      reading.current = {
+        blockId: piece.blockId,
+        blockText: own.join(" "),
+        offset: own.slice(0, i - first).reduce((n, text) => n + text.length + 1, 0),
+        words,
+      };
+      sounding.current = false;
+      fileHeard.current = null;
+      browserWord.current = null;
+      setBlockId(piece.blockId);
       if (!paused.current && !ready.current.has(i)) setState("loading");
       const current = clipFor(i, signal);
       for (let k = i + 1; k <= i + prefetch() && k < pieces.current.length; k++) clipFor(k, signal);
@@ -317,7 +381,14 @@ export function useReadAloud({
       // browser cannot play, so a piece is never dropped without a sound.
       const speakPiece = async () => {
         playing.current = "browser";
+        browserWord.current = null;
+        sounding.current = true;
         const spoken = await speakText(pieces.current[i].text, {
+          onWord: (at) => {
+            if (r !== run.current) return;
+            const k = words.findIndex((w) => w.end > at);
+            if (k >= 0) browserWord.current = k;
+          },
           onEnd: (error) => {
             if (!error) {
               next();
@@ -346,7 +417,11 @@ export function useReadAloud({
         const voice = clip.pcm;
         pcm.current = voice;
         playing.current = "pcm";
-        voice.onended = next;
+        sounding.current = true;
+        voice.onended = () => {
+          learnPace(words, voice.heard);
+          next();
+        };
         // No sound came: the browser voice reads the piece.
         voice.onerror = () => {
           if (r === run.current) void speakPiece();
@@ -383,6 +458,12 @@ export function useReadAloud({
       el.src = clip.url;
       setAudioSpeed(el);
       playing.current = "audio";
+      sounding.current = true;
+      void clip.heard.then((heard) => {
+        if (r !== run.current || reading.current?.words !== words || !heard) return;
+        fileHeard.current = heard;
+        learnPace(words, heard);
+      });
       if (paused.current) return;
       try {
         await el.play();
@@ -491,6 +572,26 @@ export function useReadAloud({
     controls.current = { pause, resume, stop };
   }, [pause, resume, stop]);
 
+  /** The word being read now. Read on every frame by the read-aloud mark. */
+  const word = useCallback((): ReadingWord | null => {
+    const now = reading.current;
+    if (!now) return null;
+    const none = { ...now, index: now.words.length > 0 ? 0 : null, glide: 0 };
+    if (!sounding.current) return none;
+    if (playing.current === "browser") return { ...now, index: browserWord.current, glide: 0 };
+    if (playing.current === "pcm" && pcm.current) {
+      const at = wordAt(now.words, pcm.current.heard, pcm.current.position);
+      return at ? { ...now, ...at } : none;
+    }
+    const el = audio.current;
+    if (playing.current === "audio" && el) {
+      const heard = fileHeard.current ?? { start: 0, end: Number.isFinite(el.duration) ? el.duration : null, pauses: [] };
+      const at = wordAt(now.words, heard, el.currentTime);
+      return at ? { ...now, ...at } : none;
+    }
+    return none;
+  }, []);
+
   // The document closes, or the pane goes: the reading stops.
   useEffect(() => stop, [stop]);
 
@@ -505,7 +606,7 @@ export function useReadAloud({
     [],
   );
 
-  return { state, blockId, start, pause, resume, stop };
+  return { state, blockId, start, pause, resume, stop, word };
 }
 
 /** The speed picked on this device (lib/voice/speed.ts); 1x on the server. */
@@ -548,77 +649,255 @@ export function ReadAloudSpeed({ label, open, children }: { label: string; open:
   );
 }
 
-/** The block being read: a soft tint with a bar at its left, over the pane
-    (the text itself is never touched, so the page editor's words stay as
-    they are). The pane follows the reading: a new block below the pane's
-    foot or above its top scrolls to the reading line, unless the reader
-    scrolled away from the block before it. */
-export function ReadAloudMark({ container, blockId }: { container: RefObject<HTMLElement | null>; blockId: string }) {
-  const [box, setBox] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
-  const followed = useRef<string | null>(null);
+// ── The read-aloud mark ────────────────────────────────────────────────────
 
-  useLayoutEffect(() => {
+type Spot = { startNode: Text; start: number; endNode: Text; end: number };
+
+/** The letters and digits a block draws, and the text node and offset of
+    each: the drawn text and the read text differ in spaces, bullets, and
+    stops, and agree in these. */
+function drawnLetters(el: HTMLElement): { chars: string; nodes: Text[]; offsets: number[] } {
+  let chars = "";
+  const nodes: Text[] = [];
+  const offsets: number[] = [];
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const text = node as Text;
+    if (text.parentElement?.closest('[aria-hidden="true"]')) continue;
+    const data = text.data;
+    for (let k = 0; k < data.length; k++) {
+      if (!LETTER.test(data[k])) continue;
+      chars += data[k];
+      nodes.push(text);
+      offsets.push(k);
+    }
+  }
+  return { chars, nodes, offsets };
+}
+
+const LETTER = /[\p{L}\p{N}]/u;
+const lettersOf = (text: string) => [...text].filter((c) => LETTER.test(c)).join("");
+/** A word is looked for this many letters past where it is due: the drawn
+    block can hold words the reading does not (a footnote's number). */
+const LOOK_AHEAD = 60;
+
+/** Where each word of the piece being read is drawn in the block. A word
+    not found in the drawn text has no spot. */
+function spotsOf(el: HTMLElement, now: ReadingWord): (Spot | null)[] {
+  const drawn = drawnLetters(el);
+  const read = lettersOf(now.blockText);
+  // Where the reading's words start in the drawn block: at its start, or,
+  // for a reading from a word, where the rest of the block starts.
+  let base = 0;
+  if (drawn.chars.endsWith(read)) base = drawn.chars.length - read.length;
+  else {
+    const head = read.slice(0, 48);
+    const want = Math.max(0, drawn.chars.length - read.length);
+    let best = -1;
+    for (let k = drawn.chars.indexOf(head); k >= 0; k = drawn.chars.indexOf(head, k + 1)) {
+      if (best < 0 || Math.abs(k - want) < Math.abs(best - want)) best = k;
+    }
+    base = Math.max(0, best);
+  }
+  const piece = now.blockText.slice(now.offset);
+  let due = base + lettersOf(now.blockText.slice(0, now.offset)).length;
+  return now.words.map((word) => {
+    const core = lettersOf(piece.slice(word.start, word.end));
+    if (!core) return null;
+    const found = drawn.chars.indexOf(core, due);
+    if (found < 0 || found - due > LOOK_AHEAD) {
+      due += core.length;
+      return null;
+    }
+    due = found + core.length;
+    const last = found + core.length - 1;
+    return { startNode: drawn.nodes[found], start: drawn.offsets[found], endNode: drawn.nodes[last], end: drawn.offsets[last] + 1 };
+  });
+}
+
+type Box = { left: number; top: number; right: number; bottom: number };
+
+/** A spot's box on the screen: its first line when the word wraps. */
+function boxOf(spot: Spot | null | undefined): Box | null {
+  if (!spot || !spot.startNode.isConnected || !spot.endNode.isConnected) return null;
+  const range = document.createRange();
+  try {
+    range.setStart(spot.startNode, Math.min(spot.start, spot.startNode.length));
+    range.setEnd(spot.endNode, Math.min(spot.end, spot.endNode.length));
+  } catch {
+    return null;
+  }
+  let box: Box | null = null;
+  for (const r of range.getClientRects()) {
+    if (r.width === 0 || r.height === 0) continue;
+    if (!box) box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    else if (Math.abs(r.top - box.top) < r.height / 2) {
+      box.left = Math.min(box.left, r.left);
+      box.right = Math.max(box.right, r.right);
+      box.top = Math.min(box.top, r.top);
+      box.bottom = Math.max(box.bottom, r.bottom);
+    }
+  }
+  return box;
+}
+
+/** How long the pane's own scroll to the reading may run: a scroll event
+    inside it is not the reader's. */
+const OWN_SCROLL_MS = 1000;
+
+/** The read-aloud mark: a soft clay tint on the word being read, drawn over
+    the pane (the text itself is never touched, so the page editor's words
+    stay as they are). It glides from word to word with the voice
+    (lib/voice/word-times.ts). When the word is not known (a browser voice
+    that does not say, a block whose words are not drawn), the block being
+    read carries the tint, with a bar at its left.
+
+    The pane follows the reading: when the word leaves the pane, the pane
+    scrolls it to the reading line, unless the reader scrolled away from
+    it. `goToRef` is set to the action of the Go to button: scroll to the word
+    and follow again. */
+export function ReadAloudMark({
+  container,
+  blockId,
+  word,
+  goToRef,
+}: {
+  container: RefObject<HTMLElement | null>;
+  blockId: string;
+  word: () => ReadingWord | null;
+  goToRef: RefObject<(() => void) | null>;
+}) {
+  const wordBox = useRef<HTMLDivElement | null>(null);
+  const blockBox = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
     const pane = container.current;
     if (!pane) return;
-    const find = () => pane.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`);
-    const measure = () => {
-      const el = find();
-      if (!el || el.getClientRects().length === 0) {
-        setBox(null);
+    let frame = 0;
+    let following = true;
+    let readerScrolled = false;
+    let ownScrollUntil = 0;
+    let jump = false;
+    let spots: { el: HTMLElement; words: ReadWord[]; size: number; list: (Spot | null)[] } | null = null;
+
+    const blockOf = (id: string): HTMLElement | null => {
+      const found = pane.querySelectorAll<HTMLElement>(`[data-block-id="${CSS.escape(id)}"], [data-edit-block="${CSS.escape(id)}"]`);
+      for (const el of found) if (el.getClientRects().length > 0) return el;
+      return null;
+    };
+    const place = (el: HTMLDivElement | null, box: Box | null, pad: [number, number]) => {
+      if (!el) return;
+      if (!box) {
+        el.style.display = "none";
         return;
       }
       const p = pane.getBoundingClientRect();
-      const r = el.getBoundingClientRect();
-      const next = {
-        top: Math.round(r.top - p.top + pane.scrollTop - 4),
-        left: Math.round(r.left - p.left + pane.scrollLeft - 10),
-        width: Math.round(r.width + 20),
-        height: Math.round(r.height + 8),
-      };
-      setBox((b) => (b && b.top === next.top && b.left === next.left && b.width === next.width && b.height === next.height ? b : next));
+      el.style.display = "block";
+      el.style.transform = `translate(${(box.left - p.left + pane.scrollLeft - pad[0]).toFixed(1)}px, ${(box.top - p.top + pane.scrollTop - pad[1]).toFixed(1)}px)`;
+      el.style.width = `${(box.right - box.left + pad[0] * 2).toFixed(1)}px`;
+      el.style.height = `${(box.bottom - box.top + pad[1] * 2).toFixed(1)}px`;
     };
-    measure();
-    const el = find();
-    if (el && followed.current !== blockId) {
+    const scrollTo = (line: Box) => {
       const p = pane.getBoundingClientRect();
-      const r = el.getBoundingClientRect();
-      const out = r.top < p.top || r.bottom > p.bottom;
-      const wasFollowing = followed.current === null || followedInView(pane, followed.current);
-      if (out && wasFollowing) {
-        pane.scrollTo({ top: r.top - p.top + pane.scrollTop - READING_LINE_PX, behavior: "smooth" });
-      }
-      followed.current = blockId;
-    }
-    const sizes = new ResizeObserver(measure);
-    sizes.observe(pane);
-    if (el) sizes.observe(el);
-    // Text above the block may grow or shrink while it is read.
-    const timer = window.setInterval(measure, 1000);
-    return () => {
-      sizes.disconnect();
-      window.clearInterval(timer);
+      ownScrollUntil = performance.now() + OWN_SCROLL_MS;
+      pane.scrollTo({ top: line.top - p.top + pane.scrollTop - READING_LINE_PX, behavior: "smooth" });
     };
-  }, [container, blockId]);
 
-  if (!box) return null;
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      const now = word();
+      const el = now ? blockOf(now.blockId) : null;
+      if (!now || !el) {
+        place(wordBox.current, null, [0, 0]);
+        place(blockBox.current, null, [0, 0]);
+        return;
+      }
+      let on: Box | null = null;
+      if (now.index !== null) {
+        const size = el.textContent?.length ?? 0;
+        if (!spots || spots.el !== el || spots.words !== now.words || spots.size !== size) {
+          spots = { el, words: now.words, size, list: spotsOf(el, now) };
+        }
+        on = boxOf(spots.list[now.index]);
+        if (on && now.glide > 0) {
+          const next = boxOf(spots.list[now.index + 1]);
+          // The tint glides to the next word on the same line. A word on the
+          // next line is jumped to when the voice is on it.
+          if (next && Math.abs(next.top - on.top) < (on.bottom - on.top) / 2) {
+            const g = now.glide * now.glide * (3 - 2 * now.glide);
+            on = {
+              left: on.left + (next.left - on.left) * g,
+              right: on.right + (next.right - on.right) * g,
+              top: on.top + (next.top - on.top) * g,
+              bottom: on.bottom + (next.bottom - on.bottom) * g,
+            };
+          }
+        }
+      }
+      // The word, or the whole block when the word is not known.
+      const r = el.getBoundingClientRect();
+      const line = on ?? { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      place(wordBox.current, on, [3, 1]);
+      place(blockBox.current, on ? null : line, [10, 4]);
+
+      const p = pane.getBoundingClientRect();
+      // A block taller than the pane is in the pane when its top is.
+      const foot = on ? line.bottom : Math.min(line.bottom, line.top + 40);
+      const inPane = line.top >= p.top && foot <= p.bottom;
+      if (jump) {
+        jump = false;
+        following = true;
+        scrollTo(line);
+        return;
+      }
+      if (readerScrolled) {
+        readerScrolled = false;
+        following = inPane;
+      }
+      if (inPane) following = true;
+      else if (following && performance.now() > ownScrollUntil) scrollTo(line);
+    };
+    frame = requestAnimationFrame(tick);
+
+    const onScroll = () => {
+      if (performance.now() > ownScrollUntil) readerScrolled = true;
+    };
+    // The reader's own wheel or finger ends the pane's own scroll.
+    const onReader = () => {
+      ownScrollUntil = 0;
+    };
+    pane.addEventListener("scroll", onScroll, { passive: true });
+    pane.addEventListener("wheel", onReader, { passive: true });
+    pane.addEventListener("touchmove", onReader, { passive: true });
+    goToRef.current = () => {
+      jump = true;
+    };
+    return () => {
+      cancelAnimationFrame(frame);
+      pane.removeEventListener("scroll", onScroll);
+      pane.removeEventListener("wheel", onReader);
+      pane.removeEventListener("touchmove", onReader);
+      goToRef.current = null;
+    };
+  }, [container, word, goToRef]);
+
   return (
-    <div
-      aria-hidden
-      data-read-aloud-mark
-      className="pointer-events-none absolute z-[5] rounded-lg bg-clay/10 print:hidden"
-      style={{ top: box.top, left: box.left, width: box.width, height: box.height }}
-    >
-      <span className="absolute top-1 bottom-1 left-0 w-[3px] rounded-full bg-clay" />
-    </div>
+    <>
+      <div
+        ref={wordBox}
+        aria-hidden
+        data-read-aloud-word
+        data-read-aloud-block={blockId}
+        className="pointer-events-none absolute top-0 left-0 z-[5] hidden rounded-[5px] bg-clay/30 ring-1 ring-clay/50 will-change-transform print:hidden"
+      />
+      <div
+        ref={blockBox}
+        aria-hidden
+        data-read-aloud-mark
+        className="pointer-events-none absolute top-0 left-0 z-[5] hidden rounded-lg bg-clay/10 print:hidden"
+      >
+        <span className="absolute top-1 bottom-1 left-0 w-[3px] rounded-full bg-clay" />
+      </div>
+    </>
   );
-}
-
-/** Whether the block read before is still in the pane: the reader is
-    following the reading. */
-function followedInView(pane: HTMLElement, blockId: string): boolean {
-  const el = pane.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`);
-  if (!el) return true;
-  const p = pane.getBoundingClientRect();
-  const r = el.getBoundingClientRect();
-  return r.bottom > p.top && r.top < p.bottom;
 }
