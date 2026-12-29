@@ -40,7 +40,8 @@ async function reading(documentId, voice, shot) {
   // The pick is on: a click on the first word reads from the start.
   const first = await page.locator("[data-block-id]").first().boundingBox();
   await page.mouse.click(first.x + 12, first.y + 12);
-  await page.waitForSelector("[data-read-aloud-mark]", { timeout: 30_000 });
+  // The mark is drawn on the word being read; the block mark stays hidden then.
+  await page.waitForSelector("[data-read-aloud-mark]", { state: "attached", timeout: 30_000 });
   if (SHOTS && shot) {
     await page.waitForTimeout(2500);
     await page.screenshot({ path: `${SHOTS}/${shot}.png` });

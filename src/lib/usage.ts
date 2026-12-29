@@ -21,8 +21,8 @@ const price = (input: number, output: number): Price => ({
 
 // Anthropic serves a cache hit at 0.1× the input price and charges 1.25× to
 // write the cache for five minutes, 2× for an hour (the document layer,
-// lib/assistant/context.ts). Claude Fable 5.1 serves a cache hit at $0.25
-// flat; Claude Sonnet 5.5 at 0.05× the input price.
+// lib/assistant/context.ts). Claude Fable 5.2 and Claude Opus 5.6 serve a
+// cache hit at $0.20 flat; Claude Sonnet 5.6 at 0.05× the input price.
 const anthropicPrice = (input: number, output: number, cacheRead = input * 0.1): Price => ({
   input,
   output,
@@ -33,8 +33,19 @@ const anthropicPrice = (input: number, output: number, cacheRead = input * 0.1):
 
 /** Exact-match list prices, USD per 1M tokens. */
 const MODEL_PRICING: Record<string, Price> = {
+  // Anthropic's list prices (platform.claude.com/docs/en/about-claude/pricing,
+  // read 2026-12-28). A model and the one before it are both here: a row
+  // written under the older id keeps its own price.
+  "claude-fable-5-2": anthropicPrice(8, 40, 0.2),
   "claude-fable-5-1": anthropicPrice(10, 50, 0.25),
-  // Claude Sonnet 5.5, the assistant: $2 in, $10 out, a cache hit $0.10.
+  // Claude Opus 5.6 and 5.5: $4 in, $20 out, a cache hit $0.20. Before
+  // 2026-12-28 these ids were priced by the family rule below ($5 and $25,
+  // Claude Opus 5's price), so the rows of Claude Opus 5.5 written before
+  // then count a quarter more than Anthropic billed.
+  "claude-opus-5-6": anthropicPrice(4, 20, 0.2),
+  "claude-opus-5-5": anthropicPrice(4, 20, 0.2),
+  // Claude Sonnet 5.6 and 5.5, the assistant: $2 in, $10 out, a cache hit $0.10.
+  "claude-sonnet-5-6": anthropicPrice(2, 10, 0.1),
   "claude-sonnet-5-5": anthropicPrice(2, 10, 0.1),
   // Z.ai serves a cache hit at about 0.2× the input price (GLM 5.3: $0.26 on
   // $1.40; Flash: $0.03 on $0.15) and charges nothing to write the cache.
@@ -67,7 +78,8 @@ const MODEL_PRICING: Record<string, Price> = {
   // audio, inputTokens the text's tokens.
   "grok-voice-tts-1.0": price(0, 0),
   // Claude Haiku 5.5: $0.10 in, $0.50 out per 1M tokens up to a 100K-token
-  // prompt ($0.50 and $2.50 beyond it); the family rule below is Haiku 4.5's.
+  // prompt; beyond it every price is five times that (LONG_PROMPT below).
+  // The family rule below is Haiku 4.5's.
   "claude-haiku-5-5": anthropicPrice(0.1, 0.5),
   // Microsoft Edge read-aloud voice: free, no key.
   "edge-tts": price(0, 0),
@@ -121,15 +133,26 @@ export type TokenCounts = {
   cacheWrite1hTokens?: number;
 };
 
+// A model whose whole call costs more once its prompt (plain input, cache
+// reads, and cache writes together) passes a size: Claude Haiku 5.5 is five
+// times its price on a prompt over 100,000 tokens.
+const LONG_PROMPT: Record<string, { over: number; times: number }> = {
+  "claude-haiku-5-5": { over: 100_000, times: 5 },
+};
+
 export function computeCostUsd(model: string, t: TokenCounts): number {
   const p = priceFor(model);
   const hour = Math.min(t.cacheWrite1hTokens ?? 0, t.cacheWriteTokens ?? 0);
+  const prompt = (t.inputTokens ?? 0) + (t.cacheReadTokens ?? 0) + (t.cacheWriteTokens ?? 0);
+  const long = LONG_PROMPT[model];
+  const times = long && prompt > long.over ? long.times : 1;
   return (
-    ((t.inputTokens ?? 0) / 1_000_000) * p.input +
-    ((t.outputTokens ?? 0) / 1_000_000) * p.output +
-    ((t.cacheReadTokens ?? 0) / 1_000_000) * p.cacheRead +
-    ((t.cacheWriteTokens ?? 0) / 1_000_000) * p.cacheWrite +
-    (hour / 1_000_000) * ((p.cacheWrite1h ?? p.cacheWrite) - p.cacheWrite)
+    times *
+    (((t.inputTokens ?? 0) / 1_000_000) * p.input +
+      ((t.outputTokens ?? 0) / 1_000_000) * p.output +
+      ((t.cacheReadTokens ?? 0) / 1_000_000) * p.cacheRead +
+      ((t.cacheWriteTokens ?? 0) / 1_000_000) * p.cacheWrite +
+      (hour / 1_000_000) * ((p.cacheWrite1h ?? p.cacheWrite) - p.cacheWrite))
   );
 }
 

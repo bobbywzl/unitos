@@ -5,7 +5,7 @@ import type { LanguageModel } from "ai";
 import type { z } from "zod";
 import { claude, CLAUDE_REFUSAL_FALLBACK, isClaudeModel, steadyRequest, turnEffortFailed } from "@/lib/claude";
 import { EXTERNAL_PENDING, externalCall, externalDir } from "@/lib/derive/external-call";
-import { CLAUDE_OPUS_5_5 } from "@/lib/derive/config";
+import { CLAUDE_OPUS_5_6, PREVIOUS_CLAUDE_DEFAULT } from "@/lib/derive/config";
 import { extractJson, parseJson } from "@/lib/derive/json";
 import { carriedOptions, containerOf, MAX_RESUMES, openTurn, type Carry } from "@/lib/derive/paused-turn";
 import { gatewayConfigured, gatewayHeaders } from "@/lib/gateway";
@@ -101,7 +101,7 @@ export async function callForJson<S extends z.ZodType>(params: {
   // request signal, so Cancel stops the generation, not just the response).
   abortSignal?: AbortSignal;
   // The options of the model's client: kimiOptions(effort) for Kimi K3,
-  // claudeOptions() for Claude Fable 5.1 (lib/derive/config.ts).
+  // claudeOptions() for Claude Fable 5.2 (lib/derive/config.ts).
   providerOptions: ProviderOptions;
   // Tools the model may call before it answers (the web search, SPEC.md §7),
   // with the step cap; the JSON is the last step's text. toolCallUsd is what
@@ -184,20 +184,23 @@ export async function callForJson<S extends z.ZodType>(params: {
   // field (lib/claude.ts), so under the gateway the app does it here, and
   // the usage record names the model that answered.
   // A Claude call the API answers with 404 (the model id not served there)
-  // runs once more on Claude Opus 5.5, the model the parse runs on, so the
-  // feature keeps working while the admin fixes the id; the log line names
-  // the id that failed.
+  // runs once more: a default on the id it had before
+  // (PREVIOUS_CLAUDE_DEFAULT: Claude Opus 5.6 on Claude Opus 5.5), any other
+  // id on Claude Opus 5.6, the model the parse runs on. The feature keeps
+  // working while the admin fixes the id; the log line names the id that
+  // failed.
   const firstRun = async (messages: ModelMessage[]) => {
     try {
       return await run(params.model, messages, params.usage);
     } catch (err) {
       const failedId = modelIdOf(params.model);
-      if (httpFailure(err)?.status !== 404 || !isClaudeModel(params.model) || failedId === CLAUDE_OPUS_5_5) throw err;
-      console.error(`[derive] ${params.label} ${failedId} answered 404; rerunning on ${CLAUDE_OPUS_5_5}:`, err);
+      if (httpFailure(err)?.status !== 404 || !isClaudeModel(params.model)) throw err;
+      const rerunId = PREVIOUS_CLAUDE_DEFAULT[failedId] ?? CLAUDE_OPUS_5_6;
+      console.error(`[derive] ${params.label} ${failedId} answered 404; rerunning on ${rerunId}:`, err);
       return run(
-        await claude(CLAUDE_OPUS_5_5),
+        await claude(rerunId),
         messages,
-        params.usage ? { ...params.usage, model: CLAUDE_OPUS_5_5 } : undefined,
+        params.usage ? { ...params.usage, model: rerunId } : undefined,
       );
     }
   };

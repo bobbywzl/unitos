@@ -30,3 +30,7 @@ export const ACCOUNT_HEADER = "x-dissect-account";
 // middleware sets on the first page a browser opens, httpOnly, one year. It
 // ties the steps a visitor reaches before sign-in to the account they make.
 export const VISITOR_COOKIE = "dissect-visitor";
+// The invitation a signed-out browser opened (lib/invitations.ts): its token,
+// httpOnly, one day. The sign-in page lights its card while it is set, and
+// the first page after the sign-in is the invitation's project.
+export const INVITE_COOKIE = "dissect-invite";

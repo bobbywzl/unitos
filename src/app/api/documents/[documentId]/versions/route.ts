@@ -8,9 +8,13 @@ import { parseBody } from "@/lib/validate";
 
 const keepSchema = z.object({ name: z.string().trim().min(1).max(100).optional() });
 
+/** The most history rows one answer carries, newest first. */
+const EDITS = 5000;
+
 // A blank document's version history (SPEC.md §29). GET lists the versions,
-// newest first, with the current version (the live document) and the people
-// who saved them. POST keeps the live text as a version at once: Name current
+// newest first, with the current version (the live document), who changed
+// which paragraph and when (the history's rows, so Show changes colors each
+// change by the person who made it), and those people. POST keeps the live text as a version at once: Name current
 // version names it (or the version that already holds it), and Restore this
 // version keeps the text it replaces.
 export async function GET(_req: Request, ctx: { params: Promise<{ documentId: string }> }) {
@@ -34,8 +38,17 @@ export async function GET(_req: Request, ctx: { params: Promise<{ documentId: st
     savedAt: document.richTextSavedAt ?? document.createdAt,
     userId: document.richTextSavedBy,
   };
-  const ids = [current.userId, ...document.versions.map((v) => v.userId)].filter((id): id is string => Boolean(id));
-  return NextResponse.json({ current, versions: document.versions, people: await peopleByIds(ids) });
+  const rows = await db.blockEdit.findMany({
+    where: { documentId, userId: { not: null }, blockId: { not: null } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: EDITS,
+    select: { blockId: true, userId: true, createdAt: true },
+  });
+  const edits = rows.flatMap((r) => (r.blockId && r.userId ? [{ blockId: r.blockId, userId: r.userId, at: r.createdAt }] : []));
+  const ids = [current.userId, ...document.versions.map((v) => v.userId), ...edits.map((e) => e.userId)].filter(
+    (id): id is string => Boolean(id),
+  );
+  return NextResponse.json({ current, versions: document.versions, edits, people: await peopleByIds([...new Set(ids)]) });
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ documentId: string }> }) {
