@@ -6,6 +6,7 @@
 import { geom, lineMathShare, median } from "@/lib/parse/pdf/geometry";
 import { sameFlags } from "@/lib/parse/pdf/glyphs";
 import { attachesLeft, rightToLeftRuns } from "@/lib/parse/pdf/lines";
+import { luminance } from "@/lib/parse/pdf/look";
 import { isGlyphMarker, readMarker } from "@/lib/parse/pdf/markers";
 import { CAPTION_RE } from "@/lib/parse/pdf/figures";
 import { firstPageOf } from "@/lib/parse/pdf/merge";
@@ -183,7 +184,7 @@ export function columnAt(x: number, separators: number[]): number {
 // formula that passed its check the page editor's inline equation over its
 // readable characters (the converter reads its TeX; the reader shows the
 // characters, and the DOM text stays the cell's text).
-function wordsHtml(text: string, runs: Run[], math: { start: number; end: number; latex: string }[], from: number, to: number): string {
+function wordsHtml(text: string, runs: Run[], math: { start: number; end: number; latex: string }[], from: number, to: number, ink?: string): string {
   const bounds = new Set<number>([from, to]);
   for (const r of [...runs, ...math]) {
     bounds.add(Math.max(from, Math.min(r.start, to)));
@@ -211,7 +212,7 @@ function wordsHtml(text: string, runs: Run[], math: { start: number; end: number
     if (look?.underline) wrapped = `<u>${wrapped}</u>`;
     if (look?.strike) wrapped = `<s>${wrapped}</s>`;
     const paint = [
-      look?.color && HEX_RE.test(look.color) ? `color:${look.color}` : "",
+      look?.color && HEX_RE.test(look.color) ? `color:${look.color}` : ink ? `color:${ink}` : "",
       look?.highlight && HEX_RE.test(look.highlight) ? `background-color:${look.highlight}` : "",
       covering.some((r) => r.smallCaps) ? "font-variant:small-caps" : "",
     ].filter(Boolean);
@@ -222,18 +223,23 @@ function wordsHtml(text: string, runs: Run[], math: { start: number; end: number
 }
 
 // A cell's html: its words, or its paragraphs, each a <p> with its
-// alignment or indent, the space between two in a cell gap.
+// alignment or indent, the space between two in a cell gap. Words on a
+// dark fill that carry no color were too light to keep on the page
+// (look.ts, textColor): they are white on the fill (heavy set finding:
+// OPM's report sets its tables' heads in white on #333334, and the heads
+// drew dark on dark).
 function cellHtml(cell: TableCell): string {
   if (cell.text.length === 0) return "";
+  const ink = cell.fill && HEX_RE.test(cell.fill) && luminance(cell.fill) < 0.2 ? "#ffffff" : undefined;
   // A formula a paragraph break cuts stays words.
   const paragraphs = cell.paragraphs ?? [{ start: 0, end: cell.text.length }];
   const math = mathSpans(cell.text, cell.runs).filter((m) => paragraphs.some((p) => p.start <= m.start && m.end <= p.end));
-  if (!cell.paragraphs) return wordsHtml(cell.text, cell.runs, math, 0, cell.text.length);
+  if (!cell.paragraphs) return wordsHtml(cell.text, cell.runs, math, 0, cell.text.length, ink);
   return cell.paragraphs
     .map((p, k) => {
       const style = p.align ? `text-align:${p.align}` : p.indent ? `margin-left:${p.indent}pt` : "";
       const attrs = `${p.indent && !p.align ? ` data-indent-left="${p.indent}"` : ""}${style ? ` style="${style}"` : ""}`;
-      return `${k > 0 ? '<span class="cell-gap"> </span>' : ""}<p${attrs}>${wordsHtml(cell.text, cell.runs, math, p.start, p.end)}</p>`;
+      return `${k > 0 ? '<span class="cell-gap"> </span>' : ""}<p${attrs}>${wordsHtml(cell.text, cell.runs, math, p.start, p.end, ink)}</p>`;
     })
     .join("");
 }
