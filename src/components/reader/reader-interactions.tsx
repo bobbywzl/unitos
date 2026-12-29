@@ -5534,6 +5534,7 @@ export function ReaderInteractions({
     onError: (message) => showError(message),
     failedLine: (status) => (status ? t("reader.voiceFailedStatus", { status }) : t("reader.voiceFailed")),
     unavailableLine: t("reader.voiceUnavailable"),
+    title,
   });
   const stopReadAloud = readAloud.stop;
   // Another document in the pane: its reading stops.
