@@ -475,6 +475,33 @@ function slices(box: Box, lines: Line[], items: Item[]): boolean {
   return on.length * 2 > lines.length;
 }
 
+// The lines that set a region's columns: every line but a label alone
+// between two of the region's rules, one phrase across the table (a
+// group's name over its rows: "Joint Returns" between two rules, over the
+// brackets of joint returns). A label crosses the gutters its rows leave
+// open, and three of them in a table of twenty lines closed every gutter
+// (heavy set finding: CRS RL34498's tables of tax brackets, Word's
+// horizontal rules alone, read as paragraphs and pieces of tables).
+function columnLines(lines: Line[], rules: Rule[]): Line[] {
+  if (rules.length === 0) return lines;
+  const ys = rules.map((r) => r.y1);
+  const alone = (l: Line) => {
+    // A label is words: an amount alone between two rules is a total.
+    // The region's first line is its head, and a head's phrases stand
+    // apart over their columns (parse bench finding: langsci 385's Table
+    // 1, "Armenian letter  Adjarian's transcription  IPA letter" alone
+    // over its \cmidrules; without the head the letters under it set nine
+    // columns of one letter, and the region read as no table).
+    if (l === lines[0] || l.cells.length !== 1 || !/\p{L}{3,}/u.test(l.text) || phrasesOf(l).length !== 1) return false;
+    const above = Math.min(...ys.filter((y) => y > l.y), Infinity);
+    const below = Math.max(...ys.filter((y) => y <= l.y), -Infinity);
+    if (above === Infinity && below === -Infinity) return false;
+    return !lines.some((o) => o !== l && o.y < above && o.y >= below);
+  };
+  const kept = lines.filter((l) => !alone(l));
+  return kept.length >= 2 ? kept : lines;
+}
+
 // A rule region is a table when its lines split into two columns or more and
 // two rows or more carry cells in two of them. A listing's frame, a figure's
 // box around one label, a region of prose, and a plot's frame are not.
@@ -496,7 +523,7 @@ function isTableRegion(lines: Line[], width: number, columns: Rule[], rules: Rul
   if (!headed && lines.filter((l) => isMonoLine(l)).length * 2 > lines.length) return false;
   const gutter = labelGutter(lines, Math.min(...lines.map((l) => l.x)), width);
   if (lines.some((l) => isProseLine(l, width, columns) && !besideGutter(l, gutter))) return false;
-  const separators = columnSeparators(lines);
+  const separators = columnSeparators(columnLines(lines, rules));
   if (separators.length === 0) return false;
   const multi = lines.filter((l) => new Set(l.items.map((it) => columnAt(it.x + it.w / 2, separators))).size >= 2);
   if (multi.length < 2) return false;
@@ -1067,7 +1094,7 @@ function tableOfRegion(region: TableRegion, page: number): Segment {
   // Policy / manipulation suites" over "CALVIN [101] | 2021 | RA-L …"
   // joined its Benchmark and Year columns).
   const heads = headGroups.at(-1) ?? [];
-  const lined = body.length >= 2 ? body : phrased;
+  const lined = columnLines(body.length >= 2 ? body : phrased, region.rules);
   const rowsOnly = body.filter((l) => phrasesOf(l).length >= 3 || l.x > region.box.x1 + l.size * 2);
   const byRows = rowsOnly.filter((l) => phrasesOf(l).length >= 3).length >= 2;
   const scan = byRows && columnSeparators(rowsOnly, heads).length > columnSeparators(lined, heads).length ? rowsOnly : lined;
@@ -1508,7 +1535,16 @@ function ruledRowStarts(body: Line[], cellsOf: Cell[][], rules: number[]): numbe
   return body.flatMap((_, k) => {
     if (k === 0 || bands[k] !== bands[k - 1]) return [k];
     const band = body.flatMap((__, j) => (bands[j] === bands[k] ? [j] : []));
-    return cellsOf[k].some((__, c) => amount(k, c) && band.filter((j) => amount(j, c)).length >= 2) ? [k] : [];
+    if (cellsOf[k].some((__, c) => amount(k, c) && band.filter((j) => amount(j, c)).length >= 2)) return [k];
+    // A line set a row's pitch under the line before, with words in the
+    // first column, opens a row too: a cell's wrapped lines stand a
+    // leading apart, the rows of a group more (heavy set finding: CRS
+    // RL34498 rules its tax tables between groups of rows only, "$0 to
+    // $22,000 | 10% of the amount over $0" and the six brackets under it
+    // between two rules, 16.4 pt apart at 9 pt; the group read as one row
+    // of two cells).
+    const apart = body[k - 1].y - body[k].y >= Math.max(body[k].size, body[k - 1].size) * 1.45;
+    return apart && (cellsOf[k][0]?.text.trim() ?? "") !== "" ? [k] : [];
   });
 }
 
