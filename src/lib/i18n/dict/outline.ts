@@ -56,7 +56,7 @@ export const en = {
   gistTitleTip: "Written by AI",
   noteTitleLabel: "Note title",
   // The note floats: dragged out of the tray, over the article, and back.
-  dockBack: "Back to the tray",
+  dockBack: "Done",
   dockBackTitle: "Dock",
   dropToDock: "Let go to put the note back in the tray",
   floatingLabel: "In a floating card over the article",

@@ -43,7 +43,7 @@ export const zh: Record<keyof typeof en, string> = {
   titlePlaceholder: "标题",
   gistTitleTip: "AI 生成",
   noteTitleLabel: "笔记标题",
-  dockBack: "放回笔记栏",
+  dockBack: "完成",
   dockBackTitle: "放回",
   dropToDock: "松开即把笔记放回笔记栏",
   floatingLabel: "在文章上方的浮动卡片里",
