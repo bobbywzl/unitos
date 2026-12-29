@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { driveConfig } from "@/lib/drive/config";
 import { serverT } from "@/lib/i18n/server";
 import { AccountGuard } from "@/components/account-guard";
+import { SignUpAsk } from "@/components/sign-up-ask";
 import { FeedbackHeaderButton } from "@/components/feedback-button";
 import { SettingsMore } from "@/components/settings-more";
 import { accountStorage } from "@/lib/storage";
@@ -39,6 +40,7 @@ export default async function SettingsMorePage() {
   return (
     <main className="mx-auto max-w-2xl px-6 py-8">
       <AccountGuard userId={user.id} enabled={authEnabled()} />
+      <SignUpAsk virtual={user.virtual} work={false} />
       <header className="mb-8 flex items-center gap-3">
         <Link
           href="/settings"
@@ -66,7 +68,7 @@ export default async function SettingsMorePage() {
         </div>
       </header>
       <SettingsMore
-        account={authEnabled() ? { email: user.email, name: user.name, picture: user.picture } : null}
+        account={authEnabled() ? { email: user.virtual ? "" : user.email, name: user.name, picture: user.picture } : null}
         backgroundStored={backgroundStored}
         plan={{
           state: accountTier(user, authEnabled()),

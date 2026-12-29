@@ -3,7 +3,7 @@ import { findQuoteLoose, matchInText } from "@/lib/anchors/match";
 import { diffSegments, remapAnchor } from "@/lib/anchors/remap";
 import { resolveAnchor } from "@/lib/anchors/resolve";
 import { db } from "@/lib/db";
-import { deriveBlocks, ensureBlockIds, type DerivedBlock } from "@/lib/docs/blocks";
+import { deriveBlocks, ensureBlockIds, type DerivedBlock, type StyleSpan } from "@/lib/docs/blocks";
 import {
   hasFigures,
   MAX_CAPTION_CHARS,
@@ -565,6 +565,9 @@ export async function syncRichText({
     });
     const textChanged = kept.filter((k) => k.before.text !== k.d.text);
     const formatChanged = kept.filter((k) => formatDiffers(k.before, k.d));
+    // The same words in another style (bold, a color): the history names who
+    // restyled the paragraph, so version history colors the change as theirs.
+    const styleChanged = kept.filter((k) => k.before.text === k.d.text && !sameJson(k.before.styles ?? [], k.d.styles));
     const contentChanged = kept.filter((k) => rowDiffers(k.before, k.d));
     const moved = kept.filter((k) => k.before.order !== k.order);
 
@@ -803,7 +806,7 @@ export async function syncRichText({
     const removedEdits: Record<string, string> = {};
     if (!bulk) {
       const since = new Date(Date.now() - COALESCE_MS);
-      const touchedIds = [...removed.map((b) => b.id), ...textChanged.map((k) => k.d.id), ...formatChanged.map((k) => k.d.id)];
+      const touchedIds = [...removed.map((b) => b.id), ...textChanged.map((k) => k.d.id), ...formatChanged.map((k) => k.d.id), ...styleChanged.map((k) => k.d.id)];
       const recent =
         touchedIds.length > 0
           ? await tx.blockEdit.findMany({
@@ -861,6 +864,27 @@ export async function syncRichText({
             data: { documentId, blockId: d.id, kind: "FORMAT", before: from, after: to, meta: { from, to }, userId },
           });
         }
+      }
+      for (const { d, before } of styleChanged) {
+        // One row per paragraph per sitting, as typing: a row the account
+        // wrote for the paragraph in the last ten minutes stands for it.
+        if (latest.has(d.id)) continue;
+        const key = (x: StyleSpan) => `${x.start}:${x.end}:${x.style}`;
+        const was = new Set(((before.styles ?? []) as unknown as StyleSpan[]).map(key));
+        const now = new Set(d.styles.map(key));
+        const on = d.styles.find((x) => !was.has(key(x)));
+        const off = ((before.styles ?? []) as unknown as StyleSpan[]).find((x) => !now.has(key(x)));
+        const span = on ?? off;
+        if (!span) continue;
+        await tx.blockEdit.create({
+          data: {
+            documentId,
+            blockId: d.id,
+            kind: "STYLE",
+            meta: { style: span.style, on: Boolean(on), quotedText: span.quotedText.slice(0, 300) },
+            userId,
+          },
+        });
       }
 
       await keepVersion(tx, documentId, {

@@ -11,6 +11,7 @@ import {
   ROLE_ORDER,
   type ModelRole,
 } from "@/lib/models";
+import { compare, PARSERS, type Parsed } from "@/lib/model-version";
 import { outboundFetch } from "@/lib/outbound-fetch";
 import { recordUsage, sdkTokens } from "@/lib/usage";
 import { geminiApiKey, geminiBaseUrl, geminiConfigured } from "@/lib/video/gemini";
@@ -39,68 +40,6 @@ export type RoleUpdate = {
   changed: boolean;
   note: string;
 };
-
-// A parsed id: the family it belongs to and its version, newest last.
-type Parsed = { family: string; version: number[]; date: string };
-
-function parseClaude(id: string): Parsed | null {
-  if (!id.startsWith("claude-")) return null;
-  const alpha: string[] = [];
-  const version: number[] = [];
-  let date = "";
-  for (const token of id.slice("claude-".length).split("-")) {
-    if (/^\d{8}$/.test(token)) date = token;
-    else if (/^\d+$/.test(token)) version.push(Number(token));
-    else if (/^[a-z]+$/.test(token)) alpha.push(token);
-    else return null;
-  }
-  if (alpha.length === 0 || version.length === 0) return null;
-  return { family: alpha.join("-"), version, date };
-}
-
-function parseKimi(id: string): Parsed | null {
-  const m = /^kimi-k(\d+)(?:\.(\d+))?$/.exec(id);
-  if (!m) return null;
-  return { family: "kimi-k", version: [Number(m[1]), Number(m[2] ?? 0)], date: "" };
-}
-
-function parseGlm(id: string): Parsed | null {
-  const m = /^glm-(\d+)(?:\.(\d+))?$/.exec(id);
-  if (!m) return null;
-  return { family: "glm", version: [Number(m[1]), Number(m[2] ?? 0)], date: "" };
-}
-
-function parseGlmFlash(id: string): Parsed | null {
-  const m = /^glm-(\d+)(?:\.(\d+))?-flash$/.exec(id);
-  if (!m) return null;
-  return { family: "glm-flash", version: [Number(m[1]), Number(m[2] ?? 0)], date: "" };
-}
-
-function parseGemini(id: string): Parsed | null {
-  const m = /^gemini-(\d+)(?:\.(\d+))?-flash$/.exec(id);
-  if (!m) return null;
-  return { family: "gemini-flash", version: [Number(m[1]), Number(m[2] ?? 0)], date: "" };
-}
-
-const PARSERS: Record<ModelRole, (id: string) => Parsed | null> = {
-  glm: parseGlm,
-  glmFlash: parseGlmFlash,
-  claude: parseClaude,
-  opus: parseClaude,
-  sonnet: parseClaude,
-  kimi: parseKimi,
-  gemini: parseGemini,
-};
-
-/** Positive when a is newer than b: version numbers first, then the date. */
-function compare(a: Parsed, b: Parsed): number {
-  const n = Math.max(a.version.length, b.version.length);
-  for (let i = 0; i < n; i++) {
-    const d = (a.version[i] ?? 0) - (b.version[i] ?? 0);
-    if (d !== 0) return d;
-  }
-  return a.date.localeCompare(b.date);
-}
 
 /** The newest id of the current id's family among `ids`, when it is newer
     than the current id; null otherwise. Exported for the QA script. */

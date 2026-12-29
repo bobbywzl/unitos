@@ -5,6 +5,7 @@ import { peopleByIds } from "@/lib/collab";
 import { loadProjectAnnotations, type ProjectAnnotations } from "@/lib/annotations/load";
 import { accountTier, holdsUltra } from "@/lib/tiers";
 import { AccountGuard } from "@/components/account-guard";
+import { SignUpAsk } from "@/components/sign-up-ask";
 import { ActiveTimeClock } from "@/components/active-time-clock";
 import type { CollabState } from "@/components/collab/collab-context";
 import { FeedbackHeaderButton } from "@/components/feedback-button";
@@ -57,6 +58,7 @@ export default async function AnnotationsPage(props: {
   return (
     <main className="mx-auto w-full max-w-[1240px] px-6 pt-[26px] pb-24">
       <AccountGuard userId={user.id} enabled={authEnabled()} />
+      <SignUpAsk virtual={user.virtual} work />
       <ActiveTimeClock enabled={authEnabled()} />
       <header className="mb-[26px] flex items-center gap-2">
         <BackToReader notebookId={home.notebook.id} documentId={doc ?? null} />

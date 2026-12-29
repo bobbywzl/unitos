@@ -16,7 +16,7 @@ for (const p of PEOPLE) {
   await db.user.upsert({ where: { id: p.id }, update: {}, create: { ...p, tier: "ULTRA" } });
   await db.session.upsert({
     where: { token: `${p.id}-session` },
-    update: {},
+    update: { expiresAt: new Date(Date.now() + 86_400_000) },
     create: { token: `${p.id}-session`, userId: p.id, expiresAt: new Date(Date.now() + 86_400_000) },
   });
 }
