@@ -5537,6 +5537,7 @@ export function ReaderInteractions({
     onError: (message) => showError(message),
     failedLine: (status) => (status ? t("reader.voiceFailedStatus", { status }) : t("reader.voiceFailed")),
     unavailableLine: t("reader.voiceUnavailable"),
+    title,
   });
   const stopReadAloud = readAloud.stop;
   // The Go to button's action: the read-aloud mark sets it (read-aloud.tsx).
