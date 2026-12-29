@@ -16,6 +16,8 @@ import {
   SIGNUP_COOKIE,
 } from "@/lib/auth";
 import { billingOn } from "@/lib/billing/switch";
+import { INVITE_COOKIE } from "@/lib/constants";
+import { invitationByToken, invitationFacts } from "@/lib/invitations";
 import { serverT } from "@/lib/i18n/server";
 import { PlansStory } from "@/app/plans/plans-story";
 import { BetaNotice } from "./beta-notice";
@@ -144,6 +146,10 @@ export default async function SignInPage({
         : "first";
   if (enabled && (await currentUser())) redirect("/");
   const t = await serverT();
+  // The reader came by an invitation's link (app/invite/[token]): the card
+  // is lit, says who invited them, and holds the invited email.
+  const invitation = enabled ? await invitationByToken((await cookies()).get(INVITE_COOKIE)?.value) : null;
+  const invited = invitation ? await invitationFacts(invitation) : null;
   // The plans story under the fold (SPEC.md §24): while the billing switch
   // is on, or as the admin's preview; off, the page ends at the front door.
   const plansOn = enabled && (await billingOn());
@@ -169,8 +175,9 @@ export default async function SignInPage({
   const inputCls =
     "h-12 w-full rounded-[14px] border border-ink/15 bg-white px-4 text-[15px] text-ink placeholder:text-sand-600 focus:border-clay focus:outline-none";
   const link = "font-semibold text-clay hover:brightness-110";
-  // The sign-in card: plain and light. On the first screen it glows (.si-glow).
-  const cardCls = "si-card relative rounded-[20px] bg-card p-6 sm:p-7";
+  // The sign-in card: plain and light. On the first screen it glows
+  // (.si-glow); for a reader who came by an invitation it is lit (.si-invited).
+  const cardCls = `si-card relative rounded-[20px] bg-card p-6 sm:p-7${invited ? " si-invited" : ""}`;
   const deckTabs = t("signin.deckTabs").split("|");
   const deckCaptions = t("signin.deckCaptions").split("|");
   const cardTitle =
@@ -195,7 +202,7 @@ export default async function SignInPage({
 
       {/* The beta notice, once per tab, after the intro: Unitos is in beta,
           and free for beta accounts, with no limit on token usage. */}
-      {enabled && <BetaNotice />}
+      {enabled && !invited && <BetaNotice />}
 
       <div className="si-after-intro flex flex-1 flex-col">
         <header className="relative z-10 mx-auto flex w-full max-w-[1560px] justify-end px-6 pt-6 sm:px-10">
@@ -251,7 +258,12 @@ export default async function SignInPage({
                     </Link>
                   </div>
                 ) : enabled ? (
-                  <div className={mode === "first" ? `${cardCls} si-glow` : cardCls}>
+                  <div className={mode === "first" && !invited ? `${cardCls} si-glow` : cardCls}>
+                    {invited && (
+                      <p data-invited className="mb-2 text-sm font-semibold text-clay">
+                        {t("signin.inviteLine", { name: invited.inviter, project: invited.project })}
+                      </p>
+                    )}
                     <div className="mb-3.5 flex items-center gap-2">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" className="text-clay" aria-hidden>
                         <path d="M11 4l1.7 4.3L17 10l-4.3 1.7L11 16l-1.7-4.3L5 10l4.3-1.7L11 4Zm7 9 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9L18 13Z" />
@@ -269,6 +281,7 @@ export default async function SignInPage({
                           required
                           autoComplete="email"
                           maxLength={200}
+                          defaultValue={invited?.email}
                           placeholder={t("signin.emailLabel")}
                           aria-label={t("signin.emailLabel")}
                           className={inputCls}
