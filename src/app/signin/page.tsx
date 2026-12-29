@@ -169,7 +169,7 @@ export default async function SignInPage({
   const inputCls =
     "h-12 w-full rounded-[14px] border border-ink/15 bg-white px-4 text-[15px] text-ink placeholder:text-sand-600 focus:border-clay focus:outline-none";
   const link = "font-semibold text-clay hover:brightness-110";
-  // The sign-in card: plain and light.
+  // The sign-in card: plain and light. On the first screen it glows (.si-glow).
   const cardCls = "si-card relative rounded-[20px] bg-card p-6 sm:p-7";
   const deckTabs = t("signin.deckTabs").split("|");
   const deckCaptions = t("signin.deckCaptions").split("|");
@@ -251,7 +251,7 @@ export default async function SignInPage({
                     </Link>
                   </div>
                 ) : enabled ? (
-                  <div className={cardCls}>
+                  <div className={mode === "first" ? `${cardCls} si-glow` : cardCls}>
                     <div className="mb-3.5 flex items-center gap-2">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" className="text-clay" aria-hidden>
                         <path d="M11 4l1.7 4.3L17 10l-4.3 1.7L11 16l-1.7-4.3L5 10l4.3-1.7L11 4Zm7 9 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9L18 13Z" />
