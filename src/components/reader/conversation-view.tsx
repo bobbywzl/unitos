@@ -6,6 +6,7 @@ import type { ChatTurn } from "@/lib/conversation";
 import { useT } from "@/components/lang-provider";
 import { ANSWER_MARK } from "@/components/assistant/answer-tools";
 import { Markdown } from "@/components/markdown";
+import { AnswerFold } from "@/components/assistant/answer-fold";
 import { ThinkingIndicator } from "@/components/thinking";
 
 // The full conversation view (SPEC.md §21): one conversation whole, over the
@@ -108,7 +109,9 @@ export function ConversationView({
               // Highlighting an answer offers the side chat, the quoted
               // question, and the comment (SPEC.md §7).
               <div key={i} className="text-[14px]" {...{ [ANSWER_MARK]: "" }}>
-                <Markdown>{message.content}</Markdown>
+                <AnswerFold key={message.content.slice(0, 40)}>
+                  <Markdown>{message.content}</Markdown>
+                </AnswerFold>
               </div>
             ),
           )}

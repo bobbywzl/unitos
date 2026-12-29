@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnswerMarkdown } from "@/components/assistant/answer-markdown";
+import { AnswerFold } from "@/components/assistant/answer-fold";
 import { failureLine, modelFetch, noReason } from "@/components/assistant/failure";
 import { useT } from "@/components/lang-provider";
 import type { PhoneProject } from "@/components/phone/phone-app";
@@ -210,7 +211,9 @@ export function PhoneAssistant({ project }: { project: PhoneProject }) {
             </p>
           ) : (
             <div key={i} className="rounded-2xl bg-card px-4 py-3 text-[15px] leading-relaxed shadow-soft">
-              <AnswerMarkdown>{turn.content}</AnswerMarkdown>
+              <AnswerFold key={turn.content.slice(0, 40)}>
+                <AnswerMarkdown>{turn.content}</AnswerMarkdown>
+              </AnswerFold>
             </div>
           ),
         )}

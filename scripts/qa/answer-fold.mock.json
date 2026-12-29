@@ -1,0 +1,10 @@
+[
+  {
+    "match": "Give me twelve points",
+    "text": "- Point 1: Google pays for the default slot, and the default slot earns more per query than any rival can match.\n- Point 2: Google pays for the default slot, and the default slot earns more per query than any rival can match.\n- Point 3: Google pays for the default slot, and the default slot earns more per query than any rival can match.\n- Point 4: Google pays for the default slot, and the default slot earns more per query than any rival can match.\n- Point 5: Google pays for the default slot, and the default slot earns more per query than any rival can match.\n- Point 6: Google pays for the default slot, and the default slot earns more per query than any rival can match.\n- Point 7: Google pays for the default slot, and the default slot earns more per query than any rival can match.\n- Point 8: Google pays for the default slot, and the default slot earns more per query than any rival can match.\n- Point 9: Google pays for the default slot, and the default slot earns more per query than any rival can match.\n- Point 10: Google pays for the default slot, and the default slot earns more per query than any rival can match.\n- Point 11: Google pays for the default slot, and the default slot earns more per query than any rival can match.\n- Point 12: Google pays for the default slot, and the default slot earns more per query than any rival can match.\n\n**Web sources**\n- [Search trial record](https://example.com/trial)\n- [Alice study](https://example.com/alice)"
+  },
+  {
+    "match": "One line please",
+    "text": "Google pays for the default slot."
+  }
+]
