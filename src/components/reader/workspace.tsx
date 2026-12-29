@@ -74,9 +74,9 @@ import { OPEN_CONVERSATION_EVENT } from "@/lib/assistant/open-conversation";
 import { readOpenExtract, readOpenFlag, writeOpenExtract, writeOpenFlag } from "@/lib/open-cards";
 import { readTrayFold, subscribeTrayFold } from "@/lib/assistant/side-chat-open";
 import { NotesTray } from "@/components/outline/notes-tray";
-import { useNoteScope } from "@/components/outline/note-groups";
+import { useSidebarScope } from "@/lib/sidebar-scope";
 import { Presence } from "@/components/presence";
-import { flattenNotes, useOutline } from "@/components/outline/use-outline";
+import { flattenNotes, noteInDocument, useOutline } from "@/components/outline/use-outline";
 import { MergeUndoBar } from "@/components/outline/merge-undo";
 import { DocumentBar, type AttachedDocument } from "@/components/reader/document-bar";
 import { actionClass, useDocumentActionsSlot } from "@/components/reader/document-actions";
@@ -240,15 +240,36 @@ export function Workspace({
   // header and its Unitos row, not on them.
   const readerScreenRef = useRef<HTMLDivElement>(null);
   const underDocsHeader = useUnderDocsHeader(readerScreenRef, stitchPage !== null);
-  // The tray's notes: every note of the project, or the open document's
-  // alone, as the reader picked (note-groups.tsx, SPEC.md §6).
-  const [noteScope, setNoteScope] = useNoteScope();
+  // The tray's notes: the open document's alone, or every note of the
+  // project, as the reader picked (lib/sidebar-scope.ts, SPEC.md §6).
+  const [noteScope, setNoteScope] = useSidebarScope();
   const { tree, pending, pendingElsewhere, actions, lastRejected, undoReject } = useOutline(
     notebook,
     canEdit,
     activeDocumentId,
     noteScope === "document",
   );
+  // The project holds a note, in this document or outside it: the tray
+  // shows its scope switch.
+  const projectHasNotes = useMemo(() => flattenNotes(notebook.sections).length > 0, [notebook.sections]) || pendingElsewhere > 0;
+  // A note the reader asked to see (dissect:show-note) that This document
+  // hides, another document's or the project's: the tray goes to All, so
+  // the note is there to see.
+  const [wantedNoteId, setWantedNoteId] = useState<string | null>(null);
+  useEffect(() => {
+    const onShow = (e: Event) => setWantedNoteId((e as CustomEvent<{ noteId: string }>).detail.noteId);
+    window.addEventListener("dissect:show-note", onShow);
+    return () => window.removeEventListener("dissect:show-note", onShow);
+  }, []);
+  useEffect(() => {
+    if (!wantedNoteId) return;
+    const note = flattenNotes(notebook.sections).find((n) => n.id === wantedNoteId);
+    // Not in the server's tree yet (a new note, a restore): the refresh brings it.
+    if (!note) return;
+    if (noteScope === "document" && activeDocumentId && !noteInDocument(note, activeDocumentId)) setNoteScope("project");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setWantedNoteId(null);
+  }, [wantedNoteId, notebook.sections, noteScope, activeDocumentId, setNoteScope]);
   // Live sync: poll the corpus's rev, refresh when another account changes it,
   // and learn who else is here (SPEC.md gained this with sharing).
   const presence = useNotebookSync({
@@ -1285,6 +1306,7 @@ export function Workspace({
                   documents={notebook.documents}
                   scope={noteScope}
                   onScope={setNoteScope}
+                  projectHasNotes={projectHasNotes}
                   visible={isOpen("notes") || (peekOpen && tab === "notes")}
                 />
               </div>
