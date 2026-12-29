@@ -2017,6 +2017,78 @@ html[data-signin-intro="on"] .si-after-intro {
     0 0 0 1px rgba(32, 30, 29, 0.07),
     0 10px 28px -18px rgba(92, 58, 26, 0.28);
 }
+/* The glow around the sign-in card on the first screen, from the moment the
+   page opens: a warm halo that breathes and a light that travels along the
+   card's edge. It fades once the visitor is in the card or has typed an
+   email. It is drawn over nothing in the card and takes no press. */
+@property --si-glow-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.si-glow::before,
+.si-glow::after {
+  content: "";
+  position: absolute;
+  border-radius: inherit;
+  pointer-events: none;
+  transition: opacity 500ms ease-out;
+}
+.si-glow::after {
+  inset: 0;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--clay-500) 45%, transparent),
+    0 0 26px 3px color-mix(in srgb, var(--clay-500) 46%, transparent),
+    0 0 76px 14px color-mix(in srgb, var(--clay-400) 42%, transparent);
+  animation: si-glow-breathe 3.2s ease-in-out infinite;
+}
+.si-glow::before {
+  inset: -2px;
+  padding: 2.5px;
+  border-radius: 22px;
+  background: conic-gradient(
+    from var(--si-glow-turn),
+    transparent 0deg 200deg,
+    var(--clay-400) 285deg,
+    #ffd9a8 325deg,
+    var(--clay-500) 345deg,
+    transparent 360deg
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  animation: si-glow-turn 5s linear infinite;
+}
+.si-glow:focus-within::before,
+.si-glow:focus-within::after,
+.si-glow:has(input:not(:placeholder-shown))::before,
+.si-glow:has(input:not(:placeholder-shown))::after {
+  opacity: 0;
+  animation: none;
+}
+@keyframes si-glow-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes si-glow-turn {
+  to {
+    --si-glow-turn: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .si-glow::before {
+    display: none;
+  }
+  .si-glow::after {
+    animation: none;
+    opacity: 0.8;
+  }
+}
 /* The beta notice's card (signin/beta-notice.tsx): a sheet of paper held by
    a strip of tape at its top edge. */
 .si-paper {
