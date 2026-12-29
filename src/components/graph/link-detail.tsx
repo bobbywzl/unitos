@@ -1,18 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnnotationKindIcon } from "@/components/annotation-kind-icon";
 import { NotesIcon, PageIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
+import { Markdown } from "@/components/markdown";
 import { ANNOTATION_KIND_KEY, annotationKindColor } from "@/lib/annotations/kind";
-import type { LinkNote } from "@/lib/types";
+import type { LinkConversation, LinkNote } from "@/lib/types";
 
 // An expanded link (SPEC.md §13): what the link is about, then each end as a
 // card — a label that says what the end is made of (Document, Annotation,
 // or Note), the document's title, the annotation's or the note's own words
 // when the end is one, the passage the quote sits in with the quote lit
 // (Whole document when the end is the document), the other annotations and
-// notes on the quote, and a button that opens the reader there. For an editor in
+// notes on the quote, and a button that opens the reader there. A
+// conversation shows as one box per message. For an editor in
 // the links panel an end also moves: Specific quote opens the document so
 // the reader selects the words, and Whole document makes the end the
 // document again. The links panel and the Recommended links list both
@@ -139,8 +141,73 @@ function Passage({ quote, blockText }: { quote: string; blockText: string | null
   );
 }
 
-/** An annotation or a note at an end: a kind box with its words, whole. */
-function EndNote({ note }: { note: LinkNote }) {
+/** A conversation at an end: one box per message, each named by who said it
+    — the reader's messages set in from the left, the assistant's across the
+    whole width. A citation in an answer opens the reader at its block. */
+function Conversation({
+  conversation,
+  onOpenBlock,
+}: {
+  conversation: LinkConversation;
+  onOpenBlock: (documentId: string, blockId: string) => void;
+}) {
+  const t = useT();
+  const { turns, more, cited } = conversation;
+  const pressed = useRef(false);
+  const openRef = useRef(onOpenBlock);
+  useEffect(() => {
+    openRef.current = onOpenBlock;
+  });
+  // A citation's chip sends dissect:flash-block, which the reader under the
+  // graph answers. The chips pressed in this conversation open their own
+  // document instead. Capture: before the reader's listener on the window.
+  useEffect(() => {
+    const onChip = (e: Event) => {
+      const blockId = (e as CustomEvent<{ blockId?: string }>).detail?.blockId;
+      if (!pressed.current || !blockId || !cited[blockId]) return;
+      e.stopImmediatePropagation();
+      openRef.current(cited[blockId], blockId);
+    };
+    window.addEventListener("dissect:flash-block", onChip, true);
+    return () => window.removeEventListener("dissect:flash-block", onChip, true);
+  }, [cited]);
+  return (
+    <div
+      data-link-conversation
+      className="flex flex-col gap-2"
+      onClickCapture={() => {
+        pressed.current = true;
+        setTimeout(() => (pressed.current = false), 0);
+      }}
+    >
+      {turns.map((turn, i) => (
+        <div
+          key={i}
+          data-link-turn={turn.role}
+          className={`rounded-xl border px-3 py-2 ${
+            turn.role === "user" ? "ml-8 border-sand-300 bg-sand-100" : "border-clay-200 bg-card"
+          }`}
+        >
+          <p className={`text-[11px] font-bold ${turn.role === "user" ? "text-sand-700" : "text-clay-700"}`}>
+            {t(turn.role === "user" ? "assistant.you" : "panes.assistant")}
+          </p>
+          {turn.role === "user" ? (
+            <p className="mt-0.5 text-[14px] leading-normal break-words whitespace-pre-wrap text-ink">{turn.content}</p>
+          ) : (
+            <div className="mt-0.5 break-words text-ink">
+              <Markdown>{turn.content}</Markdown>
+            </div>
+          )}
+        </div>
+      ))}
+      {more && <p className="px-1 text-[12px] text-sand-600">{t("panes.linkConversationMore")}</p>}
+    </div>
+  );
+}
+
+/** An annotation or a note at an end: a kind box with its words, whole, or
+    with its conversation as one box per message. */
+function EndNote({ note, onOpenBlock }: { note: LinkNote; onOpenBlock: (documentId: string, blockId: string) => void }) {
   const t = useT();
   const kind = note.kind;
   return (
@@ -157,7 +224,12 @@ function EndNote({ note }: { note: LinkNote }) {
           {kind === "note" ? t("reader.note") : t(ANNOTATION_KIND_KEY[kind])}
         </span>
       </div>
-      <p className="px-2.5 py-1.5 text-[12.5px] leading-snug break-words text-ink">{note.text}</p>
+      {note.text && <p className="px-2.5 py-1.5 text-[12.5px] leading-snug break-words text-ink">{note.text}</p>}
+      {note.conversation && (
+        <div className="p-2">
+          <Conversation conversation={note.conversation} onOpenBlock={onOpenBlock} />
+        </div>
+      )}
     </div>
   );
 }
@@ -171,6 +243,7 @@ function LinkEnd({
   blockText,
   notes,
   onOpen,
+  onOpenBlock,
   onPick,
   onWhole,
   busy,
@@ -181,6 +254,8 @@ function LinkEnd({
   blockText: string | null;
   notes: LinkNote[];
   onOpen: () => void;
+  /** Open the reader at a block a conversation cites. */
+  onOpenBlock: (documentId: string, blockId: string) => void;
   /** Open the document so the reader selects the end's quote. Absent: the end does not move here. */
   onPick?: () => void;
   /** Make the end the document as a whole. Absent: it is, or it cannot be. */
@@ -210,11 +285,12 @@ function LinkEnd({
         </button>
       </div>
       <span className="text-[12px] leading-snug font-semibold break-words text-ink">{title}</span>
-      {linked && (
+      {linked?.text && (
         <p data-link-note={linked.id} className="text-[13px] leading-normal break-words text-ink">
           {linked.text}
         </p>
       )}
+      {linked?.conversation && <Conversation conversation={linked.conversation} onOpenBlock={onOpenBlock} />}
       {quote ? (
         <Passage quote={quote} blockText={blockText} />
       ) : (
@@ -223,7 +299,7 @@ function LinkEnd({
       {notes
         .filter((note) => note !== linked)
         .map((note) => (
-          <EndNote key={note.id} note={note} />
+          <EndNote key={note.id} note={note} onOpenBlock={onOpenBlock} />
         ))}
       {(onPick || onWhole) && (
         <div className="flex items-center gap-1.5">
@@ -249,8 +325,9 @@ export function LinkDetail({
   edit,
 }: {
   link: LinkDetailLink;
-  /** Open the reader on this link, in the document of one end. */
-  onOpen: (documentId: string) => void;
+  /** Open the reader on this link, in the document of one end, or at a
+      block a conversation cites. */
+  onOpen: (documentId: string, blockId?: string) => void;
   /** For an editor: the description is typed here. In the links panel an
       end of a link also moves (onPick, onWhole). On a recommended link the
       typed words are a draft until Accept: `draft` is what was typed
@@ -304,6 +381,7 @@ export function LinkDetail({
         blockText={link.fromBlockText}
         notes={link.fromNotes}
         onOpen={() => onOpen(link.fromDocumentId)}
+        onOpenBlock={onOpen}
         onPick={edit?.onPick && link.fromWhole ? () => edit.onPick?.("from") : undefined}
         onWhole={edit?.onWhole && !link.fromWhole && !sameDocument ? () => edit.onWhole?.("from") : undefined}
         busy={edit?.busy ?? false}
@@ -314,6 +392,7 @@ export function LinkDetail({
         blockText={link.toBlockText}
         notes={link.toNotes}
         onOpen={() => onOpen(link.toDocumentId)}
+        onOpenBlock={onOpen}
         onPick={edit?.onPick && toWhole ? () => edit.onPick?.("to") : undefined}
         onWhole={edit?.onWhole && !toWhole && !sameDocument ? () => edit.onWhole?.("to") : undefined}
         busy={edit?.busy ?? false}

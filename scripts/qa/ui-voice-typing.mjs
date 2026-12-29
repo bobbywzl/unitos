@@ -91,7 +91,10 @@ check("the phrases are typed in the order they were said, a late answer too", fi
 check("a space joins two phrases, and nothing else is typed", typed.trim() === first.map((n) => `Mock phrase ${n}.`).join(" "), JSON.stringify(typed));
 await page.screenshot({ path: `${OUT}/voice-typing.png` });
 
-const sent = (await (await fetch(`${MOCK}/v1/stt/log`)).json()).at(-1)?.fields ?? {};
+const calls = await (await fetch(`${MOCK}/v1/stt/log`)).json();
+const sent = calls.at(-1)?.fields ?? {};
+check("a phrase carries the project's document titles as key terms", (calls.at(-1)?.keyterms ?? []).some((term) => /TikTok/.test(term)), JSON.stringify(calls.at(-1)?.keyterms));
+check("a later phrase is sent with the phrase before it as context", calls.length >= 2 && calls[1].bytes > calls[0].bytes * 1.5, JSON.stringify(calls.slice(0, 3).map((c) => c.bytes)));
 check("a phrase names the model and the language, asks for no voices", sent.model === "grok-voice-transcribe-2.0" && sent.language === "en" && sent.format === "true" && sent.diarize === undefined, JSON.stringify(sent));
 
 // A press on Add note while a phrase is on its way waits for the phrase.

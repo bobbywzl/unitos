@@ -499,6 +499,7 @@ export const en = {
   linkAddTo: "Link to",
   linkAddWhy: "Why (optional)",
   linkOpenDocument: "Open",
+  linkConversationMore: "Open the document to read the rest of the conversation.",
   linkNone: "No links.",
   linkRemove: "Remove link",
   linkRemoveAsk: "Remove this link?",
