@@ -1868,9 +1868,13 @@ table[data-head="shift"] > * > tr[data-head-row] > * {
   }
 }
 /* While the strip scrolls (workspace.tsx) the column and the header follow
-   the cut at once. */
+   the cut at once. So do they when the reader changes width (the tray opens
+   or folds, a note floats and the tray folds with it): the column takes its
+   new place in one frame, and the words move once. */
 .strip-scrolling .reader-column,
-.strip-scrolling .pane-header {
+.strip-scrolling .pane-header,
+.pane-resized .reader-column,
+.pane-resized .pane-header {
   transition: none;
 }
 
@@ -2773,16 +2777,13 @@ html[data-signin-intro="on"] .si-after-intro {
   }
 }
 
-/* The tray column (workspace.tsx) slides shut to zero width when collapsed;
-   the reader widens with it. Dragging the resize bar turns the transition
-   off, so the tray follows the pointer without lag; a split view turns it
-   off too — there the strip's scroll is the motion. */
+/* The tray column (workspace.tsx) takes its width at once when it opens,
+   folds, or is resized: the reader beside it changes width once, so the
+   page fits itself once and the words move once. Only the peek slides: it
+   lies over the reader, so its slide moves nothing in the reader. */
 @media (prefers-reduced-motion: no-preference) {
-  .tray-column {
+  .tray-column-peek {
     transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .tray-column-resizing {
-    transition: none;
   }
 }
 
