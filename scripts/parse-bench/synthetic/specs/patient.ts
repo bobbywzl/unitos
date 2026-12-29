@@ -104,7 +104,7 @@ const css = `
 @page { size: letter; margin: 0.8in 0.75in 0.85in; @top-right { content: "Marisol Quintero-Vance · HS-0048217"; font: 8.5pt "Liberation Sans", sans-serif; color: #555; } @bottom-left { content: "Harbor Street Family Clinic · Patient Profile"; font: 8.5pt "Liberation Sans", sans-serif; color: #555; } @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8.5pt "Liberation Sans", sans-serif; color: #555; } }
 body { font: 10pt/1.4 "Liberation Sans", sans-serif; color: #111; }
 p.title { font: bold 22pt/1.2 "Liberation Sans", sans-serif; margin: 0 0 2pt; }
-p.role-subtitle { font: 9.5pt "Liberation Sans", sans-serif; text-align: left; color: #444; border-bottom: 1.5px solid #2f5d3a; padding-bottom: 5pt; margin: 0 0 10pt; }
+p.role-subtitle { font: 9.5pt "Liberation Sans", sans-serif; text-align: center; color: #444; border-bottom: 1.5px solid #2f5d3a; padding-bottom: 5pt; margin: 0 0 10pt; }
 h1 { font: bold 13pt "Liberation Sans", sans-serif; color: #2f5d3a; margin: 12pt 0 5pt; break-after: avoid; }
 h2 { font: bold 11pt "Liberation Sans", sans-serif; margin: 9pt 0 4pt; break-after: avoid; }
 p { margin: 0 0 6pt; }
@@ -113,6 +113,7 @@ table.grid th, table.grid td { border: 0.75px solid #777; padding: 3pt 5pt; }
 th { text-align: left; }
 .caption { font: bold 9.5pt "Liberation Sans", sans-serif; text-align: left; margin: 6pt 0 2pt; }
 tr { break-inside: avoid; }
+p.footnote { font-size: 8.5pt; border-top: 0.75px solid #777; padding-top: 4pt; margin-top: 16pt; }
 `;
 
 export const patient: Spec = {
