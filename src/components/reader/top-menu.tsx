@@ -31,6 +31,10 @@ export const TOP_ROW =
     something that drops from the header), or the header and the panel. */
 export type PhoneMenuState = "closed" | "bar" | "open";
 
+// The pane's own controls, which a phone shows only while the menu is open
+// or one is in use: the article's Read aloud row and the page editor's header.
+const PANE_CONTROLS = "[data-pane-controls], .docs-shell > .docs-header";
+
 export function TopMenu({
   state,
   onState,
@@ -62,16 +66,25 @@ export function TopMenu({
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Element;
       if (menu?.contains(target) || target.closest?.('[data-track-surface="topbar"]')) return;
+      // The pane's own controls show only while the menu is open
+      // (globals.css, [data-phone-rest]): a press on one must reach it
+      // before the menu closes, or Read aloud could never start.
+      if (target.closest?.(PANE_CONTROLS)) return;
       onState("closed");
+    };
+    const onPaneClick = (e: MouseEvent) => {
+      if ((e.target as Element).closest?.(PANE_CONTROLS)) onState("closed");
     };
     const onClick = (e: MouseEvent) => {
       const row = (e.target as HTMLElement).closest<HTMLElement>("[data-top-row], [data-more-row]");
       if (row) onState(row.dataset.topRow === "bar" ? "bar" : "closed");
     };
     window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("click", onPaneClick);
     menu?.addEventListener("click", onClick);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("click", onPaneClick);
       menu?.removeEventListener("click", onClick);
     };
   }, [state, onState]);
