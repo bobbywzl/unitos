@@ -51,7 +51,7 @@ async function open(context, path = "/signin") {
   }
   return page;
 }
-const card = (page) => page.locator(".si-paper:not([role=dialog] *)");
+const card = (page) => page.locator(".si-card");
 const ask = (page) => page.locator("[data-sign-up-ask]");
 const sessionUser = async (context) => {
   const token = (await context.cookies()).find((c) => c.name === "dissect-session")?.value ?? "";

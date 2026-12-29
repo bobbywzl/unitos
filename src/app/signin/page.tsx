@@ -16,6 +16,8 @@ import {
   SIGNUP_COOKIE,
 } from "@/lib/auth";
 import { billingOn } from "@/lib/billing/switch";
+import { INVITE_COOKIE } from "@/lib/constants";
+import { invitationByToken, invitationFacts } from "@/lib/invitations";
 import { serverT } from "@/lib/i18n/server";
 import { PlansStory } from "@/app/plans/plans-story";
 import { BetaNotice } from "./beta-notice";
@@ -83,7 +85,7 @@ function UnitosButton({ label }: { label: string }) {
   return (
     <button
       type="submit"
-      className="flex h-[50px] w-full items-center justify-center gap-2.5 rounded-full bg-clay text-[15px] font-bold text-clay-fg shadow-[0_10px_24px_-12px_rgba(174,99,50,0.9)] hover:brightness-110 active:scale-[0.99]"
+      className="flex h-[50px] w-full items-center justify-center gap-2.5 rounded-full bg-clay text-[15px] font-bold text-clay-fg hover:brightness-110 active:scale-[0.99]"
     >
       <Logo size={16} />
       {label}
@@ -109,13 +111,13 @@ function UnitosButton({ label }: { label: string }) {
 // then the mark at the top left; the lines go and the mark stays. Then the
 // page loads in: one line plastered across the top, and under it two equal
 // halves. The left half is the sign-in card alone, as wide as its half: a
-// sheet of paper held by a strip of tape. It holds two buttons: Start, which
-// makes a virtual account (lib/virtual.ts) and opens the dashboard with no
-// question, and under it the smaller Sign in, which opens the one flow for
-// sign in and sign up (the email, Continue, then Google and Apple; the email
-// or the provider decides the next step). A person on a virtual account who
-// comes here to sign up sees that flow at once. Under the card, one
-// handwritten line: no card needed, two months free. The right half is the reader deck alone: the
+// plain light card. It holds two buttons: Start, which makes a virtual
+// account (lib/virtual.ts) and opens the dashboard with no question, and
+// under it the smaller Sign in, which opens the one flow for sign in and
+// sign up (the email, Continue, then Google and Apple; the email or the
+// provider decides the next step). A person on a virtual account who comes
+// here to sign up sees that flow at once. Under the card, one line: no card
+// needed, two months free. The right half is the reader deck alone: the
 // tour, eight screens of the app that play in order. Under the fold, when
 // billing is on, the plans story (app/plans/plans-story.tsx) follows on its
 // own cream. The wrapper carries --on-light, so the light theme's tokens
@@ -140,9 +142,14 @@ export default async function SignInPage({
   if (user && !user.virtual) redirect("/");
   // A virtual account is here to sign up: no Start, no beta notice.
   const virtual = Boolean(user?.virtual);
+  // The reader came by an invitation's link (app/invite/[token]): the card
+  // is lit, says who invited them, and holds the invited email. It opens on
+  // the sign-in flow, not on Start: only the invited email gets in.
+  const invitation = enabled ? await invitationByToken((await cookies()).get(INVITE_COOKIE)?.value) : null;
+  const invited = invitation ? await invitationFacts(invitation) : null;
   // The card has five modes. first: Start, and Sign in under it. sign: one
   // screen for sign in and sign up — the email, Continue, then Google and
-  // Apple; a virtual account and a failed step land here. in: the sign-in
+  // Apple; a virtual account, an invited reader, and a failed step land here. in: the sign-in
   // step, email and password. up: the sign-up box, for an email with no
   // account (from Continue, or from Google or Apple). forgot: email → reset
   // link.
@@ -151,7 +158,7 @@ export default async function SignInPage({
       ? rawMode
       : rawMode === "up" && (email || pending)
         ? "up"
-        : rawMode === "sign" || virtual || error
+        : rawMode === "sign" || virtual || error || invited
           ? "sign"
           : "first";
   const t = await serverT();
@@ -180,8 +187,9 @@ export default async function SignInPage({
   const inputCls =
     "h-12 w-full rounded-[14px] border border-ink/15 bg-white px-4 text-[15px] text-ink placeholder:text-sand-600 focus:border-clay focus:outline-none";
   const link = "font-semibold text-clay hover:brightness-110";
-  // The sign-in card: a sheet of paper.
-  const paperCls = "si-paper relative rounded-[22px] p-6 sm:p-8";
+  // The sign-in card: plain and light. On the first screen it glows
+  // (.si-glow); for a reader who came by an invitation it is lit (.si-invited).
+  const cardCls = `si-card relative rounded-[20px] bg-card p-6 sm:p-7${invited ? " si-invited" : ""}`;
   const deckTabs = t("signin.deckTabs").split("|");
   const deckCaptions = t("signin.deckCaptions").split("|");
   const cardTitle =
@@ -208,7 +216,7 @@ export default async function SignInPage({
 
       {/* The beta notice, once per tab, after the intro: Unitos is in beta,
           and free for beta accounts, with no limit on token usage. */}
-      {enabled && !virtual && <BetaNotice />}
+      {enabled && !invited && !virtual && <BetaNotice />}
 
       <div className="si-after-intro flex flex-1 flex-col">
         <header className="relative z-10 mx-auto flex w-full max-w-[1560px] justify-end px-6 pt-6 sm:px-10">
@@ -233,11 +241,9 @@ export default async function SignInPage({
                 line under it. */}
             <div className="relative min-w-0">
               <div className="relative">
-                {/* The strip of tape that holds the sheet. */}
-                <span aria-hidden className="si-tape absolute -top-3 left-1/2 z-10 h-6 w-[110px]" />
                 {enabled && sent ? (
                   // Check your email — the account opens once the link is clicked.
-                  <div className={paperCls}>
+                  <div className={cardCls}>
                     <span className="mb-3.5 flex size-11 items-center justify-center rounded-xl border border-clay/25 bg-clay/12 text-clay">
                       <svg
                         width="20"
@@ -266,9 +272,19 @@ export default async function SignInPage({
                     </Link>
                   </div>
                 ) : enabled ? (
-                  <div className={paperCls}>
+                  <div className={mode === "first" && !invited ? `${cardCls} si-glow` : cardCls}>
+                    {invited && (
+                      <p data-invited className="mb-2 text-sm font-semibold text-clay">
+                        {t("signin.inviteLine", { name: invited.inviter, project: invited.project })}
+                      </p>
+                    )}
                     {cardTitle && (
-                      <p className="mb-4 font-hand text-[32px] leading-tight text-ink sm:text-[36px]">{cardTitle}</p>
+                      <div className="mb-3.5 flex items-center gap-2">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" className="text-clay" aria-hidden>
+                          <path d="M11 4l1.7 4.3L17 10l-4.3 1.7L11 16l-1.7-4.3L5 10l4.3-1.7L11 4Zm7 9 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9L18 13Z" />
+                        </svg>
+                        <span className="text-[16px] font-bold text-ink">{cardTitle}</span>
+                      </div>
                     )}
                     {mode === "first" && (
                       // The two buttons of the front door. Start makes a
@@ -304,6 +320,7 @@ export default async function SignInPage({
                           required
                           autoComplete="email"
                           maxLength={200}
+                          defaultValue={invited?.email}
                           placeholder={t("signin.emailLabel")}
                           aria-label={t("signin.emailLabel")}
                           className={inputCls}
@@ -435,7 +452,7 @@ export default async function SignInPage({
                     </div>
                   </div>
                 ) : (
-                  <div className={paperCls}>
+                  <div className={cardCls}>
                     <p className="text-sm font-semibold text-ink">{t("signin.singleTitle")}</p>
                     <p className="mt-1 text-xs leading-relaxed text-sand-600">{t("signin.singleDesc")}</p>
                     <Link
@@ -450,7 +467,7 @@ export default async function SignInPage({
 
               {/* The line under the card. */}
               {enabled && (
-                <p className="mt-5 text-center font-hand text-[length:clamp(1.5rem,2.5vw,2.2rem)] leading-tight text-balance text-clay">
+                <p className="mt-5 text-center text-[15px] font-semibold text-balance text-sand-700">
                   {t("signin.noCard")}
                 </p>
               )}

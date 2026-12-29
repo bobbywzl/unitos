@@ -1,43 +1,26 @@
 "use client";
 
 import { useReducer, useRef } from "react";
-import { PAGE_1_BLOCKS, PaperPage } from "./paper";
-import { TourBar, TourCursor, TourStage, useTour, type Director } from "./tour";
+import { LangProvider } from "@/components/lang-provider";
+import { BlankDocumentIcon, DriveIcon, LibraryIcon, PlusIcon } from "@/components/icons";
+import { DocumentKindIcon } from "@/components/reader/document-kind-icon";
+import { advanceIngestSteps, completeIngestSteps, IngestProgress, initialIngestSteps, type IngestStep } from "@/components/reader/ingest-progress";
+import { AppHeader, OTHER_PAPER, PAPER, Workspace } from "./app";
+import { PaperArticle } from "./paper";
+import { TourCursor, TourStage, useTour, type Director } from "./tour";
 
-// The Import screen of the tour, the first: the cursor picks up the paper's
-// PDF from a folder, drags it over the project's Add a document panel, and
-// drops it. The file uploads, Unitos parses its pages into blocks one by
-// one, the document joins the project's list, and a press on its row opens
-// it in the reader. The file follows the cursor's tip, and the panel lights
-// while the tip is over it (tour.tsx).
+// The Import screen of the tour: a press on +, the Add a document dialog,
+// the PDF dragged from its folder onto the drop space, Continue, the
+// pipeline's own progress card (components/reader/ingest-progress.tsx), and
+// the document open in the reader.
 
-const PAGES = 15;
-
-type Phase = "idle" | "drag" | "upload" | "parse" | "added" | "open";
-type State = {
-  phase: Phase;
-  over: boolean; // the dragged file is over the panel
-  sent: boolean; // the upload bar has run
-  blocks: number; // blocks parsed so far
-  page: number; // the PDF page being parsed
-  pressed: boolean; // the document's row, pressed
-};
-const FIRST: State = { phase: "idle", over: false, sent: false, blocks: 0, page: 1, pressed: false };
-const LAST: State = { ...FIRST, phase: "open", blocks: PAGE_1_BLOCKS, page: PAGES };
-
+type Phase = "reading" | "dialog" | "queued" | "parse" | "open";
+type State = { phase: Phase; pressed: string | null; drag: boolean; over: boolean; steps: IngestStep[] };
+const FIRST: State = { phase: "reading", pressed: null, drag: false, over: false, steps: initialIngestSteps("pdf") };
+const LAST: State = { ...FIRST, phase: "open" };
 const reduce = (s: State, p: Partial<State>): State => ({ ...s, ...p });
 
-const pdfIcon = (size: number) => (
-  <svg width={size} height={size * 1.25} viewBox="0 0 24 30">
-    <path d="M3 1h12l6 6v20a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2Z" fill="#fff" stroke="#c8473a" strokeWidth="1.6" strokeLinejoin="round" />
-    <path d="M15 1v6h6" fill="none" stroke="#c8473a" strokeWidth="1.6" strokeLinejoin="round" />
-    <text x="11" y="22" textAnchor="middle" fontSize="7" fontWeight="700" fill="#c8473a" fontFamily="var(--font-figtree), system-ui, sans-serif">
-      PDF
-    </text>
-  </svg>
-);
-
-const FILE = "Attention Is All You Need.pdf";
+const FILE = `${PAPER}.pdf`;
 
 export function ImportFrame({ active, onDone }: { active: boolean; onDone: () => void }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -47,284 +30,174 @@ export function ImportFrame({ active, onDone }: { active: boolean; onDone: () =>
 
   const script = async (d: Director) => {
     await d.sleep(600);
+    await d.press("add", {}, () => set({ pressed: "add" }));
+    set({ phase: "dialog", pressed: null });
+    await d.drawn();
+    await d.sleep(650);
 
-    // Pick the file up, carry it to the panel, drop it.
-    await d.move("file", { ax: 0.3 });
+    // Pick the file up, carry it to the drop space, drop it.
+    await d.move("file", { ay: 0.35 });
     await d.sleep(180);
     d.hold(true);
-    set({ phase: "drag" });
+    set({ drag: true });
+    await d.drawn();
     const zone = d.box("drop");
     let over = false;
     await d.move("drop", { ms: 1150 }, (p) => {
-      ghost.current?.style.setProperty("transform", `translate(${p.x + 6}px, ${p.y + 8}px)`);
+      ghost.current?.style.setProperty("transform", `translate(${p.x - 40}px, ${p.y - 26}px)`);
       const now = !!zone && p.x > zone.left && p.x < zone.right && p.y > zone.top && p.y < zone.bottom;
       if (now !== over) {
         over = now;
         set({ over: now });
       }
     });
-    await d.sleep(220);
+    await d.sleep(240);
     d.hold(false);
-    set({ phase: "upload", over: false });
+    set({ phase: "queued", drag: false, over: false });
     await d.drawn();
-    set({ sent: true });
-    await d.sleep(1000);
+    await d.sleep(500);
+    await d.press("continue", {}, () => set({ pressed: "continue" }));
 
-    // Parse: the pages count up and the blocks arrive one by one.
-    set({ phase: "parse" });
-    for (let n = 1; n <= PAGE_1_BLOCKS; n++) {
-      set({ blocks: n, page: Math.min(PAGES, Math.round((n / PAGE_1_BLOCKS) * PAGES)) });
-      await d.sleep(430);
+    // The pipeline: upload, parse with its counts, save.
+    let steps = initialIngestSteps("pdf");
+    set({ phase: "parse", pressed: null, steps });
+    await d.sleep(900);
+    for (const blocks of [24, 61, 98, 133]) {
+      steps = advanceIngestSteps(steps, "parse", JSON.stringify({ blocks, figures: Math.round(blocks / 25), equations: Math.round(blocks / 22), references: blocks > 100 ? 40 : 0 }));
+      set({ steps });
+      await d.sleep(520);
     }
-    await d.sleep(350);
-
-    // The document is in the list: a press on its row opens it.
-    set({ phase: "added" });
-    await d.drawn();
-    await d.sleep(450);
-    await d.press("doc-row", { ax: 0.35 }, () => set({ pressed: true }));
+    steps = advanceIngestSteps(steps, "save");
+    set({ steps });
+    await d.sleep(700);
+    set({ steps: completeIngestSteps(steps) });
+    await d.sleep(600);
     set({ phase: "open" });
-    await d.sleep(1700);
+    await d.sleep(2200);
   };
 
   useTour(active, stage, cursor, script, () => set(FIRST), () => set(LAST), onDone);
 
-  const working = s.phase === "upload" || s.phase === "parse";
-  const listed = s.phase === "added" || s.phase === "open";
+  const opened = s.phase === "open";
+  const dialog = s.phase === "dialog" || s.phase === "queued" || s.phase === "parse";
 
   return (
     <TourStage stageRef={stage} label="Import">
-      {/* the project's top bar */}
-      <div className="si-t-bar">
-        <span style={{ fontWeight: 700, color: "#645c50" }}>Projects</span>
-        <span style={{ color: "#b5a892" }}>›</span>
-        <span className="si-t-chip si-t-chip-ink">Transformers</span>
-        <span style={{ marginLeft: "auto" }} />
-        <span className="si-t-chip si-t-chip-on">Add</span>
-        <span className="si-t-chip si-t-chip-line">Share</span>
-      </div>
-
-      {/* the project's documents */}
-      <div style={{ position: "absolute", left: 14, top: 46, width: 226 }}>
-        <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "#82796a" }}>Documents</p>
-        <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ borderRadius: 11, background: "#fff", padding: "7px 10px", boxShadow: "inset 0 0 0 1px #e8dfd0" }}>
-            <p style={{ fontWeight: 700, color: "#2e2b25" }}>Neural Machine Translation…</p>
-            <p style={{ fontSize: 9.5, color: "#82796a" }}>Web page · arxiv.org</p>
-          </div>
-          {listed && (
-            <div
-              data-t="doc-row"
-              className="si-t-rise"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                borderRadius: 11,
-                background: s.pressed ? "#fbe3d3" : "#fff",
-                padding: "7px 10px",
-                boxShadow: "inset 0 0 0 1.5px #c67139",
-                transition: "background-color 140ms",
-              }}
-            >
-              {pdfIcon(13)}
-              <div>
-                <p style={{ fontWeight: 700, color: "#2e2b25" }}>Attention Is All You Need</p>
-                <p style={{ fontSize: 9.5, color: "#82796a" }}>PDF · {PAGES} pages</p>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* the folder the file comes from */}
-      <div
-        style={{
-          position: "absolute",
-          left: 14,
-          bottom: 14,
-          width: 226,
-          borderRadius: 12,
-          background: "#2b2723",
-          color: "#f2e9dc",
-          boxShadow: "0 12px 28px rgba(32,30,29,0.28)",
-          overflow: "hidden",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 10px", background: "#3a342e", fontSize: 10, fontWeight: 700 }}>
-          <i style={{ width: 7, height: 7, borderRadius: 9999, background: "#e0685c" }} />
-          <i style={{ width: 7, height: 7, borderRadius: 9999, background: "#e0b14a" }} />
-          <i style={{ width: 7, height: 7, borderRadius: 9999, background: "#6bb565" }} />
-          <span style={{ marginLeft: 6 }}>Downloads</span>
-        </div>
-        <div style={{ padding: 10 }}>
-          <div
-            data-t="file"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              borderRadius: 8,
-              padding: "6px 8px",
-              background: s.phase === "idle" ? "rgba(242,233,220,0.1)" : "transparent",
-              opacity: s.phase === "idle" ? 1 : 0.35,
-              transition: "opacity 160ms",
-            }}
-          >
-            {pdfIcon(16)}
-            <div>
-              <p style={{ fontWeight: 600 }}>{FILE}</p>
-              <p style={{ fontSize: 9.5, color: "#a2988a" }}>2.2 MB</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Add a document: the panel the file drops on, then the parse */}
-      <div
-        data-t="drop"
-        style={{
-          position: "absolute",
-          left: 256,
-          right: 14,
-          top: 46,
-          bottom: 14,
-          borderRadius: 16,
-          background: s.over ? "#fff4ec" : "#ffffff",
-          boxShadow: s.over ? "inset 0 0 0 2px #c67139, 0 10px 28px rgba(198,113,57,0.22)" : "inset 0 0 0 1px #e8dfd0",
-          transition: "background-color 160ms, box-shadow 160ms",
-          padding: 14,
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-        }}
-      >
-        <p style={{ fontWeight: 700, fontSize: 13, color: "#2e2b25" }}>Add a document</p>
-
-        {!working && !listed && (
-          <>
-            <div
-              style={{
-                marginTop: 10,
-                flex: 1,
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-                borderRadius: 12,
-                border: `1.5px dashed ${s.over ? "#c67139" : "#cdbfa9"}`,
-                color: "#645c50",
-                textAlign: "center",
-                padding: "0 28px",
-                transition: "border-color 160ms",
-              }}
-            >
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke={s.over ? "#c67139" : "#82796a"} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 16V5m0 0-4 4m4-4 4 4M5 19h14" />
-              </svg>
-              <p style={{ fontWeight: 700, fontSize: 13, color: s.over ? "#8c491a" : "#2e2b25" }}>{s.over ? "Drop to add" : "Drop files"}</p>
-              <p style={{ fontSize: 10, color: "#82796a" }}>PDF, Word, Markdown, text, slides, sheets, image, video, or audio</p>
-            </div>
-            <div style={{ marginTop: 10, display: "flex", gap: 6 }}>
-              <span style={{ flex: 1, borderRadius: 9999, background: "#f1ebe0", padding: "6px 12px", color: "#a29682" }}>Paste a link or an article</span>
-              <span style={{ borderRadius: 9999, background: "#e8dfd0", padding: "6px 14px", fontWeight: 700, color: "#82796a" }}>Add</span>
-            </div>
-          </>
-        )}
-
-        {(working || listed) && (
-          <div className="si-t-fade" style={{ marginTop: 10, flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
-            {/* the file's row: the upload, then the parse, then done */}
-            <div style={{ display: "flex", alignItems: "center", gap: 9, borderRadius: 11, background: "#f7f2e9", padding: "7px 10px" }}>
-              {pdfIcon(14)}
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <p style={{ fontWeight: 700, color: "#2e2b25" }}>{FILE}</p>
-                <div style={{ marginTop: 4, height: 4, borderRadius: 9999, background: "#e8dfd0", overflow: "hidden" }}>
-                  <div
-                    style={{
-                      height: "100%",
-                      borderRadius: 9999,
-                      background: listed ? "#2f8f5b" : "#c67139",
-                      width: s.phase === "upload" ? (s.sent ? "100%" : "4%") : listed ? "100%" : `${(s.blocks / PAGE_1_BLOCKS) * 100}%`,
-                      transition: s.phase === "upload" ? "width 900ms ease-out" : "width 380ms ease-out, background-color 200ms",
-                    }}
-                  />
+      <Workspace
+        header={<AppHeader doc={opened ? PAPER : OTHER_PAPER} count={opened ? 5 : 4} pressed={s.pressed} />}
+        over={
+          dialog && (
+            <div className="dialog-in absolute inset-0 z-50 flex items-center justify-center bg-ink/30">
+              <div className="flex w-[600px] flex-col gap-4 rounded-[24px] bg-card p-6 shadow-float">
+                <div className="flex items-center">
+                  <span className="font-display text-[20px]">Add a document</span>
+                  <span className="ml-auto flex size-8 items-center justify-center text-sand-500">✕</span>
                 </div>
-              </div>
-              <span style={{ fontSize: 10, fontWeight: 700, color: listed ? "#2f8f5b" : "#8c491a", whiteSpace: "nowrap" }}>
-                {s.phase === "upload" ? "Uploading…" : listed ? `Added · ${PAGES} pages` : `Parsing · page ${s.page} of ${PAGES}`}
-              </span>
-            </div>
-
-            {/* the PDF's page at the left, the blocks it becomes at the right */}
-            <div style={{ marginTop: 10, flex: 1, display: "flex", gap: 12, minHeight: 0 }}>
-              <div style={{ position: "relative", width: 132, borderRadius: 6, background: "#fff", boxShadow: "inset 0 0 0 1px #d9d0c0", padding: "12px 11px", overflow: "hidden" }}>
-                <div style={{ height: 7, width: "78%", margin: "0 auto 8px", borderRadius: 2, background: "#474238" }} />
-                <div style={{ display: "flex", gap: 7 }}>
-                  {[0, 1].map((col) => (
-                    <div key={col} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3.5 }}>
-                      {Array.from({ length: 26 }, (_, i) => (
-                        <i key={i} style={{ height: 2.5, borderRadius: 2, background: "#cfc5b4", width: i % 7 === 6 ? "55%" : "100%" }} />
+                {s.phase === "parse" ? (
+                  <div className="flex min-h-[220px] items-center justify-center">
+                    {/* The tour's app is in English, as its document is. */}
+                    <LangProvider lang="en">
+                      <IngestProgress inline fileLabel={FILE} steps={s.steps} />
+                    </LangProvider>
+                  </div>
+                ) : (
+                  <>
+                    {s.phase === "dialog" ? (
+                      <span
+                        data-t="drop"
+                        className={`flex min-h-[170px] items-center justify-center rounded-[20px] border-2 border-dashed text-sm font-semibold ${s.over ? "border-clay bg-clay-100/40 text-clay-800" : "border-sand-300 text-sand-800"}`}
+                      >
+                        Drop files
+                      </span>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-2">
+                        <span className="si-t-rise relative flex h-[150px] flex-col items-center justify-center gap-2 rounded-[20px] border border-line bg-sand-100 px-3 text-center">
+                          <DocumentKindIcon kind="pdf" size={34} />
+                          <span className="line-clamp-2 text-[13px] leading-tight font-semibold text-sand-800">{PAPER}</span>
+                          <span className="flex items-center gap-1.5 text-[11px] text-sand-600">
+                            Pages
+                            <span className="h-6 w-16 rounded-full border border-line bg-card leading-[22px] text-sand-500">All</span>
+                            of 15
+                          </span>
+                          <span className="absolute top-1.5 right-1.5 flex size-6 items-center justify-center text-xs text-sand-500">✕</span>
+                        </span>
+                        <span className="flex h-[150px] flex-col items-center justify-center gap-2 rounded-[20px] border-2 border-dashed border-sand-300 text-[13px] font-semibold text-sand-800">
+                          <PlusIcon size={20} />
+                          Drop another
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 rounded-full bg-sand-100 px-4 py-2 text-sm text-sand-500">Paste a link or an article</span>
+                      {s.phase === "queued" && (
+                        <span data-t="continue" className={`si-t-fade rounded-full bg-clay px-4 py-2 text-sm font-semibold text-clay-fg${s.pressed === "continue" ? " brightness-110" : ""}`}>
+                          Continue
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      {[
+                        { name: "Blank document", icon: <BlankDocumentIcon size={28} /> },
+                        { name: "Google Drive", icon: <DriveIcon size={28} /> },
+                        { name: "Library", icon: <LibraryIcon size={28} /> },
+                      ].map((o) => (
+                        <span key={o.name} className="flex h-28 min-w-0 flex-1 flex-col items-center justify-center gap-2.5 rounded-[20px] border border-line bg-sand-100 text-sm font-semibold text-sand-800">
+                          {o.icon}
+                          {o.name}
+                        </span>
                       ))}
                     </div>
-                  ))}
-                </div>
-                {s.phase === "parse" && (
-                  <div className="si-t-scan" style={{ position: "absolute", left: 0, right: 0, top: 0, height: "18%", background: "linear-gradient(rgba(198,113,57,0), rgba(198,113,57,0.28), rgba(198,113,57,0))" }} />
+                  </>
                 )}
               </div>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c67139" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ alignSelf: "center", flex: "none" }}>
-                <path d="M5 12h14m-6-6 6 6-6 6" />
-              </svg>
-              <div style={{ flex: 1, minWidth: 0, borderRadius: 10, background: "#f7f2e9", padding: "10px 12px", overflow: "hidden", fontSize: 9.5, lineHeight: 1.5 }}>
-                {s.phase !== "upload" && <PaperPage page={1} shown={listed ? PAGE_1_BLOCKS : s.blocks} />}
-              </div>
             </div>
+          )
+        }
+      >
+        {opened ? <div className="content-in"><PaperArticle left={154} /></div> : <OtherPaper />}
+      </Workspace>
+
+      {/* The computer's own folder, where the PDF comes from. */}
+      {s.phase === "dialog" && (
+        <div className="si-t-rise absolute bottom-5 left-5 z-[60] w-[214px] overflow-hidden rounded-[12px] border border-line bg-card shadow-float">
+          <div className="flex items-center gap-1.5 border-b border-line bg-sand-200 px-3 py-2">
+            {["#ec6a5e", "#f4bf4f", "#61c554"].map((c) => (
+              <span key={c} className="size-2.5 rounded-full" style={{ background: c }} />
+            ))}
+            <span className="ml-1.5 text-[12px] font-semibold text-sand-700">Downloads</span>
           </div>
-        )}
-      </div>
-
-      {/* the file, while the cursor carries it */}
-      {s.phase === "drag" && (
-        <div
-          ref={ghost}
-          style={{
-            position: "absolute",
-            left: 0,
-            top: 0,
-            zIndex: 30,
-            display: "flex",
-            alignItems: "center",
-            gap: 7,
-            borderRadius: 9,
-            background: "#ffffff",
-            padding: "5px 10px 5px 7px",
-            boxShadow: "0 10px 24px rgba(32,30,29,0.3)",
-            fontWeight: 600,
-            whiteSpace: "nowrap",
-            transform: "translate(-200px, -200px)",
-          }}
-        >
-          {pdfIcon(13)}
-          {FILE}
-        </div>
-      )}
-
-      {/* the document, open in the reader */}
-      {s.phase === "open" && (
-        <div className="si-t-fade" style={{ position: "absolute", inset: 0, zIndex: 10, background: "#f7f2e9" }}>
-          <TourBar>
-            <span className="si-t-chip si-t-chip-line">Extract</span>
-            <span className="si-t-chip si-t-chip-line">Notes</span>
-          </TourBar>
-          <div style={{ position: "absolute", left: 0, top: 32, bottom: 0, width: "60%", padding: "16px 22px", overflow: "hidden" }}>
-            <PaperPage page={1} />
+          <div data-t="file" className="mx-auto my-4 flex w-[130px] flex-col items-center gap-2 text-center" style={{ opacity: s.drag ? 0.35 : 1 }}>
+            <DocumentKindIcon kind="pdf" size={42} />
+            <span className="text-[12px] leading-tight font-semibold text-sand-800">{FILE}</span>
           </div>
         </div>
       )}
-
+      {s.drag && (
+        <div ref={ghost} className="absolute top-0 left-0 z-[70] flex w-[80px] flex-col items-center gap-1 text-center opacity-90">
+          <DocumentKindIcon kind="pdf" size={42} />
+          <span className="rounded bg-card px-1 text-[11px] leading-tight font-semibold text-sand-800">{PAPER}</span>
+        </div>
+      )}
       <TourCursor cursorRef={cursor} />
     </TourStage>
+  );
+}
+
+/** The document that was open before the import. */
+function OtherPaper() {
+  return (
+    <div className="reader-prose px-6 pt-[62px]" style={{ width: 640, marginLeft: 154 }}>
+      <p className="mb-2.5 text-[11px] font-bold tracking-[0.09em] text-clay-700 uppercase">Document · 96 blocks</p>
+      <p className="mb-[26px] font-display text-[33px] leading-[1.2]">{OTHER_PAPER}</p>
+      <p className="mt-8 mb-2.5 font-display text-[22px]">Abstract</p>
+      <p className="my-4">
+        Neural machine translation is a recently proposed approach to machine translation. Unlike the traditional statistical machine translation, the neural machine translation aims at building a single neural
+        network that can be jointly tuned to maximize the translation performance.
+      </p>
+      <p className="my-4">
+        We conjecture that the use of a fixed-length vector is a bottleneck in improving the performance of this basic encoder-decoder architecture, and propose to extend this by allowing a model to automatically
+        soft-search for parts of a source sentence that are relevant to predicting a target word.
+      </p>
+    </div>
   );
 }

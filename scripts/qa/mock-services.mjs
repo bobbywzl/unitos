@@ -4,6 +4,7 @@
 //   DEEPL_API_KEY=mock:fx DEEPL_API_URL=http://localhost:3398
 //   GROQ_API_KEY=mock GROQ_API_URL=http://localhost:3398/openai/v1/audio/transcriptions
 //   XAI_API_KEY=mock XAI_API_URL=http://localhost:3398/v1/stt
+//   XAI_TTS_URL=http://localhost:3398/v1/tts
 //   GEMINI_API_KEY=mock GEMINI_API_URL=http://localhost:3398
 import http from "node:http";
 
@@ -12,6 +13,8 @@ const PORT = Number(process.env.MOCK_SERVICES_PORT ?? 3398);
 // Grok Voice Transcribe (POST /v1/stt): what each call sent, for the checks
 // (GET /v1/stt/log; DELETE clears it and the phrase count).
 const sttLog = [];
+// Grok text to speech (POST /v1/tts): what each call sent.
+const ttsLog = [];
 let sttCount = 0;
 // Voice typing sends each phrase with the phrases before it as context, up
 // to 12 s (lib/voice/dictation.ts): the stand-in keeps how long the last WAV
@@ -125,6 +128,44 @@ const server = http.createServer((req, res) => {
       }));
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ translations }));
+      return;
+    }
+    // Grok text to speech (POST /v1/tts): a tone as raw 24 kHz PCM, 50 ms a
+    // character, sent in chunks of an odd size, as a network cuts them.
+    // GET /v1/tts/log → what each call sent; DELETE clears it.
+    //   MOCK_TTS=refuse   401 on every call      MOCK_TTS=slow   answers after 8 s
+    if (req.url?.startsWith("/v1/tts/log")) {
+      if (req.method === "DELETE") ttsLog.length = 0;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(ttsLog));
+      return;
+    }
+    if (req.url?.startsWith("/v1/tts")) {
+      let json = {};
+      try {
+        json = JSON.parse(body.toString("utf8"));
+      } catch {
+        // Not JSON: refused below.
+      }
+      ttsLog.push({ ...json, authorization: req.headers.authorization ?? null });
+      const refuse = (status, error) => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error }));
+      };
+      if (process.env.MOCK_TTS === "refuse") return refuse(401, "Incorrect API key");
+      if (typeof json.text !== "string" || !json.text) return refuse(400, "text is required");
+      if (typeof json.language !== "string") return refuse(400, "language is required");
+      if (json.output_format?.codec !== "pcm" || json.output_format?.sample_rate !== 24000) return refuse(400, "the check wants pcm at 24000");
+      const samples = Math.round(json.text.length * 0.05 * 24_000);
+      const pcm = Buffer.alloc(samples * 2);
+      for (let i = 0; i < samples; i++) pcm.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * 330 * i) / 24_000)), i * 2);
+      const answer = () => {
+        res.writeHead(200, { "content-type": "audio/pcm" });
+        for (let at = 0; at < pcm.length; at += 4801) res.write(pcm.subarray(at, at + 4801));
+        res.end();
+      };
+      if (process.env.MOCK_TTS === "slow") setTimeout(answer, 8_000);
+      else answer();
       return;
     }
     // Grok Voice Transcribe: the fields are checked as xAI's endpoint reads
