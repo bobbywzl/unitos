@@ -13,6 +13,12 @@ const PORT = Number(process.env.MOCK_SERVICES_PORT ?? 3398);
 // (GET /v1/stt/log; DELETE clears it and the phrase count).
 const sttLog = [];
 let sttCount = 0;
+// Voice typing sends each phrase with the phrases before it as context, up
+// to 12 s (lib/voice/dictation.ts): the stand-in keeps how long the last WAV
+// recording was and what it answered, and answers the next one as xAI would,
+// the context's words first, at their times, then the new phrase.
+const STT_CONTEXT_SECONDS = 12;
+let sttBefore = { seconds: 0, phrase: "" };
 
 /** The fields of a multipart body, in order: [name, value | "(file)"]. */
 function multipartFields(body, contentType) {
@@ -26,6 +32,9 @@ function multipartFields(body, contentType) {
     const at = part.indexOf("\r\n\r\n");
     const file = /filename="/.test(part.slice(0, at));
     fields.push([name[1], file ? "(file)" : part.slice(at + 4).replace(/\r\n$/, "")]);
+    if (file) {
+      fields.file = { bytes: part.length - at - 6, wav: /audio\/wav/.test(part.slice(0, at)) };
+    }
   }
   return fields;
 }
@@ -126,6 +135,7 @@ const server = http.createServer((req, res) => {
       if (req.method === "DELETE") {
         sttLog.length = 0;
         sttCount = 0;
+        sttBefore = { seconds: 0, phrase: "" };
       }
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(sttLog));
@@ -144,7 +154,8 @@ const server = http.createServer((req, res) => {
       if (names[names.length - 1] !== "file") return refuse(400, "file must be the last field");
       if (get("format") === "true" && !get("language")) return refuse(400, "format requires language");
       const diarize = get("diarize") === "true";
-      sttLog.push({ fields: Object.fromEntries(fields), bytes: body.length });
+      const keyterms = fields.filter(([name]) => name === "keyterm").map(([, value]) => value);
+      sttLog.push({ fields: Object.fromEntries(fields), keyterms, bytes: body.length });
       // MOCK_STT=fail: the model is down, so the ladder's next rung answers.
       if (process.env.MOCK_STT === "fail") return refuse(503, "Service unavailable");
       // A recording of almost nothing has no speech in it.
@@ -157,9 +168,29 @@ const server = http.createServer((req, res) => {
       // MOCK_STT_PHRASES: a JSON list of phrases answered in turn, as a
       // person speaks them, fillers and all (the clean-up's check).
       const spoken = process.env.MOCK_STT_PHRASES ? JSON.parse(process.env.MOCK_STT_PHRASES) : null;
+      const phrase = spoken ? spoken[(n - 1) % spoken.length] : `Mock phrase ${n}.`;
       const answer = diarize
         ? sttAnswer([[0, `Mock phrase ${n}, the first voice.`], [1, "And the second voice answers."]], true)
-        : sttAnswer([[0, spoken ? spoken[(n - 1) % spoken.length] : `Mock phrase ${n}.`]], false);
+        : sttAnswer([[0, phrase]], false);
+      if (!diarize && fields.file?.wav) {
+        // The context: as long as the last recording, 12 s at the most.
+        const seconds = (fields.file.bytes - 44) / 32_000;
+        const from = Math.min(STT_CONTEXT_SECONDS, sttBefore.seconds, seconds);
+        if (from > 0.5 && sttBefore.phrase) {
+          const before = sttBefore.phrase.split(" ");
+          const step = (from - 0.4) / before.length;
+          for (const word of answer.words) {
+            word.start = Number((word.start + from).toFixed(2));
+            word.end = Number((word.end + from).toFixed(2));
+          }
+          answer.words.unshift(
+            ...before.map((text, i) => ({ text, start: Number((0.1 + i * step).toFixed(3)), end: Number((0.1 + (i + 0.8) * step).toFixed(3)) })),
+          );
+          answer.text = `${sttBefore.phrase} ${answer.text}`;
+          answer.duration = Number(Math.max(seconds, answer.duration + from).toFixed(2));
+        }
+        sttBefore = { seconds, phrase };
+      }
       setTimeout(() => {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(answer));

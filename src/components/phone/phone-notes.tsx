@@ -162,9 +162,16 @@ function NoteBox({
     try {
       const answer = await api<{ queued?: boolean }>("/api/notes", "POST", { id, sectionId, content, top: true });
       // Stored, or waiting in the offline queue, which holds it from here on.
-      clearPhoneDraft(sectionId);
       createId.current = null;
-      setText("");
+      // Words typed by voice while the note was on its way are not in the
+      // note: they stay in the box, as the start of the next note.
+      const now = boxRef.current?.value ?? "";
+      const rest = now.startsWith(text) ? now.slice(text.length).trimStart() : "";
+      if (rest) keep(rest);
+      else {
+        clearPhoneDraft(sectionId);
+        setText("");
+      }
       onAdded({ id, content, pending: false, sectionId, queued: answer?.queued === true });
       router.refresh();
     } catch {

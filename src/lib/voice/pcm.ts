@@ -1,6 +1,8 @@
 import { readVoiceChoice } from "@/lib/voice/choice";
 import { readVoiceSpeed } from "@/lib/voice/speed";
 import { Stretch } from "@/lib/voice/stretch";
+import { wavOf as wavBytes } from "@/lib/voice/wav";
+import { Pauses, type Heard } from "@/lib/voice/word-times";
 
 // PCM for the voice model (Gemini 4 Live, lib/voice/live.ts), in the
 // browser. The model hears raw 16-bit PCM at 16 kHz and speaks raw 16-bit
@@ -15,37 +17,30 @@ const MAX_WAV_SECONDS = 125;
 
 /** A WAV file of 16-bit mono PCM at `rate`. */
 export function wavOf(pcm: Uint8Array, rate: number): Blob {
-  const header = new DataView(new ArrayBuffer(44));
-  const tag = (at: number, s: string) => {
-    for (let i = 0; i < 4; i++) header.setUint8(at + i, s.charCodeAt(i));
-  };
-  tag(0, "RIFF");
-  header.setUint32(4, 36 + pcm.length, true);
-  tag(8, "WAVE");
-  tag(12, "fmt ");
-  header.setUint32(16, 16, true);
-  header.setUint16(20, 1, true); // PCM
-  header.setUint16(22, 1, true); // mono
-  header.setUint32(24, rate, true);
-  header.setUint32(28, rate * 2, true);
-  header.setUint16(32, 2, true);
-  header.setUint16(34, 16, true);
-  tag(36, "data");
-  header.setUint32(40, pcm.length, true);
-  return new Blob([header, pcm as BlobPart], { type: "audio/wav" });
+  return new Blob([wavBytes(pcm, rate)], { type: "audio/wav" });
 }
 
 /** A recording as the voice model hears it: a WAV file of 16-bit mono PCM
     at 16 kHz. The recording itself when the browser cannot decode it or it
     is too long for one request: the server then writes it out as before. */
 export async function recordingForModel(recording: Blob): Promise<Blob> {
-  if (recording.size === 0 || typeof OfflineAudioContext === "undefined") return recording;
+  const pcm = await recordingPcm(recording);
+  return pcm ? wavOf(pcm, INPUT_RATE) : recording;
+}
+
+/** The rate of the PCM `recordingPcm` answers. */
+export const RECORDING_RATE = INPUT_RATE;
+
+/** A recording as 16-bit mono PCM at 16 kHz. Null when the browser cannot
+    decode it or it is too long for one request. */
+export async function recordingPcm(recording: Blob): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (recording.size === 0 || typeof OfflineAudioContext === "undefined") return null;
   try {
     // decodeAudioData resamples to the context's rate.
     const context = new OfflineAudioContext(1, 1, INPUT_RATE);
     const audio = await context.decodeAudioData(await recording.arrayBuffer());
-    if (audio.sampleRate !== INPUT_RATE || audio.length === 0) return recording;
-    if (audio.duration > MAX_WAV_SECONDS) return recording;
+    if (audio.sampleRate !== INPUT_RATE || audio.length === 0) return null;
+    if (audio.duration > MAX_WAV_SECONDS) return null;
     const mono = new Float32Array(audio.length);
     for (let c = 0; c < audio.numberOfChannels; c++) {
       const channel = audio.getChannelData(c);
@@ -56,9 +51,9 @@ export async function recordingForModel(recording: Blob): Promise<Blob> {
       const s = Math.max(-1, Math.min(1, mono[i]));
       pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
     }
-    return wavOf(new Uint8Array(pcm.buffer), INPUT_RATE);
+    return new Uint8Array(pcm.buffer);
   } catch {
-    return recording;
+    return null;
   }
 }
 
@@ -140,12 +135,17 @@ export class PcmVoice {
   private playedAny = false;
   private wanted = false;
   private over = false;
+  // For the word being read (lib/voice/word-times.ts): the voice's pauses,
+  // and which stretch of the voice's own audio each scheduled slice plays.
+  private readonly pauses: Pauses;
+  private slices: { at: number; seconds: number; from: number; to: number }[] = [];
 
   constructor(
     res: Response,
     private readonly rate: number,
   ) {
     this.stretch = new Stretch(rate);
+    this.pauses = new Pauses(rate);
     void this.read(res);
   }
 
@@ -162,7 +162,26 @@ export class PcmVoice {
       // Stopped, or the connection dropped: what came is played.
     }
     this.streamed = true;
+    this.pauses.end();
     this.pump();
+  }
+
+  /** The voice's start, end, and pauses, as far as the audio has come. */
+  get heard(): Heard {
+    return this.pauses.heard;
+  }
+
+  /** Where the sound is now, in seconds of the voice's own audio (the
+      audio before the speed changes its length). */
+  get position(): number {
+    const ctx = voiceContext();
+    if (!ctx || this.slices.length === 0) return 0;
+    const now = ctx.currentTime;
+    // The slices that have played out, all but the last, are not needed.
+    while (this.slices.length > 1 && this.slices[1].at <= now) this.slices.shift();
+    const slice = this.slices[0];
+    const share = Math.max(0, Math.min(1, (now - slice.at) / slice.seconds));
+    return (slice.from + (slice.to - slice.from) * share) / this.rate;
   }
 
   /** Bytes as samples: a sample cut in two by a chunk's end waits for its
@@ -181,6 +200,7 @@ export class PcmVoice {
     for (const s of samples) out[n++] = s / 0x8000;
     for (; at + 1 < bytes.length; at += 2) out[n++] = view.getInt16(at, true) / 0x8000;
     if (at < bytes.length) this.carry = bytes[at];
+    this.pauses.push(out);
     this.stretch.push(out);
   }
 
@@ -197,6 +217,7 @@ export class PcmVoice {
     this.stretch.speed = this.speedNow();
     let scheduled = false;
     while (this.nextAt - ctx.currentTime < AHEAD_SECONDS) {
+      const from = this.stretch.at;
       const samples = this.stretch.pull(SLICE_SECONDS * this.rate, this.streamed);
       if (samples.length === 0) break;
       const buffer = ctx.createBuffer(1, samples.length, this.rate);
@@ -206,6 +227,7 @@ export class PcmVoice {
       source.connect(ctx.destination);
       const at = Math.max(this.nextAt, ctx.currentTime + 0.05);
       source.start(at);
+      this.slices.push({ at, seconds: buffer.duration, from, to: this.stretch.at });
       this.nextAt = at + buffer.duration;
       this.playedAny = true;
       scheduled = true;
