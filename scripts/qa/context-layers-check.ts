@@ -98,7 +98,7 @@ async function main() {
   const { httpFailure } = await import("../../src/lib/derive/json-call");
   type DigestParts = import("../../src/lib/digest/types").DigestParts;
 
-  const SONNET = "claude-sonnet-5-5";
+  const SONNET = "claude-sonnet-5-6";
   // The client as lib/claude.ts builds it, without the model table's read.
   const model = createAnthropic({ apiKey: process.env.ANTHROPIC_API_KEY, baseURL: process.env.ANTHROPIC_BASE_URL })(SONNET);
   const schema = z.object({ reply: z.string() });
@@ -147,7 +147,7 @@ async function main() {
   const userWords = typeof userText?.content === "string" ? userText.content : (userText?.content ?? []).map((b) => b.text ?? "").join("");
   check("the message holds the selection and the command, never the notes or the rules", userWords.includes("rents rose eleven percent") && userWords.includes("Command: Why did rents rise?") && !userWords.includes("[note n1]") && !userWords.includes("Rules:") && !userWords.includes("Action types"));
   check("the message is what is new: under 1,000 characters", userWords.length < 1000, String(userWords.length));
-  check("the top of the request names the model's default effort", topEffort(a) === "high", String(topEffort(a)));
+  check("the top of the request names the model's default effort", topEffort(a) === "medium", String(topEffort(a)));
   check("the turn's effort rides in a message of its own", turnEffort(a) === "low", String(turnEffort(a)));
   const effortMessage = messagesOf(a)[messagesOf(a).length - 1];
   check("that message is the last one and holds no words", effortMessage.role === "system" && Array.isArray(effortMessage.content) && effortMessage.content.length === 0, JSON.stringify(effortMessage));
@@ -163,9 +163,9 @@ async function main() {
   check("the turn's effort is the new one", turnEffort(b) === "max", String(turnEffort(b)));
 
   // 3. The model's default effort needs no message and no beta.
-  await send(actMessages("Why?"), "high");
+  await send(actMessages("Why?"), "medium");
   const c = captured[captured.length - 1];
-  check("the default effort: no effort message", turnEffort(c) === undefined && topEffort(c) === "high");
+  check("the default effort: no effort message", turnEffort(c) === undefined && topEffort(c) === "medium");
   check("the default effort: the same request up to the messages", prefixOf(a) === prefixOf(c));
   check("the default effort: no beta", !betas(c).includes("mid-conversation"), betas(c));
 
@@ -244,7 +244,7 @@ async function main() {
   const unmarked: ModelMessage[] = [{ role: "system", content: "x" }, { role: "user", content: "y" }];
   check("no cache layer: the request is sent as built", !steadyRequest(SONNET, claudeOptions("low", SONNET), unmarked).steady);
   check("a model without per-message effort: sent as built", !steadyRequest("claude-opus-4-8", claudeOptions("low", "claude-opus-4-8"), actMessages("x")).steady);
-  check("Claude Opus 5.5 stands at medium", steadyRequest("claude-opus-5-5", claudeOptions("medium", "claude-opus-5-5"), actMessages("x")).steady === false && steadyRequest("claude-opus-5-5", claudeOptions("high", "claude-opus-5-5"), actMessages("x")).steady === true);
+  check("Claude Opus 5.6 stands at medium", steadyRequest("claude-opus-5-6", claudeOptions("medium", "claude-opus-5-6"), actMessages("x")).steady === false && steadyRequest("claude-opus-5-5", claudeOptions("high", "claude-opus-5-5"), actMessages("x")).steady === true);
 
   // 8. The usage record prices the hour's write at its own price.
   const result = await generateText({ model, messages: actMessages("Why?"), maxOutputTokens: 64, providerOptions: claudeOptions("high", SONNET), allowSystemInMessages: true });
@@ -252,7 +252,7 @@ async function main() {
   check("the hour's write is read from the provider's usage", tokens.cacheWrite1hTokens === 4000 && tokens.cacheWriteTokens === 5000, JSON.stringify(tokens));
   const cost = computeCostUsd(SONNET, { inputTokens: 0, outputTokens: 0, cacheReadTokens: 1_000_000, cacheWriteTokens: 2_000_000, cacheWrite1hTokens: 1_000_000 });
   // 1M read at $0.10, 1M written for five minutes at $2.50, 1M for an hour at $4.
-  check("Sonnet 5.5: a read $0.10, a five-minute write $2.50, an hour's write $4.00 per 1M", Math.abs(cost - 6.6) < 1e-9, String(cost));
+  check("Sonnet 5.6: a read $0.10, a five-minute write $2.50, an hour's write $4.00 per 1M", Math.abs(cost - 6.6) < 1e-9, String(cost));
 
   // 8a. The sidebar's stream sends the same steady request, and a refused
   // one fails with the status the route reads before any words came.
@@ -265,7 +265,7 @@ async function main() {
   const text = await streamTextTo(stream(streamed), (chunk) => (words += chunk), { t });
   const f = captured[captured.length - 1];
   check("the stream answers", text === "Rents rose." && words.trim() === "Rents rose.", text);
-  check("the stream's request is steady too", f.body.stream === true && topEffort(f) === "high" && turnEffort(f) === "low" && JSON.stringify(systemOf(f)[0]) === JSON.stringify(systemOf(a)[0]));
+  check("the stream's request is steady too", f.body.stream === true && topEffort(f) === "medium" && turnEffort(f) === "low" && JSON.stringify(systemOf(f)[0]) === JSON.stringify(systemOf(a)[0]));
   refuseTurnEffort = true;
   const status = await streamTextTo(stream(streamed), () => {}, { t }).then(
     () => null,

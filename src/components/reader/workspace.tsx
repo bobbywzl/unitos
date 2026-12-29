@@ -23,7 +23,7 @@ import {
   CommentIcon,
   EditsIcon,
   GraphIcon,
-  MoreIcon,
+  ThumbsUpIcon,
   NotesIcon,
   DownloadIcon,
   OfflineIcon,
@@ -40,7 +40,7 @@ import { AwayBars } from "@/components/collab/away-bars";
 import { HistoryPanel } from "@/components/collab/history-control";
 import { FEEDBACK_OPEN_EVENT } from "@/components/feedback-button";
 import { ShareControl } from "@/components/collab/share-control";
-import { ADD_DOCUMENT_OPEN_EVENT, SHARE_OPEN_EVENT, TOP_ROW, TopMenu } from "@/components/reader/top-menu";
+import { ADD_DOCUMENT_OPEN_EVENT, SHARE_OPEN_EVENT, TOP_ROW, TopMenu, type PhoneMenuState } from "@/components/reader/top-menu";
 import { OfflineStatus } from "@/components/offline-status";
 import { useNotebookSync } from "@/components/collab/use-sync";
 import { GraphOverlay } from "@/components/graph/graph-overlay";
@@ -74,9 +74,9 @@ import { OPEN_CONVERSATION_EVENT } from "@/lib/assistant/open-conversation";
 import { readOpenExtract, readOpenFlag, writeOpenExtract, writeOpenFlag } from "@/lib/open-cards";
 import { readTrayFold, subscribeTrayFold } from "@/lib/assistant/side-chat-open";
 import { NotesTray } from "@/components/outline/notes-tray";
-import { useNoteScope } from "@/components/outline/note-groups";
+import { useSidebarScope } from "@/lib/sidebar-scope";
 import { Presence } from "@/components/presence";
-import { flattenNotes, useOutline } from "@/components/outline/use-outline";
+import { flattenNotes, noteInDocument, useOutline } from "@/components/outline/use-outline";
 import { MergeUndoBar } from "@/components/outline/merge-undo";
 import { DocumentBar, type AttachedDocument } from "@/components/reader/document-bar";
 import { actionClass, useDocumentActionsSlot } from "@/components/reader/document-actions";
@@ -94,7 +94,7 @@ import {
 } from "@/lib/reading-position";
 
 // History (SPEC.md §12) is a tab of the tray, opened from the header's
-// History button (below md, from the bar's More menu); it took in the rail's
+// History button (below md, from the phone menu); it took in the rail's
 // Edits tab, whose rows are its This document.
 type Tab = "notes" | "assistant" | "distill" | "annotations" | "history";
 
@@ -126,15 +126,11 @@ const PEEK_OPEN_MS = 140;
 const PEEK_CLOSE_MS = 260;
 const PEEK_SLIDE_MS = 320;
 const PEEK_COLUMN = "md:absolute md:inset-y-0 md:right-[52px] md:z-[36] md:shadow-[-14px_0_36px_-14px_rgb(0_0_0/0.22)]";
-// A row of the bar's More menu (below md).
-const MORE_ROW =
-  "flex items-center gap-2.5 rounded-full px-2.5 py-1.5 text-left text-[12px] text-sand-700 hover:bg-clay-100 hover:text-clay-800";
 // The strip's edge buttons (a split view): one scrolls to the tray, one back
 // to the documents. md+ only — below md the tray is a sheet, never a screen.
 const STRIP_BUTTON =
   "absolute top-1/2 z-30 hidden size-8 -translate-y-1/2 items-center justify-center rounded-full bg-card text-sand-600 shadow-float hover:text-clay-800 md:flex print:hidden";
-// The sheet's height below md: 60% of the room between the header and the
-// bottom bar, at least 400px so the assistant's thread keeps a few lines
+// The sheet's height below md: 60% of the screen, at least 400px so the assistant's thread keeps a few lines
 // above its input, and never so tall that less than 150px of the page shows
 // above it. A set height, not a cap: the assistant pins its input to the
 // sheet's foot and scrolls its thread, which needs a height to fill.
@@ -240,15 +236,36 @@ export function Workspace({
   // header and its Unitos row, not on them.
   const readerScreenRef = useRef<HTMLDivElement>(null);
   const underDocsHeader = useUnderDocsHeader(readerScreenRef, stitchPage !== null);
-  // The tray's notes: every note of the project, or the open document's
-  // alone, as the reader picked (note-groups.tsx, SPEC.md §6).
-  const [noteScope, setNoteScope] = useNoteScope();
+  // The tray's notes: the open document's alone, or every note of the
+  // project, as the reader picked (lib/sidebar-scope.ts, SPEC.md §6).
+  const [noteScope, setNoteScope] = useSidebarScope();
   const { tree, pending, pendingElsewhere, actions, lastRejected, undoReject } = useOutline(
     notebook,
     canEdit,
     activeDocumentId,
     noteScope === "document",
   );
+  // The project holds a note, in this document or outside it: the tray
+  // shows its scope switch.
+  const projectHasNotes = useMemo(() => flattenNotes(notebook.sections).length > 0, [notebook.sections]) || pendingElsewhere > 0;
+  // A note the reader asked to see (dissect:show-note) that This document
+  // hides, another document's or the project's: the tray goes to All, so
+  // the note is there to see.
+  const [wantedNoteId, setWantedNoteId] = useState<string | null>(null);
+  useEffect(() => {
+    const onShow = (e: Event) => setWantedNoteId((e as CustomEvent<{ noteId: string }>).detail.noteId);
+    window.addEventListener("dissect:show-note", onShow);
+    return () => window.removeEventListener("dissect:show-note", onShow);
+  }, []);
+  useEffect(() => {
+    if (!wantedNoteId) return;
+    const note = flattenNotes(notebook.sections).find((n) => n.id === wantedNoteId);
+    // Not in the server's tree yet (a new note, a restore): the refresh brings it.
+    if (!note) return;
+    if (noteScope === "document" && activeDocumentId && !noteInDocument(note, activeDocumentId)) setNoteScope("project");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setWantedNoteId(null);
+  }, [wantedNoteId, notebook.sections, noteScope, activeDocumentId, setNoteScope]);
   // Live sync: poll the corpus's rev, refresh when another account changes it,
   // and learn who else is here (SPEC.md gained this with sharing).
   const presence = useNotebookSync({
@@ -299,14 +316,15 @@ export function Workspace({
   // undone when the note docks or closes.
   const foldedForFloat = useRef(false);
   // Below md the tray is a bottom sheet over the reader, opened from the
-  // bottom bar; mobileTray tracks it. On md+ the md: overrides put the same
+  // phone menu; mobileTray tracks it. On md+ the md: overrides put the same
   // aside back in the side column, so the flag is inert there.
   const [mobileTray, setMobileTray] = useState(false);
-  // A phone's layout (below md): the rail is the bottom bar, and its More
-  // menu holds what the header and the bar have no room for.
+  // A phone's layout (below md): no rail and no bottom bar; the phone menu
+  // holds the tray's tabs and what the header has no room for.
   const phone = useSyncExternalStore(subscribeNarrow, readNarrow, () => false);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement>(null);
+  // The phone menu (top-menu.tsx): closed, a phone's reader shows the
+  // document and the menu's button alone.
+  const [phoneMenu, setPhoneMenu] = useState<PhoneMenuState>("closed");
   // Add to notes keeps a closed tray closed, by the tray's state, not the
   // width: a phone's closed sheet, or a folded tray on md+ (EDGE13-08). The
   // Notes button blooms once instead (notesBloom counts the adds, so each
@@ -316,7 +334,7 @@ export function Workspace({
     quietAdd.current = { phone, sheetOpen: mobileTray, folded: collapsed };
   }, [phone, mobileTray, collapsed]);
   const [notesBloom, setNotesBloom] = useState(0);
-  // A jump opens the sheet below md, as the bottom bar does. On md+ the flag
+  // A jump opens the sheet below md, as the phone menu's tiles do. On md+ the flag
   // stays as it is: the rail reads it to tell a second press on the open tab.
   const openSheet = useCallback(() => {
     if (!window.matchMedia(MD_QUERY).matches) setMobileTray(true);
@@ -861,26 +879,6 @@ export function Workspace({
     show("notes");
     intoPanel(e);
   }
-  // The More menu closes on a press outside it and on any row's press (the
-  // reader views are rows reader-panes.tsx puts in its slot, outside this
-  // component's tree, so a native listener hears them).
-  useEffect(() => {
-    if (!moreOpen) return;
-    const menu = moreRef.current;
-    const onPointerDown = (e: PointerEvent) => {
-      if (!menu?.contains(e.target as Node)) setMoreOpen(false);
-    };
-    const onClick = (e: MouseEvent) => {
-      if ((e.target as HTMLElement).closest("[data-more-row], [data-reader-view-slot] button")) setMoreOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointerDown);
-    menu?.addEventListener("click", onClick);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      menu?.removeEventListener("click", onClick);
-    };
-  }, [moreOpen]);
-  useEscapeLayer(moreOpen, () => setMoreOpen(false));
 
   // A note floats over the article (dragged out of the tray), or version
   // history is open in the reader (SPEC.md §7, §29); a side chat no longer
@@ -968,8 +966,8 @@ export function Workspace({
   const railButton = (which: Tab) => (isOpen(which) || (peekOpen && tab === which) ? RAIL_BUTTON_ON : RAIL_BUTTON);
 
   // Download (SPEC.md §15): the open document as a file. History (SPEC.md
-  // §12): opens the tray on History. Below md each is a row of the bar's
-  // More menu, which opens the same list.
+  // §12): opens the tray on History. Below md each is a tile of the
+  // phone menu, which opens the same list.
   const actionsSlot = useDocumentActionsSlot(activeDocumentId);
   const documentActions = (
     <div className="doc-actions md:[&_[role=menu]]:right-auto md:[&_[role=menu]]:left-0">
@@ -1005,16 +1003,29 @@ export function Workspace({
       // The sheet is open (below md): the Reader view button moves to the
       // reader's bottom right (reader-panes.tsx).
       data-sheet-open={mobileTray ? "" : undefined}
+      // The phone menu (below md): open, the header and the pane's own
+      // controls show; at rest they are away (globals.css).
+      data-phone-menu={phoneMenu === "closed" ? undefined : phoneMenu}
+      data-phone-rest={phoneMenu === "closed" ? "" : undefined}
       // One column that can never grow past the browser: a pane's widest
       // line stays inside its pane instead of pushing the rail off screen.
       // Below md the height is the visible screen's (dvh), so the sheet,
-      // which sits in the layout, ends at the bottom bar even while a phone
-      // browser shows its toolbar.
-      className="content-in grid h-screen grid-cols-[minmax(0,1fr)] grid-rows-[68px_1fr] bg-paper max-md:h-dvh print:block print:h-auto"
+      // which sits in the layout, ends at the screen's foot even while a
+      // phone browser shows its toolbar; the header is out of the layout
+      // there, so the reader takes the whole screen.
+      className="content-in grid h-screen grid-cols-[minmax(0,1fr)] grid-rows-[68px_1fr] bg-paper max-md:h-dvh max-md:grid-rows-[minmax(0,1fr)] print:block print:h-auto"
     >
+      {/* Below md the header lies over the reader's top and shows only with
+          the phone menu. Closed it has no height and clips what stands in
+          its row; a dialog it holds is fixed to the window, so it still
+          shows. */}
       <header
         data-track-surface="topbar"
-        className="flex min-w-0 items-center gap-2 border-b border-line px-3 sm:gap-3.5 sm:px-5 print:hidden"
+        className={`flex min-w-0 items-center gap-2 border-b border-line px-3 max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:z-[45] max-md:bg-paper sm:gap-3.5 sm:px-5 print:hidden ${
+          phoneMenu === "closed"
+            ? "max-md:h-0 max-md:overflow-hidden max-md:border-b-0"
+            : "max-md:h-[calc(68px+env(safe-area-inset-top))] max-md:pt-[env(safe-area-inset-top)] max-md:shadow-soft"
+        }`}
       >
 
         <Link
@@ -1057,36 +1068,8 @@ export function Workspace({
         <OfflineStatus />
         <SaveIndicator />
         <ShareControl notebookId={notebook.id} presence={presence} />
-        {/* Below md: the top menu. The reader's row (Contents)
-            comes first, in its slot; Add and Share follow. */}
-        <TopMenu nudge={documents.length > 0 && canEdit ? "document" : undefined}>
-          {canEdit && (
-            <button
-              data-top-row
-              role="menuitem"
-              onClick={() => window.dispatchEvent(new Event(ADD_DOCUMENT_OPEN_EVENT))}
-              data-track="top-menu:add-document"
-              className={TOP_ROW}
-            >
-              <PlusIcon size={16} />
-              {t("common.add")}
-            </button>
-          )}
-          {collab.authOn && (
-            <button
-              data-top-row
-              role="menuitem"
-              onClick={() => window.dispatchEvent(new Event(SHARE_OPEN_EVENT))}
-              data-track="top-menu:share"
-              className={TOP_ROW}
-            >
-              <ShareIcon size={16} />
-              {t("panes.share")}
-            </button>
-          )}
-        </TopMenu>
         {/* Save for offline (SPEC.md §17, Unitos Ultra): an icon in the
-            header with its name from lg up; saved, it is filled and a press removes the copy. Below md it is a row of the bar's More menu.
+            header with its name from lg up; saved, it is filled and a press removes the copy. Below md it is a tile of the phone menu.
             Until the browser's copy is known, its place stands empty. */}
         {offlineOn === null && <span aria-hidden className="hidden h-[38px] w-[42px] shrink-0 md:block" />}
         {offlineOn && (
@@ -1137,7 +1120,13 @@ export function Workspace({
         />
       ))}
 
-      <div className="relative flex min-h-0 min-w-0 pb-[calc(54px+env(safe-area-inset-bottom))] md:pb-0 print:block print:pb-0">
+      {/* Below md, with the phone menu open, the reader starts under the
+          header, so the header covers none of its controls. */}
+      <div
+        className={`relative flex min-h-0 min-w-0 print:block ${
+          phoneMenu === "closed" ? "" : "max-md:pt-[calc(68px+env(safe-area-inset-top))]"
+        }`}
+      >
         {/* The strip: in a split view (globals.css .reader-strip) the reader
             keeps the strip's full width and the tray column follows past its
             right edge; in Normal view it is a plain row, reader then tray.
@@ -1237,7 +1226,7 @@ export function Workspace({
               mobileTray
                 ? `sheet-in z-30 flex rounded-t-[24px] border-t shadow-float md:z-auto md:rounded-none md:border-t-0 md:shadow-none ${
                     // Below md the assistant takes the whole screen, edge to
-                    // edge, over the header and the bottom bar; ✕ closes it.
+                    // edge, over the reader; ✕ closes it.
                     tab === "assistant"
                       ? "max-md:fixed max-md:inset-0 max-md:z-40 max-md:rounded-none max-md:border-t-0 max-md:px-4 max-md:pt-[calc(12px+env(safe-area-inset-top))] max-md:pb-[calc(12px+env(safe-area-inset-bottom))] max-md:shadow-none"
                       : ""
@@ -1285,6 +1274,7 @@ export function Workspace({
                   documents={notebook.documents}
                   scope={noteScope}
                   onScope={setNoteScope}
+                  projectHasNotes={projectHasNotes}
                   visible={isOpen("notes") || (peekOpen && tab === "notes")}
                 />
               </div>
@@ -1345,7 +1335,8 @@ export function Workspace({
           aria-label={t("panes.workspace")}
           onPointerEnter={peekEnter}
           onPointerLeave={peekLeave}
-          className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(54px+env(safe-area-inset-bottom))] flex-row items-center justify-around border-t border-line bg-sand-100 px-3 pt-1 pb-[env(safe-area-inset-bottom)] md:relative md:z-auto md:h-auto md:w-[52px] md:shrink-0 md:flex-col md:justify-start md:gap-1.5 md:border-t-0 md:border-l md:px-0 md:pt-2.5 md:pb-2.5 print:hidden"
+          // md and up. Below md the phone menu holds the tabs.
+          className="relative hidden w-[52px] shrink-0 flex-col items-center gap-1.5 border-l border-line bg-sand-100 pt-2.5 pb-2.5 md:flex print:hidden"
         >
           <button
             onClick={() => {
@@ -1356,7 +1347,7 @@ export function Workspace({
             data-track="collapse-tray"
             aria-label={collapsed ? t("panes.expandTray") : t("panes.collapseTray")}
             data-tip={collapsed ? t("panes.expandTray") : t("panes.collapseTray")}
-            className={`max-md:hidden ${RAIL_BUTTON}`}
+            className={RAIL_BUTTON}
           >
             {collapsed ? <ChevronLeftIcon /> : <ChevronRightIcon />}
           </button>
@@ -1374,13 +1365,13 @@ export function Workspace({
             </button>
           )}
 
-          {/* Below md the graph is a row of the More menu. */}
+          {/* The graph is for md and up: a phone's reader has no room for it. */}
           <button
             onClick={() => setGraphOpen(true)}
             data-track="graph"
             aria-label={t("panes.graph")}
             data-tip={t("panes.graphTitle")}
-            className={`max-md:hidden ${RAIL_BUTTON}`}
+            className={RAIL_BUTTON}
           >
             <GraphIcon />
           </button>
@@ -1428,90 +1419,129 @@ export function Workspace({
           >
             <QuoteIcon />
           </button>
+        </nav>
 
-          {/* Below md the bar's last button: More, a menu of what a phone
-              has no room for at rest — the reader views (reader-panes.tsx
-              puts them in the slot), the graph, History, Save for offline,
-              the guide, and Feedback. Rendered closed, so the slot is there
-              when the reader mounts. */}
-          <div ref={moreRef} className="relative md:hidden">
+        {/* Below md: the phone menu, the reader's one button (top-menu.tsx).
+            Its tiles: the tray's tabs, the reader's own tile in its slot
+            (Contents), the header's (Add, Share), then History, Download,
+            Save for offline, the guide, and Feedback. No graph: a phone's
+            reader has no room for it. */}
+        <TopMenu
+          state={phoneMenu}
+          onState={setPhoneMenu}
+          away={mobileTray}
+          views={split}
+          nudge={documents.length > 0 && canEdit ? "document" : undefined}
+        >
+          {canEdit && (
+            <button data-top-row role="menuitem" onClick={() => show("assistant")} data-track="assistant" className={TOP_ROW}>
+              <SparkleIcon />
+              {t("panes.assistant")}
+            </button>
+          )}
+          <button data-top-row role="menuitem" onClick={showNotes} data-track="notes" className={TOP_ROW}>
+            <NotesIcon />
+            {t("panes.notes")}
+            {pending.length > 0 && (
+              <span className="absolute top-1 right-3 flex size-4 items-center justify-center rounded-full bg-clay text-[10px] font-bold text-clay-fg">
+                {pending.length}
+              </span>
+            )}
+          </button>
+          <button data-top-row role="menuitem" onClick={() => show("annotations")} data-track="annotations" className={TOP_ROW}>
+            <CommentIcon />
+            {t("panes.annotations")}
+          </button>
+          <button data-top-row role="menuitem" onClick={() => show("distill")} data-track="distill" className={TOP_ROW}>
+            <QuoteIcon />
+            {t("panes.distill")}
+          </button>
+          <div data-top-menu-slot className="contents" />
+          {canEdit && (
             <button
-              onClick={() => setMoreOpen((v) => !v)}
-              data-track="more"
-              aria-label={t("panes.more")}
-              data-tip={t("panes.more")}
-              aria-expanded={moreOpen}
-              className={moreOpen || (isOpen("history") && mobileTray) ? RAIL_BUTTON_ON : RAIL_BUTTON}
+              data-top-row
+              role="menuitem"
+              onClick={() => window.dispatchEvent(new Event(ADD_DOCUMENT_OPEN_EVENT))}
+              data-track="top-menu:add-document"
+              className={TOP_ROW}
             >
-              <MoreIcon />
-              {guideNudge && (
-                <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-clay">
-                  <span className="absolute inset-0 motion-safe:animate-ping rounded-full bg-clay" />
+              <PlusIcon />
+              {t("common.add")}
+            </button>
+          )}
+          {collab.authOn && (
+            <button
+              data-top-row
+              role="menuitem"
+              onClick={() => window.dispatchEvent(new Event(SHARE_OPEN_EVENT))}
+              data-track="top-menu:share"
+              className={TOP_ROW}
+            >
+              <ShareIcon />
+              {t("panes.share")}
+            </button>
+          )}
+          <button
+            data-top-row
+            role="menuitem"
+            onClick={() => {
+              show("history");
+              setHistoryLayer(true);
+            }}
+            data-track="more:history"
+            className={TOP_ROW}
+          >
+            <EditsIcon />
+            {t("panes.history")}
+          </button>
+          {activeDocumentId && (
+            <button
+              data-top-row="bar"
+              role="menuitem"
+              onClick={() => window.dispatchEvent(new Event(DOWNLOAD_OPEN_EVENT))}
+              data-track="more:download"
+              className={TOP_ROW}
+            >
+              <DownloadIcon />
+              {t("panes.download")}
+            </button>
+          )}
+          {offlineOn && (
+            <button
+              data-top-row
+              role="menuitem"
+              onClick={() => void toggleOffline()}
+              disabled={offlineSaving}
+              data-track="more:offline-save"
+              className={`${TOP_ROW} ${offlineSaved ? "bg-clay-200 font-semibold text-clay-800" : ""}`}
+            >
+              <OfflineIcon />
+              {t("works.offlineBadge")}
+              {!collab.ultra && !offlineSaved && (
+                <span className="absolute top-1 right-3">
+                  <TierMark state="ultra" size={10} />
                 </span>
               )}
             </button>
-            <div
-              className={`${moreOpen ? "menu-in flex" : "hidden"} absolute right-0 bottom-full z-40 mb-2.5 w-52 flex-col rounded-2xl bg-card p-1.5 shadow-float`}
-            >
-              <div data-reader-view-slot className="mb-1 flex flex-col border-b border-line pb-1 empty:hidden" />
-              <button data-more-row onClick={() => setGraphOpen(true)} data-track="more:graph" className={MORE_ROW}>
-                <GraphIcon size={15} />
-                {t("panes.graph")}
-              </button>
-              <button
-                data-more-row
-                onClick={() => {
-                  show("history");
-                  setHistoryLayer(true);
-                }}
-                data-track="more:history"
-                className={MORE_ROW}
-              >
-                <EditsIcon size={15} />
-                {t("panes.history")}
-              </button>
-              {activeDocumentId && (
-                <button
-                  data-more-row
-                  onClick={() => window.dispatchEvent(new Event(DOWNLOAD_OPEN_EVENT))}
-                  data-track="more:download"
-                  className={MORE_ROW}
-                >
-                  <DownloadIcon size={15} />
-                  {t("panes.download")}
-                </button>
-              )}
-              {offlineOn && (
-                <button
-                  data-more-row
-                  onClick={() => void toggleOffline()}
-                  disabled={offlineSaving}
-                  data-track="more:offline-save"
-                  className={`${MORE_ROW} disabled:opacity-40`}
-                >
-                  <OfflineIcon size={15} />
-                  {t(offlineSaved ? "works.removeOffline" : "works.saveOffline")}
-                  {!collab.ultra && !offlineSaved && <TierMark state="ultra" size={10} />}
-                </button>
-              )}
-              <button data-more-row onClick={openGuide} data-track="more:guide" className={MORE_ROW}>
-                <QuestionIcon size={15} />
-                {t("panes.guide")}
-              </button>
-              {/* A phone's reader has no floating Feedback pill, which would
-                  lie on the article's last lines (feedback-button.tsx). */}
-              <button
-                data-more-row
-                onClick={() => window.dispatchEvent(new Event(FEEDBACK_OPEN_EVENT))}
-                data-track="feedback-open"
-                className={MORE_ROW}
-              >
-                <CommentIcon size={15} />
-                {t("works.feedback")}
-              </button>
-            </div>
-          </div>
-        </nav>
+          )}
+          <button data-top-row role="menuitem" onClick={openGuide} data-track="more:guide" className={TOP_ROW}>
+            <QuestionIcon />
+            {t("panes.guide")}
+            {guideNudge && <span aria-hidden className="absolute top-1.5 right-4 size-2 rounded-full bg-clay" />}
+          </button>
+          {/* A phone's reader has no floating Feedback pill, which would
+              lie on the article's last lines (feedback-button.tsx). */}
+          <button
+            data-top-row
+            role="menuitem"
+            onClick={() => window.dispatchEvent(new Event(FEEDBACK_OPEN_EVENT))}
+            data-track="feedback-open"
+            className={TOP_ROW}
+          >
+            <ThumbsUpIcon />
+            {t("works.feedback")}
+          </button>
+        </TopMenu>
       </div>
 
       {offlineSaving && offlineProgress && (
@@ -1599,7 +1629,7 @@ function storedTray(key: string, canEdit: boolean): { collapsed: boolean; tab: T
   }
 }
 
-// Below md (Tailwind's md): a phone's layout, with the bottom bar.
+// Below md (Tailwind's md): a phone's layout, with the phone menu.
 function subscribeNarrow(onChange: () => void) {
   const query = window.matchMedia(MD_QUERY);
   query.addEventListener("change", onChange);

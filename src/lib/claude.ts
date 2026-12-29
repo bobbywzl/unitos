@@ -46,7 +46,7 @@ export function claudeBaseUrl(): string {
 let provider: AnthropicProvider | null = null;
 
 /** The model to call. The provider is built once per process, on first use.
-    A role's default id (CLAUDE_OPUS_5_5, lib/models.ts) resolves to the
+    A role's default id (CLAUDE_OPUS_5_6, lib/models.ts) resolves to the
     role's current id
     — the newest version the bimonthly model update found (lib/models.ts);
     the returned model's modelId is the id called. */
@@ -94,13 +94,14 @@ export function claudeOptions(effort: ClaudeEffort = HANDWRITTEN_EFFORT, modelId
 // the same cached layers.
 
 /** The effort a Claude model runs at when a request names none: medium on
-    Claude Opus 5.5 and Claude Haiku 5.5, high on every other. */
+    Claude Opus 5.6 and 5.5, Claude Sonnet 5.6, and Claude Haiku 5.5, high
+    on every other (Claude Sonnet 5.5, Claude Fable). */
 export function claudeDefaultEffort(modelId: string): ClaudeEffort {
-  return /^claude-(opus-5-5|haiku-5-5)/.test(modelId) ? "medium" : "high";
+  return /^claude-(opus-5-[56]|sonnet-5-6|haiku-5-5)/.test(modelId) ? "medium" : "high";
 }
 
 /** The models that take a turn's effort in a message of its own. */
-const TURN_EFFORT_RX = /^claude-(fable-5-[12]|mythos-5-[12]|opus-5-5|opus-5(?![-.\d])|sonnet-5-5|haiku-5-5)/;
+const TURN_EFFORT_RX = /^claude-(fable-5-[12]|mythos-5-[12]|opus-5-[56]|opus-5(?![-.\d])|sonnet-5-[56]|haiku-5-5)/;
 
 /** The documented beta of the per-message effort; the provider adds the
     older name it knows. */

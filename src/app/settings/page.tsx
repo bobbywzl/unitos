@@ -7,6 +7,7 @@ import { serverT } from "@/lib/i18n/server";
 import { personOf } from "@/lib/person";
 import { Logo } from "@/components/logo";
 import { AccountGuard } from "@/components/account-guard";
+import { SignUpAsk } from "@/components/sign-up-ask";
 import { FeedbackHeaderButton } from "@/components/feedback-button";
 import { SettingsForm } from "@/components/settings-form";
 import { accountTier } from "@/lib/tiers";
@@ -31,6 +32,7 @@ export default async function SettingsPage() {
     ? {
         ...personOf(user),
         email: user.email,
+        virtual: user.virtual,
         storedSymbol: user.symbol,
         storedColor: user.color,
       }
@@ -42,6 +44,7 @@ export default async function SettingsPage() {
   return (
     <main className="mx-auto max-w-2xl px-6 py-8">
       <AccountGuard userId={user.id} enabled={authEnabled()} />
+      <SignUpAsk virtual={user.virtual} work={false} />
       <header className="mb-8 flex items-center gap-3">
         <Link
           href="/"

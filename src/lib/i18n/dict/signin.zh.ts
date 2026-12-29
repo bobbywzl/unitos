@@ -6,6 +6,7 @@ export const zh: Record<keyof typeof en, string> = {
   topLine: "化繁为简，一览全部。",
   // The first screen of the card: one flow for sign in and sign up.
   firstTitle: "登录或注册",
+  start: "开始",
   continue: "继续",
   ctaTitle: "第一次来？创建你的第一个项目",
   signinTitle: "欢迎回来",
@@ -84,4 +85,9 @@ export const zh: Record<keyof typeof en, string> = {
   errExpired: "登录已过期或已使用——请重试",
   errPasswordShort: "密码至少 8 个字符",
   errPasswordMatch: "两次输入的密码不一致",
+  inviteLine: "{name} 邀请你加入 {project}",
+  inviteCta: "打开项目",
+  inviteFor: "此邀请发给 {email}",
+  inviteSignedInAs: "你当前登录的是 {email}",
+  inviteSwitch: "切换账户",
 };
