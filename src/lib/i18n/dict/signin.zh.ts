@@ -6,6 +6,7 @@ export const zh: Record<keyof typeof en, string> = {
   topLine: "化繁为简，一览全部。",
   // The first screen of the card: one flow for sign in and sign up.
   firstTitle: "登录或注册",
+  start: "开始",
   continue: "继续",
   ctaTitle: "第一次来？创建你的第一个项目",
   signinTitle: "欢迎回来",

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { appOrigin, authEnabled } from "@/lib/auth";
 import { bumpNotebook, notebookAccess } from "@/lib/collab";
+import { SIGN_UP_HEADER } from "@/lib/constants";
 import { db } from "@/lib/db";
 import { currentLang, serverT } from "@/lib/i18n/server";
 import { invite } from "@/lib/invitations";
@@ -77,6 +78,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ notebookId: st
   }
   const access = await notebookAccess(notebookId, "owner");
   if (access instanceof NextResponse) return access;
+  // A virtual account (lib/virtual.ts) has no email to share from: the
+  // sign-up ask opens.
+  if (access.user.virtual) {
+    return NextResponse.json({ error: t("common.signUpToContinue") }, { status: 403, headers: { [SIGN_UP_HEADER]: "1" } });
+  }
   const { data, error } = await parseBody(req, addSchema);
   if (error) return error;
 

@@ -57,11 +57,23 @@ model User {
   // Null = never reset since this column existed. createdAt stays the
   // sign-up date.
   resetAt      DateTime?
+  // A virtual account (SPEC.md §2, lib/virtual.ts): made by Start on the
+  // sign-in page, with no email behind it. The email column holds a
+  // placeholder until the person signs up; sign-up writes the real email on
+  // this same row and clears the flag, so everything the account made stays.
+  // virtualIp is the hash of the address that made it (the limit on new
+  // virtual accounts per address); virtualAdds counts the documents it
+  // asked to add (the limit on adds). False, "", and 0 on every other row.
+  virtual      Boolean   @default(false)
+  virtualIp    String    @default("")
+  virtualAdds  Int       @default(0)
   createdAt    DateTime  @default(now())
   lastSeenAt   DateTime  @default(now())
   sessions     Session[]
   purchases    Purchase[]
   linkScanRuns LinkScanRun[]
+
+  @@index([virtualIp, createdAt])
 }
 
 // Billing (SPEC.md §24): one purchase per paid Stripe invoice — the first

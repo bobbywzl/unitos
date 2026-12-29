@@ -8,7 +8,7 @@ import { INVITE_COOKIE_SECONDS, invitationByToken, recordJoin, recordOpen } from
 // email: the project. Signed in with another email: the page that says whose
 // invitation it is (app/invite/page.tsx). Signed out: the sign-in page, with
 // the invite cookie, which lights the card and brings the reader back here
-// after the sign-in. The link grants nothing: the share's own row does.
+// after the sign-in; a virtual account the same. The link grants nothing: the share's own row does.
 export async function GET(req: Request, ctx: { params: Promise<{ token: string }> }) {
   const { token } = await ctx.params;
   const origin = appOrigin(req);
@@ -26,7 +26,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ token: string }
   if (!authEnabled()) return to(project);
 
   const user = await currentUser();
-  if (!user) {
+  // A virtual account (lib/virtual.ts) has no email yet: it goes to the
+  // sign-in page as a signed-out reader does, and keeps what it made.
+  if (!user || user.virtual) {
     const res = to("/signin");
     res.cookies.set(INVITE_COOKIE, invitation.token, {
       httpOnly: true,
