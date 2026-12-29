@@ -435,11 +435,12 @@ export const en = {
   downloadNotes: "Notes",
   downloadWithNotes: "With notes and annotations",
   downloadPreparing: "Preparing the download…",
-  // Below md: the bottom bar's last button, a menu of the reader views, the
-  // graph, History, Save for offline, the guide, and Feedback.
   more: "More",
-  // The top menu (below md, reader/top-menu.tsx)
+  // The phone menu (below md, reader/top-menu.tsx)
   menu: "Menu",
+  // Its switch: how the phone's reader moves through a document.
+  flip: "Flip",
+  scroll: "Scroll",
   historyEmpty: "No edits or deletions yet.",
   historyChange: "{n} change",
   historyChanges: "{n} changes",
@@ -597,6 +598,8 @@ export const en = {
 
   // The layout step of a URL add (ingest-progress.tsx)
   stepLayingOut: "Laying out the page",
+  blockGame: "Block game",
+  blockGameLine: "(extending your attention span...)",
   stepChecking: "Checking the page against the reader",
   // The figure check (upload-assistant.tsx, ingest-progress.tsx; SPEC.md §15)
   detailCaptionsWithoutFigure1: "{n} caption without a figure",

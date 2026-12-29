@@ -156,7 +156,7 @@ export function ContentsMenu({
   documentId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Below md the button is the Contents row of the top menu
+  /** Below md the button is the Contents tile of the phone menu
       (top-menu.tsx): the list alone draws here. */
   inTopMenu?: boolean;
 }) {

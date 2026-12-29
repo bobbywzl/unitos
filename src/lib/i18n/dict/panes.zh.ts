@@ -392,6 +392,8 @@ export const zh: Record<keyof typeof en, string> = {
   downloadPreparing: "正在准备下载…",
   more: "更多",
   menu: "菜单",
+  flip: "翻页",
+  scroll: "滚动",
   historyEmpty: "还没有编辑或删除。",
   historyChange: "{n} 处更改",
   historyChanges: "{n} 处更改",
@@ -538,6 +540,8 @@ export const zh: Record<keyof typeof en, string> = {
   corpusAskHint: "一个问题。AI 扫描项目中的每个文档，找出回答它的引文，每条引文注明所在文档。",
 
   stepLayingOut: "排版页面",
+  blockGame: "方块游戏",
+  blockGameLine: "（正在延长你的注意力…）",
   stepChecking: "对照页面检查阅读器",
   detailCaptionsWithoutFigure1: "{n} 条说明没有插图",
   detailCaptionsWithoutFigureN: "{n} 条说明没有插图",

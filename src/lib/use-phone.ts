@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-// Below md (Tailwind's md, 48rem): a phone's layout, with the bottom bar.
+// Below md (Tailwind's md, 48rem): a phone's layout, with the phone menu.
 const PHONE_QUERY = "(width < 48rem)";
 function subscribePhone(onChange: () => void) {
   const query = window.matchMedia(PHONE_QUERY);

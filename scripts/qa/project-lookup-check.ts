@@ -170,7 +170,7 @@ async function main() {
   // A message at This page scope that needs another document: the request
   // carries the overview and the tools, the model searches, and the second
   // request holds the hit.
-  const SONNET = "claude-sonnet-5-5";
+  const SONNET = "claude-sonnet-5-6";
   const model = createAnthropic({ apiKey: process.env.ANTHROPIC_API_KEY, baseURL: process.env.ANTHROPIC_BASE_URL })(SONNET);
   const messages: ModelMessage[] = [
     documentLayer(open.title, digestBlocks(open).map((b) => ({ id: b.id, type: b.type as "PARAGRAPH", text: b.text, startTime: null, endTime: null, cell: null, page: null })), null, null),

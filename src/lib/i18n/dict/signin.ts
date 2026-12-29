@@ -11,6 +11,9 @@ export const en = {
   topLine: "Make things simple. See everything.",
   // The first screen of the card: one flow for sign in and sign up.
   firstTitle: "Sign in or sign up",
+  // The front door's big button: it makes a virtual account and opens the
+  // dashboard. Sign in (signIn) stands under it, smaller.
+  start: "Start",
   continue: "Continue",
   ctaTitle: "New here? Start your first project",
   signinTitle: "Welcome back",
@@ -70,7 +73,7 @@ export const en = {
   // the order they play, | separated — the tab of each and the caption
   // under it.
   deckTabs: "Import|Reader|Annotations|Notes|Notes full page|Annotations full page|Graph|Collaboration",
-  deckCaptions: "Drop a PDF or paste a link. Unitos turns it into a document you can work on.|Select a passage. Simplify, explain, analyze, visualize, comment, or ask.|Zoom out. Every annotation of the document, in its kind color.|Notes beside the article. Drag a highlight into a note.|Compare notes. Hold one over another to merge.|Every annotation as a tile: by type, by section, or by document.|Every document and every link, drawn. The assistant answers across them.|Share a project. Every change signed.",
+  deckCaptions: "Drop a PDF or paste a link. Unitos turns it into a document you can work on.|Select a passage. Highlight, simplify, comment, explain, ask, or visualize.|Zoom out. Every annotation of the document, in its kind color.|Add a passage to a note. Write beside the article.|Compare notes side by side. Merge two into one.|Every annotation of the project on one page. Open one, or search them all.|Every document and every link, drawn. The assistant answers across them.|Share a project. Read, comment, and reply together.",
   deckPrev: "Previous screen",
   deckNext: "Next screen",
 
@@ -97,4 +100,12 @@ export const en = {
   errExpired: "Sign-in expired or already used — try again",
   errPasswordShort: "Password must be at least 8 characters",
   errPasswordMatch: "Passwords do not match",
+  // An invitation (lib/invitations.ts): the email's subject and heading, and
+  // the line on the lit sign-in card.
+  inviteLine: "{name} invited you to {project}",
+  inviteCta: "Open project",
+  // An invitation opened by another account (app/invite/page.tsx).
+  inviteFor: "This invitation is for {email}",
+  inviteSignedInAs: "You are signed in as {email}",
+  inviteSwitch: "Switch account",
 };

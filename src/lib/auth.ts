@@ -9,7 +9,7 @@ import {
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import type { User } from "@prisma/client";
-import { ACCOUNT_COOKIE, APPLE_STATE_COOKIE, SESSION_COOKIE, STATE_COOKIE, USER_ID } from "@/lib/constants";
+import { ACCOUNT_COOKIE, APPLE_STATE_COOKIE, SESSION_COOKIE, STATE_COOKIE, USER_ID, VIRTUAL_SESSION_PREFIX } from "@/lib/constants";
 import { emailBlocked } from "@/lib/block";
 import { db } from "@/lib/db";
 import { sendConfirmationEmail, sendResetEmail } from "@/lib/email";
@@ -17,6 +17,7 @@ import { recordFunnelStep } from "@/lib/funnel-record";
 import type { Lang } from "@/lib/i18n/config";
 import { outboundFetch } from "@/lib/outbound-fetch";
 import { trialEnd } from "@/lib/tiers";
+import { mergeVirtual, VIRTUAL_NAME } from "@/lib/virtual";
 
 // Google, Apple, and email sign-in (Scalae pattern): hand-rolled OIDC
 // authorization-code flows plus an email confirmation flow, no dependencies;
@@ -82,6 +83,9 @@ export const LOCAL_USER: User = {
   activeSeconds: 0,
   billingAskedAt: null,
   resetAt: null,
+  virtual: false,
+  virtualIp: "",
+  virtualAdds: 0,
   createdAt: new Date(0),
   lastSeenAt: new Date(0),
 };
@@ -530,9 +534,27 @@ export function setAccountCookie(res: NextResponse, userId: string): void {
   });
 }
 
+// The virtual account this browser's session belongs to (lib/virtual.ts), or
+// null: no session, an account's session, or no request to read a cookie
+// from. Every sign-in asks, so what a person made before sign-up is kept.
+async function sessionVirtual(): Promise<User | null> {
+  let token: string | undefined;
+  try {
+    token = (await cookies()).get(SESSION_COOKIE)?.value;
+  } catch {
+    return null;
+  }
+  if (!token?.startsWith(VIRTUAL_SESSION_PREFIX)) return null;
+  return db.user.findFirst({
+    where: { virtual: true, sessions: { some: { token, expiresAt: { gte: new Date() } } } },
+  });
+}
+
 // Upsert the account. The first account ever adopts the local reader's data
 // (corpora, profile, digests, feedback, notifications), so turning sign-in on
-// never strands the work.
+// never strands the work. A new email from a browser that holds a virtual
+// account makes no second row: the virtual account's row takes the email and
+// is the account from then on, with everything it made.
 export async function upsertUser(profile: {
   email: string;
   name: string;
@@ -551,6 +573,23 @@ export async function upsertUser(profile: {
         lastSeenAt: new Date(),
       },
     });
+  }
+  const virtual = await sessionVirtual();
+  if (virtual) {
+    const user = await db.user.update({
+      where: { id: virtual.id },
+      data: {
+        email,
+        name: virtual.name && virtual.name !== VIRTUAL_NAME ? virtual.name : profile.name,
+        picture: virtual.picture || profile.picture,
+        virtual: false,
+        lastSeenAt: new Date(),
+      },
+    });
+    // The virtual session ends here: the caller mints the account's own.
+    await db.session.deleteMany({ where: { userId: user.id } }).catch(() => {});
+    await recordFunnelStep("account", user.id);
+    return user;
   }
   const first = (await db.user.count()) === 0;
   // A new account starts its Premium trial (TIERS.md, lib/tiers.ts).
@@ -571,10 +610,19 @@ export async function upsertUser(profile: {
   return user;
 }
 
+// Mint a session. Every sign-in ends here, so here is where a virtual
+// account of this browser (sessionVirtual) hands what it made to the account
+// that signs in (lib/virtual.ts, mergeVirtual). `virtual` marks the session
+// of a virtual account itself: its token opens with VIRTUAL_SESSION_PREFIX.
 export async function createSession(
   userId: string,
+  virtual = false,
 ): Promise<{ token: string; userId: string; expiresAt: Date }> {
-  const token = randomBytes(32).toString("hex");
+  if (!virtual) {
+    const from = await sessionVirtual();
+    if (from && from.id !== userId) await mergeVirtual(from.id, userId);
+  }
+  const token = `${virtual ? VIRTUAL_SESSION_PREFIX : ""}${randomBytes(32).toString("hex")}`;
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
   await db.session.create({ data: { token, userId, expiresAt } });
   return { token, userId, expiresAt };

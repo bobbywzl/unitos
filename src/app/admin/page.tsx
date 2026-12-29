@@ -12,7 +12,7 @@ import { FeedbackInbox } from "@/components/admin/feedback-inbox";
 import { readThread } from "@/lib/feedback/limits";
 import { ModelCheck } from "@/components/admin/model-check";
 import { SettingSwitch } from "@/components/admin/setting-switch";
-import { MODEL_ROLES, ROLE_ORDER } from "@/lib/models";
+import { choiceStands, MODEL_ROLES, ROLE_ORDER } from "@/lib/models";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +51,7 @@ export default async function AdminPage() {
       role,
       provider: MODEL_ROLES[role].provider,
       defaultId: MODEL_ROLES[role].defaultId,
-      modelId: row?.modelId ?? MODEL_ROLES[role].defaultId,
+      modelId: (row ? choiceStands(role, row.modelId) : null) ?? MODEL_ROLES[role].defaultId,
       previousModelId: row?.previousModelId ?? "",
       checkedAt: row?.checkedAt ?? null,
       changedAt: row?.changedAt ?? null,

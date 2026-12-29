@@ -2,6 +2,7 @@ import { readVoiceChoice } from "@/lib/voice/choice";
 import { readVoiceSpeed } from "@/lib/voice/speed";
 import { Stretch } from "@/lib/voice/stretch";
 import { wavOf as wavBytes } from "@/lib/voice/wav";
+import { Pauses, type Heard } from "@/lib/voice/word-times";
 
 // PCM for the voice model (Gemini 4 Live, lib/voice/live.ts), in the
 // browser. The model hears raw 16-bit PCM at 16 kHz and speaks raw 16-bit
@@ -134,12 +135,17 @@ export class PcmVoice {
   private playedAny = false;
   private wanted = false;
   private over = false;
+  // For the word being read (lib/voice/word-times.ts): the voice's pauses,
+  // and which stretch of the voice's own audio each scheduled slice plays.
+  private readonly pauses: Pauses;
+  private slices: { at: number; seconds: number; from: number; to: number }[] = [];
 
   constructor(
     res: Response,
     private readonly rate: number,
   ) {
     this.stretch = new Stretch(rate);
+    this.pauses = new Pauses(rate);
     void this.read(res);
   }
 
@@ -156,7 +162,26 @@ export class PcmVoice {
       // Stopped, or the connection dropped: what came is played.
     }
     this.streamed = true;
+    this.pauses.end();
     this.pump();
+  }
+
+  /** The voice's start, end, and pauses, as far as the audio has come. */
+  get heard(): Heard {
+    return this.pauses.heard;
+  }
+
+  /** Where the sound is now, in seconds of the voice's own audio (the
+      audio before the speed changes its length). */
+  get position(): number {
+    const ctx = voiceContext();
+    if (!ctx || this.slices.length === 0) return 0;
+    const now = ctx.currentTime;
+    // The slices that have played out, all but the last, are not needed.
+    while (this.slices.length > 1 && this.slices[1].at <= now) this.slices.shift();
+    const slice = this.slices[0];
+    const share = Math.max(0, Math.min(1, (now - slice.at) / slice.seconds));
+    return (slice.from + (slice.to - slice.from) * share) / this.rate;
   }
 
   /** Bytes as samples: a sample cut in two by a chunk's end waits for its
@@ -175,6 +200,7 @@ export class PcmVoice {
     for (const s of samples) out[n++] = s / 0x8000;
     for (; at + 1 < bytes.length; at += 2) out[n++] = view.getInt16(at, true) / 0x8000;
     if (at < bytes.length) this.carry = bytes[at];
+    this.pauses.push(out);
     this.stretch.push(out);
   }
 
@@ -191,6 +217,7 @@ export class PcmVoice {
     this.stretch.speed = this.speedNow();
     let scheduled = false;
     while (this.nextAt - ctx.currentTime < AHEAD_SECONDS) {
+      const from = this.stretch.at;
       const samples = this.stretch.pull(SLICE_SECONDS * this.rate, this.streamed);
       if (samples.length === 0) break;
       const buffer = ctx.createBuffer(1, samples.length, this.rate);
@@ -200,6 +227,7 @@ export class PcmVoice {
       source.connect(ctx.destination);
       const at = Math.max(this.nextAt, ctx.currentTime + 0.05);
       source.start(at);
+      this.slices.push({ at, seconds: buffer.duration, from, to: this.stretch.at });
       this.nextAt = at + buffer.duration;
       this.playedAny = true;
       scheduled = true;
