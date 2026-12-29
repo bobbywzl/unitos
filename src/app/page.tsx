@@ -9,6 +9,7 @@ import { personOf } from "@/lib/person";
 import { accountTier, holdsUltra } from "@/lib/tiers";
 import { Logo } from "@/components/logo";
 import { AccountGuard } from "@/components/account-guard";
+import { SignUpAsk } from "@/components/sign-up-ask";
 import { TierButton } from "@/components/billing/tier-button";
 import { TrialEnded } from "@/components/billing/trial-ended";
 import { FunnelStepMark } from "@/components/funnel-step";
@@ -153,6 +154,8 @@ async function Dashboard() {
   return (
     <main className="mx-auto w-full max-w-[1080px] px-6 pb-16 sm:px-16">
       <AccountGuard userId={user.id} enabled={authEnabled()} />
+      {/* A virtual account (lib/virtual.ts): the sign-up ask, once it has a project. */}
+      <SignUpAsk virtual={user.virtual} work={works.length > 0} dashboard />
       {/* The active time clock (lib/active-time.ts), and the billing ask. */}
       <ActiveTimeClock enabled={authEnabled()} />
       {/* The trial's end (TIERS.md): the trial ended and no tier is chosen. */}
@@ -177,10 +180,22 @@ async function Dashboard() {
                 className="flex min-w-0 items-center gap-3"
               >
                 <PersonBadge person={{ ...personOf(user), tier }} size={30} title={user.name} />
-                <span className="hidden max-w-[200px] truncate text-xs text-sand-600 sm:inline">
-                  {user.email}
-                </span>
+                {!user.virtual && (
+                  <span className="hidden max-w-[200px] truncate text-xs text-sand-600 sm:inline">
+                    {user.email}
+                  </span>
+                )}
               </Link>
+              {/* A virtual account has no email to show: Sign up stands there. */}
+              {user.virtual && (
+                <a
+                  href="/signin?mode=sign"
+                  data-track="dashboard-sign-up"
+                  className="flex h-[38px] shrink-0 items-center rounded-full bg-clay px-5 text-sm font-bold text-clay-fg hover:brightness-110 active:scale-[0.99]"
+                >
+                  {t("common.signUp")}
+                </a>
+              )}
               <TierButton state={tier} trialEndsAt={user.trialEndsAt?.toISOString() ?? null} billing={billing} />
             </>
           )}

@@ -13,6 +13,7 @@ import { useModalFocus } from "@/lib/escape-layers";
 import { classifyDriveFile, parseDriveFileId, type DriveAccess, type DrivePickedFile } from "@/lib/drive/types";
 import { DocumentDeleteConfirm, useDocumentReach } from "@/components/reader/document-delete";
 import { IngestProgress, type IngestStep } from "@/components/reader/ingest-progress";
+import { BlockGame } from "@/components/reader/block-game";
 import {
   uploadItemTitle,
   type UploadItem,
@@ -489,8 +490,9 @@ export function AddDocumentDialog({
         </div>
 
         {phase ? (
-          <div className="flex min-h-[220px] flex-1 items-center justify-center">
+          <div className="flex min-h-[220px] flex-1 flex-col items-center justify-center gap-2.5">
             <IngestProgress inline fileLabel={phase.fileLabel} steps={phase.steps} />
+            <BlockGame />
           </div>
         ) : (
           <>

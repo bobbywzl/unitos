@@ -1,512 +1,272 @@
-import type { CSSProperties } from "react";
-import "./notes-full-page.css";
+"use client";
 
-// Notes full page frame: three notes side by side, a press on Stacked, then a hold-drag merge of #c71e into #a3f2.
-// Timing comes from the design file's si-c-* keyframes (12 s loop) in notes-full-page.css.
+import { useReducer, useRef, type ReactNode } from "react";
+import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, LocateIcon, MicIcon, PinIcon, PlusIcon, ReplyIcon } from "@/components/icons";
+import { PersonBadge } from "@/components/collab/person-badge";
+import { ThinkingIndicator } from "@/components/thinking";
+import { BackPill, ExpandAllIcon, MAYA, OTHER_PAPER, PAPER, PROJECT } from "./app";
+import { TourCursor, TourStage, useTour, type Director } from "./tour";
 
-const figtree = "var(--font-figtree), system-ui, sans-serif";
-const caprasimo =
-  "var(--font-caprasimo), var(--font-figtree), system-ui, sans-serif";
+// The Notes full page screen of the tour: the project's notes as sticky
+// notes in their sections' boxes. The cursor picks two, presses Compare, and
+// they stand side by side; back on the page, Merge with AI makes the two one
+// note, and the Undo pill can take it back.
 
-const pane: CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  borderRadius: "14px",
-  background: "#ffffff",
-  boxShadow: "0 6px 18px rgba(46,43,37,0.1)",
-  overflow: "hidden",
+type Note = { id: string; title: string; body: ReactNode; quote?: { text: string; doc: string }; quotes?: number };
+const REPLACE: Note = {
+  id: "replace",
+  title: "Attention replaces recurrence",
+  body: <p>The model drops recurrence and convolutions. Attention alone carries the sequence.</p>,
+  quote: { text: "dispensing with recurrence and convolutions entirely", doc: PAPER },
 };
-const paneHead: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  padding: "6px 10px",
-  borderBottom: "1px solid #e8dfd0",
-  fontSize: "8.5px",
-  fontWeight: 700,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: "#82796a",
+const FASTER: Note = {
+  id: "faster",
+  title: "It trains faster",
+  body: (
+    <ul>
+      <li>3.5 days on eight GPUs</li>
+      <li>41.8 BLEU on English-to-French</li>
+    </ul>
+  ),
+  quote: { text: "after training for 3.5 days on eight GPUs", doc: PAPER },
 };
-const paneIdRow: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: "6px",
+const BOTTLENECK: Note = {
+  id: "bottleneck",
+  title: "The bottleneck attention fixed",
+  body: <p>One fixed-length vector held the whole sentence.</p>,
+  quote: { text: "the use of a fixed-length vector is a bottleneck", doc: OTHER_PAPER },
 };
-const mono: CSSProperties = {
-  fontFamily: "ui-monospace, monospace",
-  fontSize: "9px",
-  color: "#b5a892",
+const MERGED: Note = {
+  id: "merged",
+  title: "No recurrence, faster training",
+  body: (
+    <ul>
+      <li>Attention alone carries the sequence</li>
+      <li>So it trains in 3.5 days on eight GPUs</li>
+    </ul>
+  ),
+  quotes: 2,
 };
-const dim: CSSProperties = { marginLeft: "auto", color: "#b5a892" };
-const paneTitle: CSSProperties = {
-  margin: "5px 0 0",
-  fontWeight: 700,
-  color: "#2e2b25",
-};
-const paneBody: CSSProperties = { margin: "3px 0 0", color: "#474238" };
-const paneQuote: CSSProperties = {
-  margin: "8px 0 0",
-  paddingLeft: "7px",
-  borderLeft: "2px solid #c67139",
-  color: "#645c50",
-};
-const paneMeta: CSSProperties = {
-  margin: "8px 0 0",
-  fontSize: "9px",
-  color: "#b5a892",
-};
+const ESSAY: Note[] = [
+  { id: "thesis", title: "Thesis", body: <p>Attention began as a help for recurrent models. The Transformer made it the whole model.</p> },
+  { id: "check", title: "To check", body: <p>BLEU against the RNN baseline.</p> },
+];
 
-const row: CSSProperties = {
-  borderRadius: "14px",
-  background: "#ffffff",
-  padding: "9px 12px",
-  boxShadow: "0 6px 18px rgba(46,43,37,0.1)",
-};
-const rowHead: CSSProperties = {
-  display: "flex",
-  gap: "6px",
-  alignItems: "center",
-};
-const rowLabel: CSSProperties = {
-  fontSize: "8.5px",
-  fontWeight: 700,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: "#82796a",
-};
-const rowTitle: CSSProperties = {
-  margin: "4px 0 0",
-  fontWeight: 700,
-  color: "#2e2b25",
-};
-const rowBody: CSSProperties = { margin: "2px 0 0", color: "#474238" };
-const rowQuote: CSSProperties = {
-  margin: "6px 0 0",
-  paddingLeft: "7px",
-  borderLeft: "2px solid #c67139",
-  color: "#645c50",
-};
-const ref: CSSProperties = { color: "#b5a892" };
+type State = { picked: string[]; compare: boolean; pressed: string | null; merge: "running" | "done" | null };
+const FIRST: State = { picked: [], compare: false, pressed: null, merge: null };
+const LAST: State = { ...FIRST, merge: "done" };
+const reduce = (s: State, p: Partial<State>): State => ({ ...s, ...p });
 
-export function NotesFullPageFrame() {
+const prose = "prose prose-sm max-w-none prose-p:my-1.5 prose-ul:my-1.5";
+
+export function NotesFullPageFrame({ active, onDone }: { active: boolean; onDone: () => void }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const cursor = useRef<HTMLDivElement>(null);
+  const [s, set] = useReducer(reduce, FIRST);
+
+  const script = async (d: Director) => {
+    await d.sleep(900);
+    await d.press("pick-replace", {}, () => set({ picked: ["replace"] }));
+    await d.press("pick-faster", {}, () => set({ picked: ["replace", "faster"] }));
+    await d.sleep(450);
+    await d.press("compare", {}, () => set({ pressed: "compare" }));
+    set({ compare: true, pressed: null });
+    await d.sleep(2300);
+    await d.press("compare-close");
+    set({ compare: false });
+    await d.drawn();
+    await d.sleep(500);
+    await d.press("merge", {}, () => set({ pressed: "merge" }));
+    set({ pressed: null, picked: [], merge: "running" });
+    await d.sleep(1500);
+    set({ merge: "done" });
+    await d.sleep(2400);
+  };
+
+  useTour(active, stage, cursor, script, () => set(FIRST), () => set(LAST), onDone);
+
+  const claims = s.merge === "done" ? [MERGED, BOTTLENECK] : s.merge === "running" ? [REPLACE, BOTTLENECK] : [REPLACE, FASTER, BOTTLENECK];
+
   return (
-    <div
-      className="si-c-frame"
-      data-screen-label="Notes full page"
-      style={{
-        flex: "0 0 100%",
-        minWidth: 0,
-        scrollSnapAlign: "start",
-        fontFamily: figtree,
-      }}
-    >
-      <div
-        style={{
-          position: "relative",
-          aspectRatio: "16 / 10",
-          overflow: "hidden",
-          borderRadius: "14px",
-          background: "#f7f2e9",
-          color: "#201e1d",
-          fontSize: "11px",
-          lineHeight: 1.5,
-          boxShadow: "inset 0 0 0 1px rgba(32,30,29,0.08)",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "10px",
-            height: "36px",
-            padding: "0 14px",
-            borderBottom: "1px solid #e8dfd0",
-            fontSize: "10.5px",
-          }}
-        >
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "3px",
-              borderRadius: "9999px",
-              padding: "3px 8px",
-              fontWeight: 700,
-              color: "#82796a",
-            }}
-          >
-            <svg
-              width="9"
-              height="9"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="m15 18-6-6 6-6" />
-            </svg>
-            Notes
+    <TourStage stageRef={stage} label="Notes full page">
+      <div className="absolute inset-0 px-6 pt-[26px]">
+        <div className="flex">
+          <BackPill />
+        </div>
+        <p className="mt-6 font-display text-[38px] leading-[1.2]">{PROJECT}</p>
+        <div className="mt-3 flex items-center gap-2">
+          <span className="w-[288px] rounded-full bg-card px-4 py-2 text-[13px] text-sand-500 shadow-soft">Search notes</span>
+          <span className="flex size-8 items-center justify-center rounded-full bg-card text-sand-700 shadow-soft">
+            <ExpandAllIcon />
           </span>
-          <span style={{ fontFamily: caprasimo, fontSize: "13px" }}>
-            Comparing 3 notes
+        </div>
+        <Section name="Key claims" count={claims.length}>
+          {claims.map((n) => (
+            <Tile key={n.id} note={n} picked={s.picked.includes(n.id)} merging={s.merge === "running" && n.id === "replace"} fresh={n.id === "merged"} />
+          ))}
+        </Section>
+        <Section name="For the essay" count={ESSAY.length}>
+          {ESSAY.map((n) => (
+            <Tile key={n.id} note={n} />
+          ))}
+        </Section>
+      </div>
+
+      {s.picked.length === 2 && !s.compare && (
+        <div className="menu-in absolute inset-x-0 bottom-6 z-[55] mx-auto flex w-fit items-center gap-3 rounded-full bg-card px-5 py-2.5 whitespace-nowrap shadow-float">
+          <span className="text-[13px] text-sand-600">2 selected</span>
+          <span data-t="compare" className={`rounded-full bg-clay px-3.5 py-1 text-xs font-semibold text-clay-fg${s.pressed === "compare" ? " brightness-110" : ""}`}>
+            Compare
           </span>
-          <span
-            style={{
-              marginLeft: "auto",
-              position: "relative",
-              display: "inline-flex",
-              borderRadius: "9999px",
-              background: "#e8dfd0",
-              padding: "2px",
-            }}
-          >
-            <span
-              className="si-c-seg"
-              style={{
-                position: "absolute",
-                left: "2px",
-                top: "2px",
-                bottom: "2px",
-                width: "calc(50% - 2px)",
-                borderRadius: "9999px",
-                background: "#ffffff",
-                boxShadow: "0 1px 3px rgba(0,0,0,0.12)",
-              }}
-            />
-            <span
-              style={{
-                position: "relative",
-                padding: "3px 10px",
-                fontWeight: 700,
-                color: "#645c50",
-              }}
-            >
-              Side by side
+          <span data-t="merge" className={`rounded-full bg-sage-600 px-3.5 py-1 text-xs font-semibold text-sage-fg${s.pressed === "merge" ? " brightness-110" : ""}`}>
+            Merge with AI
+          </span>
+          <span className="rounded-full border border-line px-3 py-1 text-xs text-sand-700">Merge</span>
+          <span className="rounded-full border border-line px-3 py-1 text-xs text-sand-700">Pin</span>
+          <span className="rounded-full border border-line px-3 py-1 text-xs text-red-500">Delete</span>
+          <span className="text-sand-500">✕</span>
+        </div>
+      )}
+      {s.merge === "done" && (
+        <div className="menu-in absolute inset-x-0 bottom-6 z-[55] mx-auto flex w-fit items-center gap-3 rounded-full bg-card px-5 py-2.5 whitespace-nowrap shadow-float">
+          <span className="text-[13px] text-sand-600">2 notes merged into one</span>
+          <span className="rounded-full bg-clay px-3.5 py-1 text-xs font-semibold text-clay-fg">Undo</span>
+          <span className="text-sand-500">✕</span>
+        </div>
+      )}
+
+      {s.compare && (
+        <div className="content-in absolute inset-0 z-[60] flex flex-col bg-paper">
+          <div className="flex items-center gap-3 border-b border-line px-5 py-3">
+            <span data-t="compare-close" className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-sand-600">
+              <ChevronLeftIcon size={14} />
+              Notes
+            </span>
+            <span className="font-display text-[18px]">Compare · 2 notes</span>
+            <span className="ml-auto flex rounded-full bg-sand-200 p-0.5 text-xs font-semibold">
+              <span className="rounded-full bg-card px-3 py-1 text-clay-800 shadow-soft">Side by side</span>
+              <span className="px-3 py-1 text-sand-600">Stacked</span>
+            </span>
+            <span className="flex w-48 items-center justify-between rounded-full border border-line bg-card px-3 py-1.5 text-xs text-sand-700">
+              Add note…
+              <ChevronDownIcon size={11} />
+            </span>
+          </div>
+          <div className="flex min-h-0 flex-1 gap-4 p-5">
+            {[REPLACE, FASTER].map((n) => (
+              <div key={n.id} className="flex min-w-0 flex-1 flex-col rounded-2xl bg-card shadow-soft">
+                <div className="flex items-center border-b border-line px-4 py-2 text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase">
+                  Key claims
+                  <span className="ml-auto flex size-6 items-center justify-center text-sand-500">✕</span>
+                </div>
+                <div className="p-5">
+                  <div className="flex justify-end gap-3 text-sand-700">
+                    <LocateIcon size={16} />
+                    <PinIcon size={16} />
+                  </div>
+                  <p className="note-title mt-1">{n.title}</p>
+                  <div className={prose}>
+                    {n.body}
+                    <Quote note={n} />
+                  </div>
+                  <span className="mt-2 flex items-center gap-1.5 text-[11px] text-sand-600">
+                    <PersonBadge person={MAYA} size={14} />
+                    {MAYA.name}
+                  </span>
+                  <span className="mt-1.5 flex w-fit items-center gap-1.5 rounded-full border border-sand-300 bg-card px-3 py-1 text-[12.5px] font-semibold text-sand-800">
+                    <ReplyIcon size={13} />
+                    Reply
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <TourCursor cursorRef={cursor} />
+    </TourStage>
+  );
+}
+
+function Quote({ note }: { note: Note }) {
+  if (!note.quote) return null;
+  return (
+    <blockquote className="note-quote-linked">
+      <p>{note.quote.text}</p>
+      <span className="note-quote-source">
+        <AnchorIcon />
+        <span className="truncate">{note.quote.doc}</span>
+      </span>
+    </blockquote>
+  );
+}
+
+function AnchorIcon() {
+  return (
+    <svg aria-hidden width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 22V8M5 12H2a10 10 0 0 0 20 0h-3" />
+      <circle cx="12" cy="5" r="3" />
+    </svg>
+  );
+}
+
+function Section({ name, count, children }: { name: string; count: number; children: ReactNode }) {
+  return (
+    <div className="mt-5 flex h-[288px] flex-col gap-2.5 rounded-[28px] bg-sand-100 p-5">
+      <div className="flex items-center gap-2.5">
+        <span className="grid grid-cols-2 gap-[3px] text-sand-500">
+          {Array.from({ length: 6 }, (_, i) => (
+            <span key={i} className="size-[3px] rounded-full bg-current" />
+          ))}
+        </span>
+        <span className="font-display text-[22px] leading-[1.3]">{name}</span>
+        <span className="text-[13px] text-sand-600">{count}</span>
+        <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1.5 text-[12.5px] leading-[18px] font-semibold text-sand-700 shadow-soft">
+          <PlusIcon size={15} />
+          Note
+        </span>
+        <span className="inline-flex items-center rounded-full bg-clay-100 px-2.5 py-1.5 text-clay-800">
+          <MicIcon size={13} />
+        </span>
+      </div>
+      <div className="note-sticky flex gap-3">{children}</div>
+    </div>
+  );
+}
+
+function Tile({ note, picked = false, merging = false, fresh = false }: { note: Note; picked?: boolean; merging?: boolean; fresh?: boolean }) {
+  return (
+    <div className={`note-tile flex w-[204px] flex-col overflow-hidden p-3.5 shadow-soft${picked ? " outline-2 outline-clay-300" : ""}${fresh ? " si-t-rise" : ""}`}>
+      <div className="flex h-[18px] items-center justify-end gap-1.5">
+        {merging ? (
+          <ThinkingIndicator label="Merging with AI…" className="mr-auto text-[11px]" />
+        ) : (
+          <>
+            <span className="flex size-6 items-center justify-center text-sand-500">
+              <PinIcon size={13} />
             </span>
             <span
-              style={{
-                position: "relative",
-                padding: "3px 10px",
-                fontWeight: 700,
-                color: "#645c50",
-              }}
+              data-t={`pick-${note.id}`}
+              className={`flex size-[18px] items-center justify-center rounded-full border ${picked ? "border-clay bg-clay text-clay-fg" : "border-sand-400 bg-card text-transparent opacity-60"}`}
             >
-              Stacked
+              <CheckIcon size={10} />
             </span>
-          </span>
-          <span
-            style={{
-              borderRadius: "9999px",
-              padding: "4px 10px",
-              color: "#645c50",
-              boxShadow: "inset 0 0 0 1px #e8dfd0",
-              background: "#fff",
-            }}
-          >
-            Add note… ▾
-          </span>
-        </div>
-
-        {/* side by side: three panes, each its own scroller with the whole card */}
-        <div
-          className="si-c-cols"
-          style={{
-            position: "absolute",
-            left: "14px",
-            right: "14px",
-            top: "48px",
-            bottom: "14px",
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr 1fr",
-            gap: "10px",
-          }}
-        >
-          <div style={pane}>
-            <div style={paneHead}>
-              Introduction<span style={dim}>✕</span>
-            </div>
-            <div style={{ padding: "10px" }}>
-              <div style={paneIdRow}>
-                <span style={mono}>#a3f2</span>
-                <span style={dim}>···</span>
-              </div>
-              <p style={paneTitle}>Attention replaces recurrence</p>
-              <p style={paneBody}>
-                Every position attends to every other in one step — no
-                sequential chain, so training parallelizes across the sentence.
-              </p>
-              <p style={paneQuote}>
-                “dispensing with recurrence and convolutions entirely”{" "}
-                <span style={ref}>¶ 1</span>
-              </p>
-              <p style={paneMeta}>2 sources · edited today</p>
-            </div>
-          </div>
-          <div style={pane}>
-            <div style={paneHead}>
-              Training<span style={dim}>✕</span>
-            </div>
-            <div style={{ padding: "10px" }}>
-              <div style={paneIdRow}>
-                <span style={mono}>#c71e</span>
-                <span style={dim}>···</span>
-              </div>
-              <p style={paneTitle}>Why it trains faster</p>
-              <p style={paneBody}>
-                Parallel attention means the whole batch runs at once: 12 hours
-                on eight P100s to a new BLEU record.
-              </p>
-              <p style={paneQuote}>
-                “trained for 12 hours on eight P100 GPUs”{" "}
-                <span style={ref}>¶ 4</span>
-              </p>
-              <p style={paneMeta}>1 source · Mira, yesterday</p>
-            </div>
-          </div>
-          <div style={pane}>
-            <div style={paneHead}>
-              Results<span style={dim}>✕</span>
-            </div>
-            <div style={{ padding: "10px" }}>
-              <div style={paneIdRow}>
-                <span style={mono}>#9d40</span>
-                <span style={dim}>···</span>
-              </div>
-              <p style={paneTitle}>28.4 BLEU, and 41.8</p>
-              <p style={paneBody}>
-                Two records with one architecture. The En–Fr number came from
-                3.5 days of training.
-              </p>
-              <p style={paneQuote}>
-                “a new single-model state-of-the-art BLEU score of 41.8”{" "}
-                <span style={ref}>¶ 3</span>
-              </p>
-              <p style={paneMeta}>1 source · edited today</p>
-            </div>
-          </div>
-        </div>
-
-        {/* stacked */}
-        <div
-          className="si-c-rows"
-          style={{
-            position: "absolute",
-            left: "14px",
-            right: "14px",
-            top: "48px",
-            bottom: "14px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "8px",
-          }}
-        >
-          <div className="si-c-bloom" style={{ ...row, position: "relative" }}>
-            <svg
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
-              style={{
-                position: "absolute",
-                inset: "-3px",
-                width: "calc(100% + 6px)",
-                height: "calc(100% + 6px)",
-                pointerEvents: "none",
-                overflow: "visible",
-              }}
-            >
-              <rect
-                className="si-c-ring"
-                x="1"
-                y="1"
-                width="98"
-                height="98"
-                rx="6"
-                ry="14"
-                fill="none"
-                stroke="#c67139"
-                strokeWidth="2.5"
-                vectorEffect="non-scaling-stroke"
-                pathLength="100"
-                strokeDasharray="100"
-                strokeDashoffset="100"
-                opacity="0"
-              />
-            </svg>
-            <div style={rowHead}>
-              <span style={rowLabel}>Introduction</span>
-              <span style={mono}>#a3f2</span>
-              <span style={dim}>✕</span>
-            </div>
-            <p style={rowTitle}>Attention replaces recurrence</p>
-            <p style={rowBody}>
-              Every position attends to every other in one step — no sequential
-              chain, so training parallelizes across the sentence.
-            </p>
-            <div
-              className="si-c-join"
-              style={{ overflow: "hidden", maxHeight: 0, opacity: 0 }}
-            >
-              <p
-                style={{
-                  margin: "8px 0 0",
-                  paddingTop: "6px",
-                  borderTop: "1px solid #e8dfd0",
-                  fontSize: "9px",
-                  fontWeight: 700,
-                  color: "#b5a892",
-                }}
-              >
-                Why it trains faster
-              </p>
-              <p style={rowBody}>
-                Parallel attention means the whole batch runs at once: 12 hours
-                on eight P100s to a new BLEU record.
-              </p>
-            </div>
-            <p style={rowQuote}>
-              “dispensing with recurrence and convolutions entirely”{" "}
-              <span style={ref}>¶ 1</span>
-              <span
-                className="si-c-join2"
-                style={{
-                  overflow: "hidden",
-                  display: "inline-block",
-                  maxWidth: 0,
-                  whiteSpace: "nowrap",
-                  verticalAlign: "bottom",
-                }}
-              >
-                {" "}
-                · “trained for 12 hours on eight P100 GPUs”{" "}
-                <span style={ref}>¶ 4</span>
-              </span>
-            </p>
-          </div>
-          <div
-            className="si-c-held"
-            style={{ ...row, position: "relative", zIndex: 2 }}
-          >
-            <div style={rowHead}>
-              <span style={rowLabel}>Training</span>
-              <span style={mono}>#c71e</span>
-              <span style={dim}>✕</span>
-            </div>
-            <p style={rowTitle}>Why it trains faster</p>
-            <p style={rowBody}>
-              Parallel attention means the whole batch runs at once: 12 hours on
-              eight P100s to a new BLEU record.
-            </p>
-            <p style={rowQuote}>
-              “trained for 12 hours on eight P100 GPUs”{" "}
-              <span style={ref}>¶ 4</span>
-            </p>
-          </div>
-          <div className="si-c-up" style={row}>
-            <div style={rowHead}>
-              <span style={rowLabel}>Results</span>
-              <span style={mono}>#9d40</span>
-              <span style={dim}>✕</span>
-            </div>
-            <p style={rowTitle}>28.4 BLEU, and 41.8</p>
-            <p style={rowBody}>
-              Two records with one architecture. The En–Fr number came from 3.5
-              days of training.
-            </p>
-            <p style={rowQuote}>
-              “a new single-model state-of-the-art BLEU score of 41.8”{" "}
-              <span style={ref}>¶ 3</span>
-            </p>
-          </div>
-          <div className="si-c-up" style={row}>
-            <div style={rowHead}>
-              <span style={rowLabel}>Related work</span>
-              <span style={mono}>#4b8c</span>
-              <span style={dim}>✕</span>
-            </div>
-            <p style={rowTitle}>Where the idea came from</p>
-            <p style={rowBody}>
-              Self-attention was already in reading comprehension and entailment
-              models; the Transformer is the first to rely on it alone.
-            </p>
-            <p style={rowQuote}>
-              “the first transduction model relying entirely on self-attention”{" "}
-              <span style={ref}>¶ 9</span>
-            </p>
-          </div>
-          <div className="si-c-up" style={row}>
-            <div style={rowHead}>
-              <span style={rowLabel}>Open questions</span>
-              <span style={mono}>#e10d</span>
-              <span style={dim}>✕</span>
-            </div>
-            <p style={rowTitle}>Does the quadratic cost bite?</p>
-            <p style={rowBody}>
-              Attention is O(n²) in sequence length — fine at 512 tokens, ask the
-              assistant what Scaling Laws says past that.
-            </p>
-          </div>
-        </div>
-
-        <div
-          className="si-c-undo"
-          style={{
-            position: "absolute",
-            left: "50%",
-            bottom: "14px",
-            transform: "translateX(-50%)",
-            display: "flex",
-            alignItems: "center",
-            gap: "10px",
-            borderRadius: "9999px",
-            background: "#ffffff",
-            padding: "5px 6px 5px 12px",
-            fontSize: "10.5px",
-            boxShadow:
-              "0 10px 24px rgba(46,43,37,0.2), inset 0 0 0 1px #e8dfd0",
-            whiteSpace: "nowrap",
-          }}
-        >
-          <span style={{ color: "#645c50" }}>Merged #c71e into #a3f2</span>
-          <span
-            style={{
-              borderRadius: "9999px",
-              background: "#f1ebe0",
-              padding: "3px 10px",
-              fontWeight: 700,
-              color: "#2e2b25",
-            }}
-          >
-            Undo
-          </span>
-        </div>
-        <div
-          aria-hidden
-          className="si-c-cur"
-          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            style={{
-              position: "absolute",
-              left: 0,
-              top: 0,
-              pointerEvents: "none",
-              filter: "drop-shadow(0 2px 3px rgba(0,0,0,0.3))",
-            }}
-          >
-            <path
-              d="M5.5 3.2v16.2l4.1-3.9 2.5 5.6 2.7-1.2-2.5-5.5 5.6-.6L5.5 3.2Z"
-              fill="#1a1611"
-              stroke="#fff"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            />
-          </svg>
+          </>
+        )}
+      </div>
+      <p className="note-title mt-2 shrink-0">{note.title}</p>
+      <div className={`note-tile-body mt-1 min-h-0 flex-1 overflow-hidden${note.quote ? " note-tile-cut" : ""}`} style={{ opacity: merging ? 0.45 : 1 }}>
+        <div className={prose}>
+          {note.body}
+          <Quote note={note} />
         </div>
       </div>
+      {(note.quote || note.quotes) && (
+        <span className="mt-2 flex items-center gap-1 text-[11px] leading-none text-sand-500">
+          <AnchorIcon />
+          {note.quotes ?? 1}
+        </span>
+      )}
     </div>
   );
 }

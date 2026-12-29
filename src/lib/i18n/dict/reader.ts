@@ -72,6 +72,7 @@ export const en = {
   readSpeed: "Speed",
   readPause: "Pause",
   readResume: "Resume",
+  readGoTo: "Go to word",
   defineTitle: "Define",
   assistantTitle: "Assistant",
   explainTitle: "Explain",

@@ -1,6 +1,7 @@
-import { CLAUDE_FABLE_5_1, CLAUDE_OPUS_5_5, CLAUDE_SONNET_5_5, GEMINI_FLASH, GLM_5_3, GLM_5_3_FLASH, KIMI_K3 } from "@/lib/derive/config";
+import { CLAUDE_FABLE_5_2, CLAUDE_OPUS_5_6, CLAUDE_SONNET_5_6, GEMINI_FLASH, GLM_5_3, GLM_5_3_FLASH, KIMI_K3 } from "@/lib/derive/config";
 import { db } from "@/lib/db";
 import { providerConfigured } from "@/lib/gateway";
+import { olderInFamily } from "@/lib/model-version";
 
 // The model per role (SPEC.md §2). Each role has a default id, the constant
 // in lib/derive/config.ts, and may have a ModelChoice row: the newest version
@@ -16,9 +17,9 @@ export const MODEL_ROLES: Record<ModelRole, { provider: string; defaultId: strin
   glm: { provider: "Z.ai", defaultId: GLM_5_3, name: "GLM 5.3" },
   glmFlash: { provider: "Z.ai", defaultId: GLM_5_3_FLASH, name: "GLM 5.3 Flash" },
   kimi: { provider: "Moonshot AI", defaultId: KIMI_K3, name: "Kimi K3" },
-  claude: { provider: "Anthropic", defaultId: CLAUDE_FABLE_5_1, name: "Claude Fable 5.1" },
-  opus: { provider: "Anthropic", defaultId: CLAUDE_OPUS_5_5, name: "Claude Opus 5.5" },
-  sonnet: { provider: "Anthropic", defaultId: CLAUDE_SONNET_5_5, name: "Claude Sonnet 5.5" },
+  claude: { provider: "Anthropic", defaultId: CLAUDE_FABLE_5_2, name: "Claude Fable 5.2" },
+  opus: { provider: "Anthropic", defaultId: CLAUDE_OPUS_5_6, name: "Claude Opus 5.6" },
+  sonnet: { provider: "Anthropic", defaultId: CLAUDE_SONNET_5_6, name: "Claude Sonnet 5.6" },
   gemini: { provider: "Google", defaultId: GEMINI_FLASH, name: "Gemini Flash" },
 };
 
@@ -35,6 +36,17 @@ export function roleOfDefault(modelId: string): ModelRole | null {
   return null;
 }
 
+/** The id a ModelChoice row gives its role, or null when the default
+    stands: an empty row, and a row older than the default. The update
+    writes the id it found at its last run, so a default raised in
+    lib/derive/config.ts since then is newer than the row, and the row
+    would hold the role on the older model until the next run. */
+export function choiceStands(role: ModelRole, rowId: string): string | null {
+  const id = rowId.trim();
+  if (!id || olderInFamily(role, id, MODEL_ROLES[role].defaultId)) return null;
+  return id;
+}
+
 // The rows, read once per process and again after CACHE_MS. A database
 // failure leaves the defaults standing: a model call must never fail on the
 // registry.
@@ -47,7 +59,9 @@ async function loadChoices(): Promise<void> {
     const rows = await db.modelChoice.findMany({ select: { role: true, modelId: true } });
     const ids: Partial<Record<ModelRole, string>> = {};
     for (const row of rows) {
-      if (row.role in MODEL_ROLES && row.modelId.trim()) ids[row.role as ModelRole] = row.modelId.trim();
+      if (!(row.role in MODEL_ROLES)) continue;
+      const id = choiceStands(row.role as ModelRole, row.modelId);
+      if (id) ids[row.role as ModelRole] = id;
     }
     cache = { ids, loadedAt: Date.now() };
   } catch (err) {

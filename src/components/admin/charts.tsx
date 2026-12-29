@@ -7,6 +7,11 @@ import type { TFunc } from "@/lib/i18n/dictionaries";
 export function fmtUsd(v: number): string {
   return v >= 100 ? `$${Math.round(v).toLocaleString()}` : v >= 0.01 ? `$${v.toFixed(2)}` : v > 0 ? "<$0.01" : "$0.00";
 }
+/** A cost per call: a call can cost a tenth of a cent, and "<$0.01" on
+    every row says nothing. Three decimals under a cent. */
+export function fmtUsdFine(v: number): string {
+  return v >= 0.01 || v <= 0 ? fmtUsd(v) : v >= 0.001 ? `$${v.toFixed(3)}` : "<$0.001";
+}
 export function fmtTok(v: number): string {
   return v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : v >= 1_000 ? `${(v / 1_000).toFixed(1)}k` : String(v);
 }
@@ -55,6 +60,47 @@ export function BarList({
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+export type CostRow = { label: string; costUsd: number; tokens: number; calls: number };
+
+// A cost table: one row per function, model, provider, or account, and the
+// same columns on every table — calls, tokens, cost, cost per call — with a
+// bar under the name for the row's share of the largest cost.
+export function CostTable({ t, name, rows, mono = false }: { t: TFunc; name: string; rows: CostRow[]; mono?: boolean }) {
+  const sorted = [...rows].sort((a, b) => b.costUsd - a.costUsd);
+  const max = Math.max(...sorted.map((r) => r.costUsd), 1e-9);
+  return (
+    <div className="overflow-x-auto rounded-2xl bg-card p-4 shadow-soft" data-cost-table={name}>
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="border-b border-line text-left text-[11px] tracking-[0.08em] text-sand-600 uppercase">
+            <th className="py-2 font-bold">{name}</th>
+            <th className="w-20 px-3 py-2 text-right font-semibold">{t("admin.usageColCalls")}</th>
+            <th className="hidden w-20 px-3 py-2 text-right font-semibold sm:table-cell">{t("admin.usageColTokens")}</th>
+            <th className="w-20 px-3 py-2 text-right font-semibold">{t("admin.usageColCost")}</th>
+            <th className="w-24 py-2 text-right font-semibold whitespace-nowrap">{t("admin.usageColPerCall")}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {sorted.map((r) => (
+            <tr key={r.label}>
+              <td className="max-w-[120px] py-2 sm:max-w-[260px]">
+                <span className={`block truncate text-sand-800 ${mono ? "font-mono" : ""}`}>{r.label}</span>
+                <span className="mt-1 block h-1 overflow-hidden rounded-full bg-sand-100">
+                  <span className="block h-full rounded-full bg-clay-400" style={{ width: `${Math.max(1, (r.costUsd / max) * 100)}%` }} />
+                </span>
+              </td>
+              <td className="px-3 py-2 text-right tabular-nums">{r.calls.toLocaleString()}</td>
+              <td className="hidden px-3 py-2 text-right tabular-nums sm:table-cell">{fmtTok(r.tokens)}</td>
+              <td className="px-3 py-2 text-right font-semibold tabular-nums">{fmtUsd(r.costUsd)}</td>
+              <td className="py-2 text-right tabular-nums">{fmtUsdFine(r.calls > 0 ? r.costUsd / r.calls : 0)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

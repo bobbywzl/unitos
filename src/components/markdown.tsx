@@ -355,6 +355,48 @@ function rehypeAnnotationBoxes() {
   };
 }
 
+// The Web sources section an answer ends with (lib/web-search.ts
+// WebSources.section: the heading, then one link per page) folds into one
+// closed row with the count of pages; a click opens the list. A long list
+// never takes the chat box. The heading is read in both languages, so an
+// answer kept before this still folds.
+const WEB_SOURCES_HEADING = /^\s*(web sources|网络来源)\s*[:：]?\s*$/i;
+
+function rehypeWebSources() {
+  return (tree: HastRoot) => {
+    const kids = tree.children;
+    for (let i = 0; i < kids.length; i++) {
+      const head = kids[i];
+      if (head.type !== "element" || !/^(p|h[1-6])$/.test(head.tagName)) continue;
+      if (!WEB_SOURCES_HEADING.test(hastText(head))) continue;
+      let at = i + 1;
+      while (at < kids.length && blank(kids[at])) at++;
+      const list = kids[at];
+      if (list?.type !== "element" || !/^(ul|ol)$/.test(list.tagName)) continue;
+      const items = list.children.filter((c) => c.type === "element" && c.tagName === "li");
+      // Every line is a link to a page: a list the reader wrote stays as it is.
+      const linked = items.every((item) => item.type === "element" && item.children.some((c) => c.type === "element" && c.tagName === "a"));
+      if (items.length === 0 || !linked) continue;
+      const summary: HastElement = {
+        type: "element",
+        tagName: "summary",
+        properties: { className: ["web-sources-head"], dataTrack: "web-sources-toggle" },
+        children: [
+          { type: "text", value: hastText(head).trim().replace(/[:：]$/, "") },
+          { type: "element", tagName: "span", properties: { className: ["web-sources-count"] }, children: [{ type: "text", value: String(items.length) }] },
+        ],
+      };
+      const details: HastElement = {
+        type: "element",
+        tagName: "details",
+        properties: { className: ["web-sources"], dataWebSources: "" },
+        children: [summary, list],
+      };
+      kids.splice(i, at - i + 1, details);
+    }
+  };
+}
+
 function LinkCard({ href, children }: { href: string; children: React.ReactNode }) {
   const host = linkHost(href);
   return (
@@ -854,9 +896,12 @@ export function Markdown({
   const needle = highlight?.trim() ?? "";
   const rehypePlugins = useMemo(
     () =>
-      needle
-        ? [rehypeAnnotationBoxes, rehypeLinkCards, () => rehypeSearchHits(needle)]
-        : [rehypeAnnotationBoxes, rehypeLinkCards],
+      [
+        rehypeAnnotationBoxes,
+        rehypeWebSources,
+        rehypeLinkCards,
+        ...(needle ? [() => rehypeSearchHits(needle)] : []),
+      ],
     [needle],
   );
   const data = useMemo<MarkdownData>(

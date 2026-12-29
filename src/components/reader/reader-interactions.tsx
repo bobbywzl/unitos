@@ -122,6 +122,7 @@ import {
   VolumeIcon,
   PlayIcon,
   PauseIcon,
+  ReadingSpotIcon,
   PlusIcon,
 } from "@/components/icons";
 import { Markdown } from "@/components/markdown";
@@ -5538,6 +5539,8 @@ export function ReaderInteractions({
     unavailableLine: t("reader.voiceUnavailable"),
   });
   const stopReadAloud = readAloud.stop;
+  // The Go to button's action: the read-aloud mark sets it (read-aloud.tsx).
+  const goToReading = useRef<(() => void) | null>(null);
   // Another document in the pane: its reading stops.
   useEffect(() => stopReadAloud, [documentId, stopReadAloud]);
   // The pick (read-aloud-pick.tsx): on, the next click on a word of the
@@ -10912,7 +10915,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   // the pick on (read-aloud-pick.tsx): the pointer becomes the pick cursor,
   // and a click on a word reads from that word to the document's end. A
   // second press or Escape turns the pick off. While it reads, the button
-  // pauses, then resumes; ✕ stops.
+  // pauses, then resumes; Go to scrolls to the word being read; ✕ stops.
   function startReadAloud() {
     readAloudNew.seen();
     if (popover && passageText(popover.anchor).trim()) {
@@ -10949,6 +10952,14 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
         <span className="max-[380px]:sr-only">
           {t(readAloud.state === "paused" ? "reader.readResume" : "reader.readPause")}
         </span>
+      </button>
+      <button
+        onClick={() => goToReading.current?.()}
+        data-track="read-document-go-to"
+        aria-label={t("reader.readGoTo")}
+        className="px-1.5 py-1.5 opacity-80 hover:opacity-100"
+      >
+        <ReadingSpotIcon size={14} />
       </button>
       <button
         onClick={readAloud.stop}
@@ -11328,7 +11339,7 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
 
       {topMenuRows}
       {/* The block being read aloud (read-aloud.tsx). */}
-      {readAloud.blockId && <ReadAloudMark container={containerRef} blockId={readAloud.blockId} />}
+      {readAloud.blockId && <ReadAloudMark container={containerRef} blockId={readAloud.blockId} word={readAloud.word} goToRef={goToReading} />}
       {/* The pick: a click on a word starts the reading there (read-aloud-pick.tsx). */}
       {readPick && readable && <ReadAloudPick container={containerRef} onPick={readFromWord} onCancel={() => setReadPick(false)} />}
 

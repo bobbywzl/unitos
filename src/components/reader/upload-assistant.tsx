@@ -31,6 +31,7 @@ import {
   initialIngestSteps,
   type IngestStep,
 } from "@/components/reader/ingest-progress";
+import { BlockGame } from "@/components/reader/block-game";
 
 // The upload box: files or a URL are the only two ways in (SPEC.md §15). It
 // takes what it is given and imports it right away — no kind to pick, no
@@ -1103,6 +1104,7 @@ export function UploadAssistant({
                 onStop={canStop ? stopAdd : undefined}
               />
             )}
+            {steps && <BlockGame />}
           </div>
         )}
 

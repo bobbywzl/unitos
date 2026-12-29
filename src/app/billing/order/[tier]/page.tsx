@@ -39,6 +39,9 @@ export default async function OrderPage({
   if (!authEnabled()) notFound();
   const user = await currentUser();
   if (!user) redirect("/signin");
+  // An order needs an email (the receipt, Stripe's customer): a virtual
+  // account (lib/virtual.ts) signs up first.
+  if (user.virtual) redirect("/signin?mode=sign");
   const { canceled, interval: intervalParam } = await searchParams;
   const interval = intervalFromParam(intervalParam);
   const otherInterval = interval === "year" ? "month" : "year";
