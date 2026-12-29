@@ -1,42 +1,39 @@
 "use client";
 
-import { useReducer, useRef, type CSSProperties } from "react";
-import { ANNOTATIONS, kindColor, PaperPage } from "./paper";
-import { KindCard, TourBar, TourCursor, TourStage, useTour, type Director } from "./tour";
+import { useReducer, useRef } from "react";
+import { AnnotationsTray, GOLD, SAGE, Workspace, type TrayAnnotation } from "./app";
+import { ALL_MARKS, PaperArticle, type PassageId } from "./paper";
+import { STAGE_H, STAGE_W, TourCursor, TourStage, useTour, type Director } from "./tour";
 
-// The Annotations screen of the tour: the reader zooms out. The cursor
-// presses the zoom control twice, the document's two pages come into view
-// side by side, every annotation's mark lights in its kind color, and the
-// Annotations tab at the right lists them in the document's order. A press
-// on a card rings its mark in the text; a press on a mark lights its card
-// (tour.tsx).
+// The Annotations screen of the tour: the same app in a larger window. The
+// screen opens close on the text and draws back until the whole window
+// stands in view: every mark of the document in its kind color, and the
+// Annotations tab with a row for each. The cursor presses the quote symbol
+// of two rows, and the marks they stand for light up.
 
-const ZOOMS = [1.24, 0.86, 0.607];
-const LABELS = ["100%", "70%", "50%"];
-const ALL = ANNOTATIONS.map((a) => a.id);
+// The larger window, and how far the stage draws back to hold it.
+const WIDE_W = 1600;
+const WIDE_H = (WIDE_W * STAGE_H) / STAGE_W;
+const FAR = STAGE_W / WIDE_W;
+const COLUMN = 720;
+const LEFT = 250;
+const SCROLL = 150;
 
-type State = {
-  zoom: number; // index into ZOOMS
-  pressed: "out" | null;
-  listed: number; // annotations listed, and marked, so far
-  lit: string | null; // the annotation whose card is lit
-  pulse: string | null; // the annotation whose mark rings
-};
-const FIRST: State = { zoom: 0, pressed: null, listed: 0, lit: null, pulse: null };
-const LAST: State = { zoom: 2, pressed: null, listed: ALL.length, lit: "m9", pulse: null };
+export const PAPER_ANNOTATIONS: (TrayAnnotation & { id: PassageId })[] = [
+  { id: "highlight", kind: "highlight", hue: GOLD, text: "based on complex recurrent or convolutional neural networks" },
+  { id: "simplify", kind: "simplify", text: "A simpler model: attention only" },
+  { id: "comment", kind: "comment", text: "Check this against Table 2." },
+  { id: "highlight2", kind: "highlight", hue: GOLD, text: "a new single-model state-of-the-art BLEU score of 41.8" },
+  { id: "explain", kind: "explain", text: "Why recurrence was the standard" },
+  { id: "assistant", kind: "assistant", text: "What distance means for attention" },
+  { id: "visualize", kind: "visualize", text: "Self-attention, drawn" },
+  { id: "highlight3", kind: "highlight", hue: SAGE, text: "a stack of N = 6 identical layers" },
+];
 
+type State = { far: boolean; pulse: PassageId | null };
+const FIRST: State = { far: false, pulse: null };
+const LAST: State = { far: true, pulse: null };
 const reduce = (s: State, p: Partial<State>): State => ({ ...s, ...p });
-
-const PAGE: CSSProperties = {
-  flex: "none",
-  width: 360,
-  height: 640,
-  overflow: "hidden",
-  borderRadius: 6,
-  background: "#ffffff",
-  padding: 16,
-  boxShadow: "0 2px 10px rgba(46,43,37,0.12), inset 0 0 0 1px #e8dfd0",
-};
 
 export function OverviewFrame({ active, onDone }: { active: boolean; onDone: () => void }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -44,139 +41,35 @@ export function OverviewFrame({ active, onDone }: { active: boolean; onDone: () 
   const [s, set] = useReducer(reduce, FIRST);
 
   const script = async (d: Director) => {
-    await d.sleep(700);
-
-    // Zoom out, two presses: the second page comes into view.
-    for (const zoom of [1, 2]) {
-      await d.press("zoom-out", {}, () => set({ pressed: "out", zoom }));
-      set({ pressed: null });
-      await d.sleep(zoom === 1 ? 520 : 950);
+    await d.sleep(900);
+    set({ far: true });
+    await d.sleep(2900);
+    for (const id of ["explain", "visualize"] as const) {
+      await d.press(`jump-${id}`);
+      set({ pulse: id });
+      await d.sleep(1300);
+      set({ pulse: null });
     }
-
-    // Every annotation: its mark lights, its card joins the list.
-    for (let n = 1; n <= ALL.length; n++) {
-      set({ listed: n });
-      await d.sleep(190);
-    }
-    await d.sleep(700);
-
-    // A card rings its mark; a mark lights its card.
-    await d.press("a-m7", { ax: 0.4 }, () => set({ lit: "m7", pulse: "m7" }));
-    await d.sleep(1500);
-    await d.press("a-m4", { ax: 0.4 }, () => set({ lit: "m4", pulse: "m4" }));
-    await d.sleep(1500);
-    await d.press("m9", { ax: 0.5 }, () => set({ lit: "m9", pulse: "m9" }));
-    await d.sleep(1900);
+    await d.sleep(600);
   };
 
   useTour(active, stage, cursor, script, () => set(FIRST), () => set(LAST), onDone);
 
-  // The sentence the reader screen marked keeps its mark from the start.
-  const marks = new Set(["m2", ...ALL.slice(0, s.listed)]);
-
   return (
     <TourStage stageRef={stage} label="Annotations">
-      <TourBar>
-        <span className="si-t-chip si-t-chip-line" style={{ gap: 7, padding: "2px 4px" }}>
-          <span
-            data-t="zoom-out"
-            style={{
-              display: "flex",
-              width: 17,
-              height: 17,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 9999,
-              background: s.pressed === "out" ? "#c67139" : "#f1ebe0",
-              color: s.pressed === "out" ? "#ffffff" : "#474238",
-              fontSize: 12,
-              lineHeight: 1,
-              transition: "background-color 140ms, color 140ms",
-            }}
-          >
-            −
-          </span>
-          <span style={{ minWidth: 26, textAlign: "center" }}>{LABELS[s.zoom]}</span>
-          <span
-            style={{
-              display: "flex",
-              width: 17,
-              height: 17,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 9999,
-              background: "#f1ebe0",
-              color: "#474238",
-              fontSize: 12,
-              lineHeight: 1,
-            }}
-          >
-            +
-          </span>
-        </span>
-      </TourBar>
-
-      {/* the document, on its canvas */}
-      <div style={{ position: "absolute", left: 0, top: 32, bottom: 0, width: 475, overflow: "hidden", background: "#ece4d6" }}>
-        <div
-          style={{
-            position: "absolute",
-            left: 14,
-            top: 12,
-            display: "flex",
-            gap: 16,
-            transformOrigin: "0 0",
-            transform: `scale(${ZOOMS[s.zoom]})`,
-            transition: "transform 820ms cubic-bezier(0.4, 0, 0.2, 1)",
-          }}
-        >
-          <div style={PAGE}>
-            <PaperPage page={1} marks={marks} pulse={s.pulse} />
-          </div>
-          <div style={PAGE}>
-            <PaperPage page={2} marks={marks} pulse={s.pulse} />
-          </div>
-        </div>
-      </div>
-
-      {/* the Annotations tab */}
       <div
+        className={`absolute top-0 left-0${s.far ? " si-t-camera" : ""}`}
         style={{
-          position: "absolute",
-          left: 475,
-          right: 0,
-          top: 32,
-          bottom: 0,
-          padding: "10px 10px 0 12px",
-          background: "#f7f2e9",
-          borderLeft: "1px solid #e8dfd0",
+          width: WIDE_W,
+          height: WIDE_H,
+          transformOrigin: "0 0",
+          transform: s.far ? `scale(${FAR})` : `translate(${-(LEFT - 130)}px, -230px) scale(1)`,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
-          <span style={{ fontWeight: 700, fontSize: 12, color: "#2e2b25" }}>Annotations</span>
-          <span style={{ borderRadius: 9999, background: "#e8dfd0", padding: "0 7px", fontSize: 9.5, fontWeight: 700, color: "#645c50" }}>
-            {Math.max(1, s.listed)}
-          </span>
-          <span style={{ marginLeft: "auto", color: "#82796a", fontSize: 10.5 }}>Notes</span>
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-          {ANNOTATIONS.slice(0, s.listed).map((a) => (
-            <KindCard
-              key={a.id}
-              kind={a.kind}
-              t={`a-${a.id}`}
-              color={kindColor(a)}
-              lit={s.lit === a.id}
-              head={
-                <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#474238", fontSize: 10 }}>
-                  {a.gist}
-                </span>
-              }
-            />
-          ))}
-        </div>
+        <Workspace tab="annotations" tray={<AnnotationsTray items={PAPER_ANNOTATIONS} open={s.pulse} />}>
+          <PaperArticle marks={ALL_MARKS} open={s.pulse} pulse={s.pulse} left={LEFT} width={COLUMN} scroll={SCROLL} />
+        </Workspace>
       </div>
-
       <TourCursor cursorRef={cursor} />
     </TourStage>
   );

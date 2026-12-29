@@ -1919,8 +1919,7 @@ table[data-head="shift"] > * > tr[data-head-row] > * {
 }
 
 /* The sign-in page's handwriting face (signin/page.tsx loads it as
-   --font-hand): Caveat, bold — the card's title, the line under the card,
-   and the beta notice. Latin only: Chinese takes the system's brush face. */
+   --font-hand): Caveat, bold — the beta notice. Latin only: Chinese takes the system's brush face. */
 .font-hand {
   font-family: var(--font-hand), "Kaiti SC", "STKaiti", "KaiTi", cursive;
   font-weight: 700;
@@ -2009,9 +2008,89 @@ html[data-signin-intro="on"] .si-after-intro {
   background-size: 26px 26px;
 }
 
-/* Sign-in card (signin/page.tsx) and the beta notice's card: a sheet of
-   paper on the off-white ground, held by a strip of tape at its top edge.
-   The reader deck's card (signin/reader-deck.tsx) stands the same way. */
+/* Sign-in card (signin/page.tsx): a plain card with a hairline edge and a
+   faint shadow. The reader deck's card (signin/reader-deck.tsx) stands the
+   same way beside it. */
+.si-card,
+.si-deck-card {
+  box-shadow:
+    0 0 0 1px rgba(32, 30, 29, 0.07),
+    0 10px 28px -18px rgba(92, 58, 26, 0.28);
+}
+/* The glow around the sign-in card on the first screen, from the moment the
+   page opens: a warm halo that breathes and a light that travels along the
+   card's edge. It fades once the visitor is in the card or has typed an
+   email. It is drawn over nothing in the card and takes no press. */
+@property --si-glow-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.si-glow::before,
+.si-glow::after {
+  content: "";
+  position: absolute;
+  border-radius: inherit;
+  pointer-events: none;
+  transition: opacity 500ms ease-out;
+}
+.si-glow::after {
+  inset: 0;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--clay-500) 45%, transparent),
+    0 0 26px 3px color-mix(in srgb, var(--clay-500) 46%, transparent),
+    0 0 76px 14px color-mix(in srgb, var(--clay-400) 42%, transparent);
+  animation: si-glow-breathe 3.2s ease-in-out infinite;
+}
+.si-glow::before {
+  inset: -2px;
+  padding: 2.5px;
+  border-radius: 22px;
+  background: conic-gradient(
+    from var(--si-glow-turn),
+    transparent 0deg 200deg,
+    var(--clay-400) 285deg,
+    #ffd9a8 325deg,
+    var(--clay-500) 345deg,
+    transparent 360deg
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  animation: si-glow-turn 5s linear infinite;
+}
+.si-glow:focus-within::before,
+.si-glow:focus-within::after,
+.si-glow:has(input:not(:placeholder-shown))::before,
+.si-glow:has(input:not(:placeholder-shown))::after {
+  opacity: 0;
+  animation: none;
+}
+@keyframes si-glow-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes si-glow-turn {
+  to {
+    --si-glow-turn: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .si-glow::before {
+    display: none;
+  }
+  .si-glow::after {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+/* The beta notice's card (signin/beta-notice.tsx): a sheet of paper held by
+   a strip of tape at its top edge. */
 .si-paper {
   background: linear-gradient(180deg, #fffdf8, #fdf8ee);
   box-shadow:
@@ -2019,16 +2098,34 @@ html[data-signin-intro="on"] .si-after-intro {
     0 30px 60px -28px rgba(92, 58, 26, 0.45),
     0 8px 20px -12px rgba(92, 58, 26, 0.25);
 }
+/* The card of a reader who came by an invitation's link: a clay border
+   that glows, so the place to sign in is found at once. */
+.si-invited {
+  box-shadow:
+    0 0 0 2px var(--color-clay, #c46a35),
+    0 0 0 7px rgba(196, 106, 53, 0.18),
+    0 0 44px 2px rgba(196, 106, 53, 0.45),
+    0 30px 60px -28px rgba(92, 58, 26, 0.45);
+  animation: si-invited-glow 2.2s ease-in-out infinite;
+}
+@keyframes si-invited-glow {
+  50% {
+    box-shadow:
+      0 0 0 2px var(--color-clay, #c46a35),
+      0 0 0 11px rgba(196, 106, 53, 0.1),
+      0 0 64px 8px rgba(196, 106, 53, 0.6),
+      0 30px 60px -28px rgba(92, 58, 26, 0.45);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .si-invited {
+    animation: none;
+  }
+}
 .si-tape {
   transform: translateX(-50%) rotate(-2.5deg);
   background: rgba(226, 196, 140, 0.78);
   box-shadow: 0 1px 3px rgba(92, 58, 26, 0.25);
-}
-.si-deck-card {
-  box-shadow:
-    0 0 0 1px rgba(32, 30, 29, 0.07),
-    0 30px 60px -28px rgba(92, 58, 26, 0.45),
-    0 8px 20px -12px rgba(92, 58, 26, 0.25);
 }
 
 /* The beta notice's bowing figure (signin/beta-notice.tsx): the figure
