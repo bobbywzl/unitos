@@ -333,6 +333,17 @@ function labelGutter(lines: Line[], left: number, width: number): number | null 
 }
 const besideGutter = (line: Line, gutter: number | null): boolean => gutter !== null && line.items.every((it) => it.x + it.w <= gutter + 1 || it.x >= gutter - 1);
 
+// Sentences in two columns under a head row are a table's cells, no page's
+// two columns of text: the head is one line of short cells between two
+// rules, and every cell under it opens where a head cell does (profile set
+// finding: a customer profile's "Area | Risk | Strength" over a sentence
+// of risk beside a sentence of strength read as paragraphs and half a
+// table).
+function underHead(lines: Line[], head: Line | null): boolean {
+  if (!head || head.cells.length < 2 || !head.cells.every((c) => c.text.trim().split(/\s+/).length <= 5)) return false;
+  return lines.every((l) => l.cells.every((c) => head.cells.some((h) => Math.abs(h.x - c.x) <= 4)));
+}
+
 // The regions a stack of same-width rules bounds: the bands between
 // consecutive rules, joined while they read as one table. A band that holds
 // a caption or prose ends a region (two tables stacked at one width with a
@@ -345,6 +356,8 @@ function stackRegions(rules: Rule[], x1: number, x2: number, items: Item[], colu
   const regions: Box[] = [];
   let top: number | null = null;
   let bottom: number | null = null;
+  // The open region's head: the one line of its first band.
+  let head: Line | null = null;
   const close = () => {
     if (top !== null && bottom !== null && bottom < top) regions.push({ x1, x2, y1: bottom, y2: top });
     top = null;
@@ -367,13 +380,16 @@ function stackRegions(rules: Rule[], x1: number, x2: number, items: Item[], colu
     const breaks =
       (prose.length > 0 && !(proseInRows(lines, prose) && prose.every(inside))) ||
       lines.some((l) => CAPTION_START_RE.test(l.text)) ||
-      isProseColumns(lines.filter((l) => l.cells.length >= 2), false) ||
+      (isProseColumns(lines.filter((l) => l.cells.length >= 2), false) && !underHead(lines, head)) ||
       proseHalves(lines, x1, x2, items, band);
     if (breaks) {
       close();
       continue;
     }
-    if (top === null) top = sorted[k].y1;
+    if (top === null) {
+      top = sorted[k].y1;
+      head = lines.length === 1 ? lines[0] : null;
+    }
     bottom = sorted[k + 1].y1;
     // A line alone at the band's foot, set larger than every other line of
     // the band, is the heading the rule under it underlines, not a row: a
@@ -1543,7 +1559,9 @@ function regionRowStarts(lines: Line[], cellsOf: Cell[][]): number[] {
     if (gap < pitch * 0.7 && !(full(cellsOf[k]) && full(cellsOf[k - 1]))) continue;
     const cells = cellsOf[k];
     const filled = cells.filter((c) => c.text.length > 0);
-    const lower = filled.every((c) => /^\p{Ll}/u.test(c.text));
+    // A wrapped line opens in lower case, after a mark no row opens on
+    // (".example" under "m.lindqvist@brightwater").
+    const lower = filled.every((c) => /^[.,;:)\]’”]?\p{Ll}/u.test(c.text));
     const above = cellsOf[k - 1];
     const goesOn =
       filled.length >= 2 &&
@@ -1551,7 +1569,27 @@ function regionRowStarts(lines: Line[], cellsOf: Cell[][]): number[] {
       cells.every((c, j) => c.text.length === 0 || ((above[j]?.text.trim().length ?? 0) > 0 && !/[.!?:;]["'”’)\]]?$/.test(above[j].text.trim()))) &&
       cells.some((c, j) => c.text.length > 0 && /\s|[-‐]$/.test(above[j]?.text.trim() ?? ""));
     const wrap = gap <= pitch * 1.3 && lower && (cells[0].text.length === 0 || goesOn);
-    if (!wrap) starts.push(k);
+    // A wrapped line that opens on a capital ("COO’s ear" under "… and has
+    // the"): the first column is empty, each of its cells goes on from a
+    // cell that ends no sentence, it stands at the lines' closest pitch,
+    // and the next row stands further off (profile set finding: a
+    // customer profile's rows of two sentences, padded apart, read the
+    // second line of "People" as a row of its own).
+    const tight = Math.min(...gaps);
+    const next = k + 1 < lines.length ? lines[k].y - lines[k + 1].y : Infinity;
+    // With words in the first column too ("Castellanos | Washington |
+    // scheduling" under "Jorge | Regional manager, | … | Champion of"),
+    // where most of the table's lines stand apart: its rows are padded,
+    // and the close lines are the wraps.
+    const padded = gaps.filter((g) => g <= tight * 1.1).length * 5 <= gaps.length * 3;
+    const under =
+      (cells[0].text.length === 0 || padded) &&
+      filled.length >= 1 &&
+      filled.every((c) => /\p{L}{2}/u.test(c.text) && !/\d/.test(c.text)) &&
+      cells.every((c, j) => c.text.length === 0 || (/\p{L}{2}/u.test(above[j]?.text ?? "") && !/[.!?:;]["'”’)\]]?$/.test(above[j].text.trim()))) &&
+      gap <= tight * 1.1 &&
+      next >= gap * 1.25;
+    if (!wrap && !under) starts.push(k);
   }
   return starts;
 }
