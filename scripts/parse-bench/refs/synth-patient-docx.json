@@ -1,0 +1,2151 @@
+{
+  "id": "synth-patient-docx",
+  "category": "report",
+  "source": {
+    "pdf": ".bench/synthetic/synth-patient-docx.pdf",
+    "docx": ".bench/synthetic/synth-patient-docx.docx"
+  },
+  "blocks": [
+    {
+      "kind": "title",
+      "spans": [
+        {
+          "text": "Patient Profile"
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Harbor Street Family Clinic · Printed 14 November 2026 · Sample record, not a real person"
+        }
+      ],
+      "align": "center",
+      "font": {
+        "shape": "sans",
+        "size": 13,
+        "color": "#595959"
+      }
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "1. Patient details"
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "rows": [
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Name",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Marisol Quintero-Vance"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Record number",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "HS-0048217"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Date of birth",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "3 March 1958 (68 years)"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Sex",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Female"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Primary clinician",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Dr. Anneke Solberg"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Insurance",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Lakeshore Mutual, plan B-2"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Phone",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "555-0142"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Emergency contact",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Teodor Vance (spouse), 555-0177"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Language",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Spanish, English"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Interpreter needed",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "No"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Allergies",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Penicillin (rash, 1994); sulfa drugs (hives, 2009); latex (contact dermatitis)"
+                }
+              ],
+              "colspan": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "2. Problem list"
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "caption": [
+        {
+          "text": "Table 1. Active and resolved problems"
+        }
+      ],
+      "rows": [
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Problem",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Code",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Onset",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Status",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Comment",
+                  "bold": true
+                }
+              ],
+              "header": true
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Active",
+                  "italic": true
+                }
+              ],
+              "colspan": 5
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Type 2 diabetes mellitus without complications"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "E11.9"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "June 2014"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Active"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "HbA1c above target since May 2026"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Essential hypertension"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "I10"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "February 2011"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Active"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Home readings average 138/84"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Chronic kidney disease, stage 3a"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "N18.31"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "October 2023"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Active"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "eGFR 52 to 58 over the last year"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Mixed hyperlipidemia"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "E78.2"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "February 2011"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Active"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "On a statin; LDL at target"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Osteoarthritis of the right knee"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "M17.11"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "August 2019"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Active"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Physical therapy finished in April 2026"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Resolved",
+                  "italic": true
+                }
+              ],
+              "colspan": 5
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Community-acquired pneumonia"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "J18.9"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "January 2025"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Resolved"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Treated as an outpatient; chest film clear in March 2025"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Iron deficiency anemia"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "D50.9"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "May 2022"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Resolved"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Ferritin normal since November 2022"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "3. Medications"
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "The list below was reconciled with the patient on 12 November 2026. She fills every prescription at Dockside Pharmacy and uses a weekly pill box."
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "caption": [
+        {
+          "text": "Table 2. Current medications"
+        }
+      ],
+      "rows": [
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Medication",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Dose",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Directions",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Started",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "For",
+                  "bold": true
+                }
+              ],
+              "header": true
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Metformin extended release"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "1,000 mg"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "One tablet twice a day with meals"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "June 2014"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Type 2 diabetes"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Empagliflozin"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "10 mg"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "One tablet each morning"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "November 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Type 2 diabetes; kidney protection"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Lisinopril"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "20 mg"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "One tablet each morning"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "March 2011"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Hypertension"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Amlodipine"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "5 mg"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "One tablet each evening"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "September 2024"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Hypertension"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Atorvastatin"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "40 mg"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "One tablet at bedtime"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "February 2011"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Hyperlipidemia"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Acetaminophen"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "500 mg"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "One or two tablets every 8 hours as needed, 3,000 mg a day at the most"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "August 2019"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Knee pain"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Stopped: ",
+          "bold": true
+        },
+        {
+          "text": "glipizide 5 mg (stopped 12 November 2026, two episodes of low blood sugar in October); ibuprofen (stopped October 2023, kidney disease)."
+        }
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "4. Laboratory results"
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Results outside the reference range are in bold, with H for high and L for low. All samples were drawn fasting."
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "caption": [
+        {
+          "text": "Table 3. Laboratory results, 2026"
+        }
+      ],
+      "rows": [
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Test",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Unit",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Reference range",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "12 Feb",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "20 May",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "5 Nov",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Flag",
+                  "bold": true
+                }
+              ],
+              "header": true
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Diabetes",
+                  "italic": true
+                }
+              ],
+              "colspan": 7
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Hemoglobin A1c"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "%"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "4.0 to 5.6"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "7.1"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "7.6"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "8.2",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "H",
+                  "bold": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Fasting glucose"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "mg/dL"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "70 to 99"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "132"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "148"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "167",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "H",
+                  "bold": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Kidney",
+                  "italic": true
+                }
+              ],
+              "colspan": 7
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Creatinine"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "mg/dL"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "0.50 to 1.10"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "1.08"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "1.12"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "1.15",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "H",
+                  "bold": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "eGFR"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "mL/min/1.73 m²"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "60 or more"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "58"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "55"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "52",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "L",
+                  "bold": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Urine albumin to creatinine"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "mg/g"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "under 30"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "41"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "56"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "74",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "H",
+                  "bold": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Potassium"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "mmol/L"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "3.5 to 5.1"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "4.4"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "4.6"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "4.7"
+                }
+              ]
+            },
+            {
+              "spans": []
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Lipids",
+                  "italic": true
+                }
+              ],
+              "colspan": 7
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "LDL cholesterol"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "mg/dL"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "under 100"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "84"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "79"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "81"
+                }
+              ]
+            },
+            {
+              "spans": []
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "HDL cholesterol"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "mg/dL"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "50 or more"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "47"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "49"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "46",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "L",
+                  "bold": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Triglycerides"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "mg/dL"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "under 150"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "162"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "171"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "188",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "H",
+                  "bold": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Blood count",
+                  "italic": true
+                }
+              ],
+              "colspan": 7
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Hemoglobin"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "g/dL"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "12.0 to 15.5"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "12.9"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "12.6"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "12.4"
+                }
+              ]
+            },
+            {
+              "spans": []
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Ferritin"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "ng/mL"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "15 to 150"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "48"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "44"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "51"
+                }
+              ]
+            },
+            {
+              "spans": []
+            }
+          ]
+        }
+      ],
+      "font": {
+        "shape": "sans",
+        "size": 9
+      }
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "5. Vital signs"
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "caption": [
+        {
+          "text": "Table 4. Vital signs by visit"
+        }
+      ],
+      "rows": [
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Visit",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Blood pressure (mmHg)",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Pulse (per min)",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Weight (kg)",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "BMI (kg/m²)",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "SpO₂ (%)",
+                  "bold": true
+                }
+              ],
+              "header": true
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "12 February 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "142/86"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "76"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "81.4"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "31.0"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "97"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "20 May 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "138/84"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "74"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "82.0"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "31.2"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "98"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "14 August 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "136/82"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "78"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "82.9"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "31.6"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "97"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "12 November 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "144/88"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "80"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "83.6"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "31.8"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "97"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "6. Visit notes"
+        }
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "spans": [
+        {
+          "text": "12 November 2026, follow-up visit"
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Reason for visit. ",
+          "bold": true
+        },
+        {
+          "text": "Follow-up of diabetes after the laboratory results of 5 November. The patient reports two episodes of shakiness and sweating before lunch in October; both went away after she drank juice. She has not checked her blood sugar at home since August because her meter broke."
+        }
+      ],
+      "spaceAfter": 6
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Examination. ",
+          "bold": true
+        },
+        {
+          "text": "Alert and comfortable. Heart sounds regular, no murmur. Lungs clear. No swelling of the ankles. Foot examination: skin intact, pulses present, sensation to the 10 g monofilament normal at all ten sites."
+        }
+      ],
+      "spaceAfter": 6
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Assessment. ",
+          "bold": true
+        },
+        {
+          "text": "Type 2 diabetes above target (HbA1c 8.2%, up from 7.1% in February) with likely low blood sugar from glipizide. Kidney function is falling slowly (eGFR 58, then 55, then 52) and the urine albumin is rising (41, then 56, then 74 mg/g). Blood pressure is above the target of 130/80."
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Plan. ",
+          "bold": true
+        },
+        {
+          "text": "Stop glipizide. Start empagliflozin 10 mg each morning, which lowers blood sugar without causing low blood sugar by itself and slows kidney disease. Explained the signs of a urinary or genital infection and asked her to drink enough water. New glucose meter prescribed. Repeat the kidney tests in 4 weeks."
+        }
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "spans": [
+        {
+          "text": "14 August 2026, routine visit"
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Reason for visit. ",
+          "bold": true
+        },
+        {
+          "text": "Routine three-month visit. The patient feels well. She walks 20 minutes on most days and finished physical therapy for the right knee in April; the knee hurts on stairs only."
+        }
+      ],
+      "spaceAfter": 6
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Assessment and plan. ",
+          "bold": true
+        },
+        {
+          "text": "Blood pressure 136/82 on lisinopril 20 mg and amlodipine 5 mg; no change. Asked for laboratory tests before the next visit. Influenza vaccine given in the left arm (lot FL-2291, expires June 2027). Referred to the eye clinic for the yearly retinal examination."
+        }
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "7. Care plan"
+        }
+      ]
+    },
+    {
+      "kind": "list",
+      "items": [
+        {
+          "depth": 0,
+          "marker": "1.",
+          "spans": [
+            {
+              "text": "Diabetes: ",
+              "bold": true
+            },
+            {
+              "text": "HbA1c under 7.5% by May 2027."
+            }
+          ]
+        },
+        {
+          "depth": 1,
+          "marker": "a.",
+          "spans": [
+            {
+              "text": "Check blood sugar before breakfast three days a week and write the result in the booklet."
+            }
+          ]
+        },
+        {
+          "depth": 1,
+          "marker": "b.",
+          "spans": [
+            {
+              "text": "Dietitian visit on 3 December 2026."
+            }
+          ]
+        },
+        {
+          "depth": 0,
+          "marker": "2.",
+          "spans": [
+            {
+              "text": "Kidney: ",
+              "bold": true
+            },
+            {
+              "text": "repeat creatinine, eGFR, and potassium on 10 December 2026; refer to the kidney clinic if eGFR falls under 45."
+            }
+          ]
+        },
+        {
+          "depth": 0,
+          "marker": "3.",
+          "spans": [
+            {
+              "text": "Blood pressure: ",
+              "bold": true
+            },
+            {
+              "text": "home readings twice a week; raise amlodipine to 10 mg if the average stays above 135/85 in January."
+            }
+          ]
+        },
+        {
+          "depth": 0,
+          "marker": "4.",
+          "spans": [
+            {
+              "text": "Prevention: ",
+              "bold": true
+            },
+            {
+              "text": "retinal examination due; pneumococcal vaccine due in 2027; colon screening done in 2024, next in 2034."
+            }
+          ]
+        }
+      ],
+      "itemSpace": 2,
+      "spaceAfter": 6
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Next visit: 10 December 2026 at 9:40 with Dr. Solberg. This sample record was written for testing and describes no real person.",
+          "italic": true
+        }
+      ]
+    }
+  ],
+  "furniture": [
+    "Marisol Quintero-Vance · HS-0048217",
+    "1",
+    "Harbor Street Family Clinic · Patient Profile",
+    "2",
+    "3"
+  ],
+  "fonts": {
+    "body": {
+      "shape": "sans",
+      "size": 10
+    },
+    "title": {
+      "shape": "sans",
+      "size": 22,
+      "color": "#2f5d3a"
+    },
+    "h1": {
+      "shape": "sans",
+      "size": 13,
+      "bold": true,
+      "color": "#2f5d3a"
+    },
+    "caption": {
+      "shape": "sans",
+      "size": 10
+    },
+    "h2": {
+      "shape": "sans",
+      "size": 11,
+      "bold": true,
+      "color": "#2f5d3a"
+    }
+  },
+  "license": "open",
+  "provenance": "generated",
+  "notes": "A made-up patient record. The details grid has no header row: a label cell beside its value, two pairs a row, and one value across three columns. The laboratory table names its groups in shaded rows across all seven columns and sets abnormal results in bold."
+}

@@ -24,17 +24,19 @@ import { renderHtml, withDrawn } from "./render-html";
 import { renderTex, texLooks } from "./render-tex";
 import { flatten, referenceBlocks, type Leaf, type LeafLook, type Renderer, type Spec } from "./spec";
 import { agreement } from "./specs/agreement";
+import { customer } from "./specs/customer";
 import { gdocs } from "./specs/gdocs";
 import { look } from "./specs/look";
 import { math } from "./specs/math";
 import { newsletter } from "./specs/newsletter";
 import { notes } from "./specs/notes";
 import { paper } from "./specs/paper";
+import { patient } from "./specs/patient";
 import { report } from "./specs/report";
 import { slides } from "./specs/slides";
 import { tables } from "./specs/tables";
 
-const SPECS: Spec[] = [notes, math, paper, tables, slides, agreement, report, gdocs, newsletter, look];
+const SPECS: Spec[] = [notes, math, paper, tables, slides, agreement, report, gdocs, newsletter, look, patient, customer];
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const OUT = ".bench/synthetic";
