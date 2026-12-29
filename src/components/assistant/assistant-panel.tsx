@@ -73,6 +73,7 @@ import { callFailure, callLine, failureLine, modelFetch, noReason } from "@/comp
 import { SEND_CLASS } from "@/components/assistant/decision-classes";
 import { KeptTextarea } from "@/components/kept-field";
 import { AnswerMarkdown } from "@/components/assistant/answer-markdown";
+import { AnswerFold } from "@/components/assistant/answer-fold";
 import { ExtractAskCard } from "@/components/assistant/extract-ask";
 
 type Task = "contradictions" | "gaps" | "unsourced";
@@ -2154,7 +2155,9 @@ function AssistantPanelBody({
                     <div {...{ [ANSWER_MARK]: "" }}>
                       {/* An older answer may still carry its actions block:
                           the reader never sees the JSON (SPEC.md §7). */}
-                      <AnswerMarkdown>{splitActionsFence(turn.content).text}</AnswerMarkdown>
+                      <AnswerFold key={turn.content.slice(0, 40)}>
+                        <AnswerMarkdown>{splitActionsFence(turn.content).text}</AnswerMarkdown>
+                      </AnswerFold>
                     </div>
                     {/* The plan the answer came with: the count, and the way
                         back to the plan card once it was closed. */}

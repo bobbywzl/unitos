@@ -5,6 +5,7 @@ import { useCollab } from "@/components/collab/collab-context";
 import { BoltIcon, SparkleIcon, StopIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { Markdown } from "@/components/markdown";
+import { AnswerFold } from "@/components/assistant/answer-fold";
 import {
   IngestProgress,
   advanceIngestSteps,
@@ -551,7 +552,11 @@ export function StitchBox({
       </p>
     ) : (
       <div key={i} className="flex max-w-[92%] flex-col gap-1.5 text-[14px] text-sand-800">
-        {turn.content && <Markdown>{turn.content}</Markdown>}
+        {turn.content && (
+          <AnswerFold key={turn.content.slice(0, 40)}>
+            <Markdown>{turn.content}</Markdown>
+          </AnswerFold>
+        )}
         {turn.data?.structure && (turn.data.structure.undone || hasStep(turn.data.structure.undoId)) && (
           <TurnUndo
             undone={turn.data.structure.undone === true}
@@ -876,7 +881,11 @@ export function StitchBox({
               </p>
             ) : (
               <div key={i} className="flex max-w-[92%] flex-col gap-1.5 text-[14px] text-sand-800">
-                {turn.content && <Markdown>{turn.content}</Markdown>}
+                {turn.content && (
+          <AnswerFold key={turn.content.slice(0, 40)}>
+            <Markdown>{turn.content}</Markdown>
+          </AnswerFold>
+        )}
                 {turn.data?.result && (
                   <ResultLine
                     result={turn.data.result}
