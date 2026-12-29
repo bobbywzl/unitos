@@ -32,7 +32,7 @@ export const en = {
   projectActions: "Project actions",
   notes: "Notes",
   rename: "Rename",
-  // Offline copy (SPEC.md §17, Unitos Ultra): the menu item, the card's badge
+  // Offline copy (SPEC.md §17): the menu item, the card's badge
   saveOffline: "Save for offline",
   removeOffline: "Remove offline copy",
   savingOffline: "Saving for offline…",

@@ -15,20 +15,20 @@ export const en = {
   // What each tier holds (TIERS.md). The plan page lists six lines per
   // tier; the order page lists the first four of Unitos Premium and the
   // first line and the two short lines of Unitos Ultra.
-  premiumFeature1: "Reading, notes, anchoring, export",
+  premiumFeature1: "Reading, notes, anchoring, export, Save for offline",
   premiumFeature2: "Documents: PDF, web page, image, video, audio",
   premiumFeature3: "AI: derivations, assistant, extract, glossary, conversion",
   premiumFeature4: "Sharing and collaboration",
   premiumFeature5: "Extract: a set number of runs per document",
-  premiumFeature6: "Annotations up to the included allowance · standard storage · images up to 25 MB in notes",
+  premiumFeature6: "Annotations up to the included allowance · standard storage · images up to 25 MB in notes · offline audio for 2 documents a month",
   ultraFeature1: "Everything in Unitos Premium",
   ultraFeature2: "Visualize: the selection as a picture — a diagram, a drawing, or a short animation",
   ultraFeature3:
     "Tool conversations: continue a Simplify, Analyze, or Visualize card into a conversation",
-  ultraFeature4: "Offline copies: a project's pages and images kept in the browser, so it opens without a network",
+  ultraFeature4: "Offline audio: Read aloud with no network, for 7 documents a month",
   ultraFeature5: "2× the Extract runs, and unlimited annotations",
   ultraFeature6: "5× the storage space",
-  ultraShort2: "Visualize, Tool conversations, offline copies",
+  ultraShort2: "Visualize, Tool conversations, offline audio for 7 documents a month",
   ultraShort3: "2× the runs, unlimited annotations, 5× the storage",
   // The price line: "{price} / month", "{price} / 3 months".
   priceInterval: "{price} / {interval}",
