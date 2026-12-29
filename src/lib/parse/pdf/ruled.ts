@@ -357,8 +357,16 @@ function stackRegions(rules: Rule[], x1: number, x2: number, items: Item[], colu
     // began) stands right of the gutter.
     const inset = Math.min(...lines.map((l) => l.x));
     const gutter = labelGutter(lines, x1, x2 - x1) ?? (inset >= x1 + (x2 - x1) * 0.15 && inset <= x1 + (x2 - x1) * 0.35 ? inset - 1 : null);
+    const prose = lines.filter((l) => isProseLine(l, x2 - x1, columns) && !besideGutter(l, gutter));
+    // A note in a table's cell stands between the ends of its rules: prose
+    // that runs on past them is the page's (parse loop finding:
+    // Microsoft's 10-Q underlines the columns of two statements at one
+    // width, and the paragraph and the heading between the statements
+    // joined them in one table).
+    const inside = (l: Line) => !items.some((it) => Math.abs(it.y - l.y) < l.size * 0.5 && (it.x < x1 - 2 || it.x + it.w > x2 + 2));
     const breaks =
-      lines.some((l) => (isProseLine(l, x2 - x1, columns) && !besideGutter(l, gutter)) || CAPTION_START_RE.test(l.text)) ||
+      (prose.length > 0 && !(proseInRows(lines, prose) && prose.every(inside))) ||
+      lines.some((l) => CAPTION_START_RE.test(l.text)) ||
       isProseColumns(lines.filter((l) => l.cells.length >= 2), false) ||
       proseHalves(lines, x1, x2, items, band);
     if (breaks) {
@@ -472,34 +480,93 @@ function slices(box: Box, lines: Line[], items: Item[]): boolean {
     const close = left.some((it) => it.x + it.w > box.x1 - l.size) || right.some((it) => it.x < box.x2 + l.size);
     return (left.length > 0 && right.length > 0) || close;
   });
-  return on.length * 2 > lines.length;
+  if (on.length * 2 > lines.length) return true;
+  // The label column and the first column of values under one rule: its
+  // rows of two cells or more run on to the other values, past the rule's
+  // end (parse loop finding: Microsoft's 10-Q rules a total from the
+  // labels to the end of the first year's column, and the statement's
+  // left half read as a table, the other years as paragraphs).
+  const rows = lines.filter((l) => l.cells.length >= 2);
+  const past = rows.filter((l) => items.some((it) => Math.abs(it.y - l.y) < l.size * 0.5 && it.x > box.x2 + 2 && /\d/.test(it.str)));
+  return rows.length >= 2 && past.length * 2 > rows.length;
 }
 
-// The lines that set a region's columns: every line but a label alone
-// between two of the region's rules, one phrase across the table (a
-// group's name over its rows: "Joint Returns" between two rules, over the
-// brackets of joint returns). A label crosses the gutters its rows leave
-// open, and three of them in a table of twenty lines closed every gutter
-// (heavy set finding: CRS RL34498's tables of tax brackets, Word's
+// The lines of a region that stand across its columns: a label alone
+// between two of the region's rules, one phrase across the table (a group's
+// name over its rows: "Joint Returns" between two rules, over the brackets
+// of joint returns), and a line of prose (a note of two lines under a
+// row's label, in a merged cell). A label crosses the gutters its rows
+// leave open, and three of them in a table of twenty lines closed every
+// gutter (heavy set finding: CRS RL34498's tables of tax brackets, Word's
 // horizontal rules alone, read as paragraphs and pieces of tables).
-function columnLines(lines: Line[], rules: Rule[]): Line[] {
-  if (rules.length === 0) return lines;
+// A line of prose beside the gutter of a column of labels is a row's cells
+// (labelGutter), no note across them.
+function acrossLines(lines: Line[], rules: Rule[], width: number, columns: Rule[], all: Line[] = lines): Set<Line> {
+  const gutter = all.length > 0 ? labelGutter(all, Math.min(...all.map((l) => l.x)), width) : null;
   const ys = rules.map((r) => r.y1);
   const alone = (l: Line) => {
-    // A label is words: an amount alone between two rules is a total.
     // The region's first line is its head, and a head's phrases stand
     // apart over their columns (parse bench finding: langsci 385's Table
     // 1, "Armenian letter  Adjarian's transcription  IPA letter" alone
     // over its \cmidrules; without the head the letters under it set nine
     // columns of one letter, and the region read as no table).
-    if (l === lines[0] || l.cells.length !== 1 || !/\p{L}{3,}/u.test(l.text) || phrasesOf(l).length !== 1) return false;
+    // A label is words: an amount alone between two rules is a total.
+    if (ys.length === 0 || l === lines[0] || l.cells.length !== 1 || !/\p{L}{3,}/u.test(l.text) || phrasesOf(l).length !== 1) return false;
     const above = Math.min(...ys.filter((y) => y > l.y), Infinity);
     const below = Math.max(...ys.filter((y) => y <= l.y), -Infinity);
     if (above === Infinity && below === -Infinity) return false;
     return !lines.some((o) => o !== l && o.y < above && o.y >= below);
   };
-  const kept = lines.filter((l) => !alone(l));
+  // A note opens at the table's left edge, under its row's label: prose
+  // that opens further in is a cell of a later column (parse bench
+  // finding: NIST AI 100-1's continued tables open on subcategories with
+  // no category beside them).
+  const left = Math.min(...lines.map((l) => l.x));
+  const across = new Set(lines.filter((l) => alone(l) || (isProseLine(l, width, columns) && !besideGutter(l, gutter) && l.x <= left + l.size * 2)));
+  // The last line of a note, shorter than prose, under its other lines.
+  lines.forEach((l, k) => {
+    const prev = lines[k - 1];
+    if (prev && across.has(prev) && !alone(prev) && l.cells.length === 1 && Math.abs(l.x - prev.x) <= 2 && prev.y - l.y < l.size * 1.45) across.add(l);
+  });
+  return across;
+}
+
+// The lines that set a region's columns: every line but those across them.
+function columnLines(lines: Line[], rules: Rule[], width = Infinity, columns: Rule[] = []): Line[] {
+  const across = acrossLines(lines, rules, width, columns);
+  const kept = lines.filter((l) => !across.has(l));
   return kept.length >= 2 ? kept : lines;
+}
+
+// Prose in a band or a region of a table: lines of prose beside rows, a
+// row of two cells or more for every two of them at the least (a merged
+// cell's note under its row's label and over the rows it speaks of: CRS
+// RL34498's "Personal exemption began to phase out at a rate of 2% …"
+// over "Joint | $313,800"). A page's text between its head rule and its
+// foot rule holds far more prose than rows.
+// The note stands over the rows it speaks of: the last line is a row, and
+// a row's cells are short (a justified line of prose parts in two cells at
+// a wide gap; parse loop finding: Microsoft's 10-Q sets two paragraphs
+// between a table's last rule and the page's foot rule, and they joined
+// the table over them).
+function proseInRows(lines: Line[], prose: Line[]): boolean {
+  const row = (l: Line) => l.cells.length >= 2 && !prose.includes(l) && l.cells.every((c) => c.text.trim().split(/\s+/).length <= 8);
+  const rows = lines.filter(row).length;
+  const last = lines[lines.length - 1];
+  // And under its row's label: a band that opens with prose is text
+  // between two tables.
+  // And close under it, at the lines' own pitch: a paragraph under a table
+  // stands a paragraph's gap off its last row (parse loop finding:
+  // Microsoft's 10-Q sets "All repurchases were made using cash
+  // resources. …" under one table and over the next, both between rules
+  // of one width, and the two tables and the paragraph read as one).
+  const gaps = lines.slice(1).map((l, k) => lines[k].y - l.y).sort((a, b) => a - b);
+  const pitch = gaps[Math.floor(gaps.length / 2)] ?? 0;
+  const close = prose.every((l) => {
+    const above = lines[lines.indexOf(l) - 1];
+    return above !== undefined && above.y - l.y < Math.max(Math.max(l.size, above.size) * 1.6, pitch * 1.3);
+  });
+  return prose.length > 0 && rows >= 2 && prose.length <= rows * 2 && last !== undefined && row(last) && !prose.includes(lines[0]) && close;
 }
 
 // A rule region is a table when its lines split into two columns or more and
@@ -522,8 +589,15 @@ function isTableRegion(lines: Line[], width: number, columns: Rule[], rules: Rul
     rules.some((r) => r.y1 < head.yMin && r.y1 > next.yMax && r.x1 <= head.x + 2 && r.x2 >= head.xEnd - 2);
   if (!headed && lines.filter((l) => isMonoLine(l)).length * 2 > lines.length) return false;
   const gutter = labelGutter(lines, Math.min(...lines.map((l) => l.x)), width);
-  if (lines.some((l) => isProseLine(l, width, columns) && !besideGutter(l, gutter))) return false;
-  const separators = columnSeparators(columnLines(lines, rules));
+  const prose = lines.filter((l) => isProseLine(l, width, columns) && !besideGutter(l, gutter));
+  if (prose.length > 0 && !proseInRows(lines, prose)) return false;
+  // A column of amounts under its currency signs is one column: the rules
+  // a statement draws under one column's totals bound no table (heavy set
+  // finding: Intel's 10-Q underlines each total of its last column, and
+  // the column, "$ | 104,471" down to "$ | 99,885", read as a table of
+  // its own beside the statement).
+  const scanned = columnLines(lines, rules, width, columns);
+  const separators = withoutSignColumns(scanned, columnSeparators(scanned));
   if (separators.length === 0) return false;
   const multi = lines.filter((l) => new Set(l.items.map((it) => columnAt(it.x + it.w / 2, separators))).size >= 2);
   if (multi.length < 2) return false;
@@ -1048,6 +1122,15 @@ function tableOfRegion(region: TableRegion, page: number): Segment {
   const headerRule = cmid !== undefined && (fullRule === undefined || (cmid > fullRule && rowRuled)) ? cmid : (fullRule ?? under);
   let head = headerRule === undefined ? [] : phrased.filter((l) => l.y > headerRule);
   let body = headerRule === undefined ? phrased : phrased.filter((l) => l.y < headerRule);
+  // A table ruled between its groups of rows has no head over its first
+  // rule when the lines over it are rows, a row's pitch apart: its first
+  // group (heavy set finding: CRS RL34498's "Personal Exemption: | $4,050"
+  // over a note and three rows, all over the table's first inner rule,
+  // read as one head row).
+  if (rowRuled && headerRule === fullRule && head.some((l, k) => k > 0 && head[k - 1].y - l.y >= Math.max(l.size, head[k - 1].size) * 1.45)) {
+    head = [];
+    body = phrased;
+  }
   // With no rule under the head, the lines at the top with no words in the
   // first column are the column heads (a statement's year head and its
   // years over the amounts: the 10-K's income statement, p. 54).
@@ -1094,7 +1177,9 @@ function tableOfRegion(region: TableRegion, page: number): Segment {
   // Policy / manipulation suites" over "CALVIN [101] | 2021 | RA-L …"
   // joined its Benchmark and Year columns).
   const heads = headGroups.at(-1) ?? [];
-  const lined = columnLines(body.length >= 2 ? body : phrased, region.rules);
+  const wide = acrossLines(body, region.rules, width, drawn, region.lines);
+  if (body.length - wide.size < 2) wide.clear();
+  const lined = body.length >= 2 ? body.filter((l) => !wide.has(l)) : phrased;
   const rowsOnly = body.filter((l) => phrasesOf(l).length >= 3 || l.x > region.box.x1 + l.size * 2);
   const byRows = rowsOnly.filter((l) => phrasesOf(l).length >= 3).length >= 2;
   const scan = byRows && columnSeparators(rowsOnly, heads).length > columnSeparators(lined, heads).length ? rowsOnly : lined;
@@ -1122,7 +1207,10 @@ function tableOfRegion(region: TableRegion, page: number): Segment {
   if (body.length > 0) {
     built.push(...body);
     fractionCells(body, separators, region.drawing.rules);
-    let cellsOf = body.map((line) => cellsBySeparators(line, separators));
+    // A line across the columns is one cell, a row of its own beside the
+    // rows over and under it.
+    const cellsAt = (line: Line) => (wide.has(line) ? [...cellsBySeparators(line, []), ...separators.map(() => ({ x: 0, text: "", runs: [] }))] : cellsBySeparators(line, separators));
+    let cellsOf = body.map(cellsAt);
     // Full rules between the body's lines are the rows' edges too (a
     // table whose rows are ruled in full and whose columns are not:
     // langsci 385's Table 6 read a two-line label's second line as a
@@ -1130,7 +1218,8 @@ function tableOfRegion(region: TableRegion, page: number): Segment {
     const inner = full.filter((y) => y < body[0].y && y > body[body.length - 1].y);
     const starts0 =
       oneRow(body, cellsOf, region, drawn) ? [0] : ((drawn.length > 0 ? ruledRowStarts(body, cellsOf, [...full, ...pieceEnds(drawn, region.box)]) : inner.length > 0 ? ruledRowStarts(body, cellsOf, inner) : null) ?? regionRowStarts(body, cellsOf));
-    const starts = stackedFormulas(body, starts0, separators, stacked);
+    const starts1 = wide.size === 0 ? starts0 : [...new Set([...starts0, ...body.flatMap((l, k) => (k > 0 && wide.has(l) !== wide.has(body[k - 1]) ? [k] : []))])].sort((a, b) => a - b);
+    const starts = stackedFormulas(body, starts1, separators, stacked);
     // A stack that fails as one formula reads line by line, each line's
     // own formula, before the cells are built from the lines (parse loop
     // finding: the probability cheatsheet's table of distributions sets a
@@ -1142,10 +1231,14 @@ function tableOfRegion(region: TableRegion, page: number): Segment {
       resolveZones(built, region.drawing);
       for (const [it, zone] of stacked) if (it.zone && !it.zone.ok) it.zone = zone;
     }
-    if (starts !== starts0) cellsOf = body.map((line) => cellsBySeparators(line, separators));
+    if (starts !== starts1) cellsOf = body.map(cellsAt);
     const bodyRows = rowsOf(cellsOf, starts, columnCount);
     spanValues(bodyRows, body, starts, separators, ruledAt);
     keepRowPitch(bodyRows, body, starts);
+    starts.forEach((k, r) => {
+      const end = starts[r + 1] ?? body.length;
+      if (wide.has(body[k]) && body.slice(k, end).every((l) => wide.has(l)) && bodyRows[r]) bodyRows[r].cells = [{ ...(bodyRows[r].cells.find((c) => c.text.length > 0) ?? bodyRows[r].cells[0]), colspan: columnCount, rowspan: undefined }];
+    });
     rows.push(...spanCenteredLabels(bodyRows, starts.map((k) => body[k].y), full));
   }
   return segment(rows, headerRows || (rows.length > 1 && boldHeaderRows(rows) > 0 ? 1 : 0), bounds);
