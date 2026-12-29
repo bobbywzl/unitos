@@ -585,6 +585,103 @@ function proseInRows(lines: Line[], prose: Line[]): boolean {
   return prose.length > 0 && rows >= 2 && prose.length <= rows * 2 && last !== undefined && row(last) && !prose.includes(lines[0]) && close;
 }
 
+// A table between a page's head rule and foot rule ends at its last row:
+// the lines of one cell under it, past a rule drawn under the row (a
+// total's underline) or a gap of two lines' pitch, are the page's (parse
+// loop finding: Microsoft's balance sheet stands between the page's two
+// rules, and "Refer to accompanying notes." and the page number read as
+// its last two rows).
+function withoutTail(region: TableRegion): TableRegion {
+  const lines = [...region.lines].sort((a, b) => b.y - a.y);
+  let last = lines.length - 1;
+  while (last >= 0 && lines[last].cells.length < 2) last--;
+  if (last < 2 || last === lines.length - 1) return region;
+  const row = lines[last];
+  const tail = lines[last + 1];
+  const gaps = lines.slice(1, last + 1).map((l, k) => lines[k].y - l.y).sort((a, b) => a - b);
+  const pitch = gaps[Math.floor(gaps.length / 2)] ?? row.size;
+  const ruled = region.drawing.rules.some((r) => r.dir === "h" && r.x2 - r.x1 >= 20 && r.x1 >= region.box.x1 - 3 && r.x2 <= region.box.x2 + 3 && r.y1 < row.y && r.y1 > tail.y + tail.size * 0.5);
+  if (!ruled && row.y - tail.y < pitch * 2) return region;
+  const y1 = (row.y + tail.y + tail.size) / 2;
+  const box = { ...region.box, y1 };
+  const items = region.items.filter((it) => it.y >= y1);
+  return { ...region, box, items, lines: lines.slice(0, last + 1), rules: region.rules.filter((r) => r.y1 > y1) };
+}
+
+// A statement's spare columns: a column no row fills goes, and a column
+// that holds currency signs alone joins the amounts right of it ("$" set
+// at the column's left edge, far from "26,562" at its right). Only where
+// no cell spans but a row's one cell across the table (parse loop
+// finding: Microsoft's balance sheet read five columns, one empty and one
+// of two dollar signs, for its labels and two dates).
+function withoutSpareColumns(rows: TableRow[], bounds: number[]): { rows: TableRow[]; bounds: number[] } {
+  const count = bounds.length - 1;
+  // Each row's cell at each column: a cell that spans columns stands at
+  // its first, and covers the rest.
+  const grid = rows.map((row) => {
+    const at: (TableCell | "covered")[] = [];
+    for (const cell of row.cells) {
+      at.push(cell);
+      for (let k = 1; k < (cell.colspan ?? 1); k++) at.push("covered");
+    }
+    return at;
+  });
+  if (count < 3 || rows.length < 3 || grid.some((at) => at.length !== count) || rows.some((row) => row.cells.some((c) => (c.rowspan ?? 1) > 1))) return { rows, bounds };
+  const text = (cell: TableCell | "covered") => (cell === "covered" ? "" : cell.text.trim());
+  const empty = (c: number) => grid.every((at) => text(at[c]) === "");
+  const signs = (c: number) =>
+    c + 1 < count &&
+    !empty(c) &&
+    grid.every((at) => {
+      const next = at[c + 1];
+      return text(at[c]) === "" || (/^[$€£¥]$/.test(text(at[c])) && next !== "covered" && !next.paragraphs && (at[c] as TableCell).colspan === undefined);
+    }) &&
+    grid.some((at) => /\d/.test(text(at[c + 1])));
+  // Two columns side by side that no row fills together are one column,
+  // its cells set in at two depths (CRS RL34498's "Then, tax is:" opens
+  // left of the amounts under it, and read as a column of its own).
+  const halves = (c: number) =>
+    c + 1 < count &&
+    rows.length >= 6 &&
+    !empty(c) &&
+    !empty(c + 1) &&
+    grid.every((at) => at[c] === "covered" || (at[c].colspan === undefined && (text(at[c]) === "" || (at[c + 1] !== "covered" && text(at[c + 1]) === "")))) &&
+    grid.filter((at) => text(at[c]) !== "").length * 4 <= rows.length;
+  const drop = Array.from({ length: count }, (_, c) => c > 0 && (empty(c) || signs(c) || halves(c)));
+  // One column joins the next at a time.
+  drop.forEach((d, c) => {
+    if (d && c > 0 && drop[c - 1] && !empty(c - 1) && !empty(c)) drop[c] = false;
+  });
+  if (!drop.some(Boolean) || count - drop.filter(Boolean).length < 2) return { rows, bounds };
+  const out = rows.map((row, r) => {
+    const at = grid[r].map((cell) => (cell === "covered" ? cell : { ...cell }));
+    for (let c = 0; c < count; c++) {
+      if (!drop[c]) continue;
+      const cell = at[c];
+      if (cell === "covered") {
+        // The cell that covers the column spans one column fewer.
+        let k = c - 1;
+        while (at[k] === "covered") k--;
+        const owner = at[k] as TableCell;
+        owner.colspan = (owner.colspan ?? 1) - 1 > 1 ? (owner.colspan ?? 1) - 1 : undefined;
+        continue;
+      }
+      const sign = cell.text.trim();
+      const next = at[c + 1];
+      if (sign !== "" && next !== undefined && next !== "covered") {
+        const shift = sign.length + 1;
+        at[c + 1] = next.text.trim() === "" ? { ...cell } : { ...next, text: `${sign} ${next.text}`, runs: next.runs.map((run) => ({ ...run, start: run.start + shift, end: run.end + shift })) };
+      } else if ((cell.colspan ?? 1) > 1 && next === "covered") {
+        // An empty cell that spans on: the span starts one column later.
+        at[c + 1] = { ...cell, colspan: (cell.colspan ?? 1) - 1 > 1 ? (cell.colspan ?? 1) - 1 : undefined };
+      }
+    }
+    return { ...row, cells: at.filter((cell, c): cell is TableCell => !drop[c] && cell !== "covered") };
+  });
+  const gone = new Set(drop.flatMap((d, c) => (d ? [c === count - 1 ? c : c + 1] : [])));
+  return { rows: out, bounds: bounds.filter((_, k) => !gone.has(k)) };
+}
+
 // A rule region is a table when its lines split into two columns or more and
 // two rows or more carry cells in two of them. A listing's frame, a figure's
 // box around one label, a region of prose, and a plot's frame are not.
@@ -868,7 +965,7 @@ function findRuledTables(all: Item[], page: PageDrawing, pageWidth: number, page
       const lines = buildLines(inside, 0);
       const inner = rules.filter((r) => r.y1 < box.y2 - 1 && r.y1 > box.y1 + 1 && r.x1 >= box.x1 - 3 && r.x2 <= box.x2 + 3);
       if ((!isTableRegion(lines, box.x2 - box.x1, columns, inner) && !continuedTail(box, lines, items)) || slices(box, lines, items) || framedMath(box, inside, columns)) continue;
-      const region = { box, items: inside, lines, grid: null, rules: inner, drawing };
+      const region = withoutTail({ box, items: inside, lines, grid: null, rules: inner, drawing });
       // The rules drawn between its columns are the table's, no chart's
       // (PLOS's tables rule every cell apart: forty rules read as a plot).
       const ruledXs = [...new Set(columnRules(region).map((r) => r.x1))];
@@ -1135,7 +1232,14 @@ function tableOfRegion(region: TableRegion, page: number): Segment {
     .sort((a, b) => b - a)[0];
   const fullRule = full.find((y) => phrased.some((l) => l.y > y) && phrased.filter((l) => l.y < y).length >= 2);
   const rowRuled = full.filter((y) => phrased.some((l) => l.y > y) && phrased.some((l) => l.y < y)).length >= 2;
-  const headerRule = cmid !== undefined && (fullRule === undefined || (cmid > fullRule && rowRuled)) ? cmid : (fullRule ?? under);
+  const headerRule0 = cmid !== undefined && (fullRule === undefined || (cmid > fullRule && rowRuled)) ? cmid : (fullRule ?? under);
+  // A rule under a column's total is no rule under the head: the lines
+  // over it are rows, a label beside its amounts on three of them or more
+  // (parse loop finding: Microsoft's balance sheet rules nothing under its
+  // dates, and the first rule, under the total of current assets, made
+  // head rows of every asset over it, fused in two rows).
+  const amountRow = (l: Line) => l.cells.length >= 2 && /\p{L}{3}/u.test(l.cells[0].text) && l.cells.slice(1).some((c) => /^[($€£\s]*\d[\d,.]*\)?%?$/.test(c.text.trim()) && /\d{3}|[.,]\d/.test(c.text));
+  const headerRule = headerRule0 !== undefined && headerRule0 !== fullRule && phrased.filter((l) => l.y > headerRule0 && amountRow(l)).length >= 3 ? undefined : headerRule0;
   let head = headerRule === undefined ? [] : phrased.filter((l) => l.y > headerRule);
   let body = headerRule === undefined ? phrased : phrased.filter((l) => l.y < headerRule);
   // A table ruled between its groups of rows has no head over its first
@@ -1225,7 +1329,28 @@ function tableOfRegion(region: TableRegion, page: number): Segment {
     fractionCells(body, separators, region.drawing.rules);
     // A line across the columns is one cell, a row of its own beside the
     // rows over and under it.
-    const cellsAt = (line: Line) => (wide.has(line) ? [...cellsBySeparators(line, []), ...separators.map(() => ({ x: 0, text: "", runs: [] }))] : cellsBySeparators(line, separators));
+    // A label that runs on through the columns its row leaves empty is one
+    // cell: its words stand a word space apart past the first separator,
+    // up to the gap before the row's amounts (parse loop finding:
+    // Microsoft's balance sheet, "Accounts receivable, net of allowance
+    // for doubtful accounts of $495 and $633 | 37,420 | 44,261", cut its
+    // label in four cells at the columns of the dollar signs).
+    const runsOn = (line: Line): Cell[] | null => {
+      const second = line.cells[1];
+      if (!second || separators.length === 0 || line.cells[0].text.trim().split(/\s+/).length < 4) return null;
+      const label = line.items.filter((it) => it.x < second.x - 0.5);
+      if (!label.some((it) => it.x + it.w / 2 > separators[0])) return null;
+      const rest = cellsBySeparators({ ...line, items: line.items.filter((it) => !label.includes(it)) }, separators);
+      if (rest.slice(0, columnAt(second.x, separators)).some((c) => c.text.length > 0)) return null;
+      return [cellsBySeparators({ ...line, items: label }, [])[0], ...rest.slice(1)];
+    };
+    const ranOn = new Set<Line>();
+    const labelled = (line: Line) => {
+      const cells = runsOn(line);
+      if (cells) ranOn.add(line);
+      return cells;
+    };
+    const cellsAt = (line: Line) => (wide.has(line) ? [...cellsBySeparators(line, []), ...separators.map(() => ({ x: 0, text: "", runs: [] }))] : (labelled(line) ?? cellsBySeparators(line, separators)));
     let cellsOf = body.map(cellsAt);
     // Full rules between the body's lines are the rows' edges too (a
     // table whose rows are ruled in full and whose columns are not:
@@ -1249,7 +1374,7 @@ function tableOfRegion(region: TableRegion, page: number): Segment {
     }
     if (starts !== starts1) cellsOf = body.map(cellsAt);
     const bodyRows = rowsOf(cellsOf, starts, columnCount);
-    spanValues(bodyRows, body, starts, separators, ruledAt);
+    spanValues(bodyRows, body, starts, separators, ruledAt, ranOn);
     keepRowPitch(bodyRows, body, starts);
     starts.forEach((k, r) => {
       const end = starts[r + 1] ?? body.length;
@@ -1257,7 +1382,8 @@ function tableOfRegion(region: TableRegion, page: number): Segment {
     });
     rows.push(...spanCenteredLabels(bodyRows, starts.map((k) => body[k].y), full));
   }
-  return segment(rows, headerRows || (rows.length > 1 && boldHeaderRows(rows) > 0 ? 1 : 0), bounds);
+  const kept = withoutSpareColumns(rows, bounds);
+  return segment(kept.rows, headerRows || (kept.rows.length > 1 && boldHeaderRows(kept.rows) > 0 ? 1 : 0), kept.bounds);
 }
 
 // A cell whose glyphs stand on two baselines with a rule drawn between
@@ -1424,9 +1550,11 @@ function headSeparators(head: Line[], body: Line[], separators: number[], box: B
 // phrase with a fifth of it or more on each side of a column's edge ("3.3 ·
 // 10^18" under both of Table 2's cost columns, arXiv 1706.03762). Its row is
 // read again without the edges it crosses. starts: each row's first line.
-function spanValues(rows: TableRow[], lines: Line[], starts: number[], separators: number[], ruled: number[] = []) {
+function spanValues(rows: TableRow[], lines: Line[], starts: number[], separators: number[], ruled: number[] = [], labels = new Set<Line>()) {
   rows.forEach((row, r) => {
     const rowLines = lines.slice(starts[r], starts[r + 1] ?? lines.length);
+    // A label that runs on through empty columns is the first cell whole.
+    if (rowLines.some((l) => labels.has(l))) return;
     // A column rule drawn is never crossed: the values on its sides are two.
     const crossed = new Set(
       rowLines
