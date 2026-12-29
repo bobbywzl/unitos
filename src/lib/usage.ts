@@ -73,6 +73,10 @@ const MODEL_PRICING: Record<string, Price> = {
   // costUsd directly (lib/voice/live.ts). The token columns are seconds of
   // audio (and, for a text read aloud, its text tokens in).
   "gemini-4-live": price(0, 0),
+  // xAI Grok text to speech: $15 per 1M characters — its caller passes
+  // costUsd directly (lib/voice/grok-voice.ts). outputTokens is seconds of
+  // audio, inputTokens the text's tokens.
+  "grok-voice-tts-1.0": price(0, 0),
   // Claude Haiku 5.5: $0.10 in, $0.50 out per 1M tokens up to a 100K-token
   // prompt; beyond it every price is five times that (LONG_PROMPT below).
   // The family rule below is Haiku 4.5's.
