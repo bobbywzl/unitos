@@ -20,50 +20,29 @@ import { STAGE_H, STAGE_W } from "./deck/tour";
 // ended and the next screen takes its place; after the last, the first.
 // Tabs above name the screens and jump to one; the round buttons step.
 //
-// Every screen is drawn at one fixed size (STAGE_W by STAGE_H) and the deck
-// scales it to the column, so the layout a cursor was aimed at is the
-// layout at every width. Four screens run a script (deck/tour.tsx); four
-// are looping CSS demos, mounted fresh each time they show and left after
-// one loop. The tour holds while the intro plays, while the beta notice is
-// open, while the deck is out of view, and while the tab is hidden. With reduced motion nothing
-// moves by itself: each screen shows its last state and the tabs and the
-// buttons still work.
+// Every screen is a window of the app at one fixed size (STAGE_W by STAGE_H),
+// drawn with the app's own classes and icons (deck/app.tsx), and the deck
+// scales it to the column, so the layout a cursor was aimed at is the layout
+// at every width. Every screen runs a script (deck/tour.tsx) and starts from
+// its first frame each time it shows. The tour holds while the intro plays,
+// while the beta notice is open, while the deck is out of view, and while
+// the tab is hidden. With reduced motion nothing moves by itself: each
+// screen shows its last state and the tabs and the buttons still work.
 
-type Tour = ComponentType<{ active: boolean; onDone: () => void }>;
-type Screen = { tour: Tour } | { loop: ComponentType; ms: number };
-
-const SCREENS: Screen[] = [
-  { tour: ImportFrame },
-  { tour: ReaderFrame },
-  { tour: OverviewFrame },
-  { loop: NotesInReaderFrame, ms: 12000 },
-  { loop: NotesFullPageFrame, ms: 12000 },
-  { tour: AnnotationsFullPageFrame },
-  { loop: GraphFrame, ms: 12000 },
-  { loop: CollaborationFrame, ms: 11000 },
+const SCREENS: ComponentType<{ active: boolean; onDone: () => void }>[] = [
+  ImportFrame,
+  ReaderFrame,
+  OverviewFrame,
+  NotesInReaderFrame,
+  NotesFullPageFrame,
+  AnnotationsFullPageFrame,
+  GraphFrame,
+  CollaborationFrame,
 ];
 
 /** The beta notice (signin/beta-notice.tsx) marks the document while it is open and sends this event when that changes. */
 const NOTICE_EVENT = "unitos-beta-notice";
 const noticeOpen = () => document.documentElement.dataset.betaNotice === "open";
-
-/** A looping demo, shown for one loop. */
-function LoopScreen({ Frame, ms, active, onDone }: { Frame: ComponentType; ms: number; active: boolean; onDone: () => void }) {
-  const done = useRef(onDone);
-  useEffect(() => {
-    done.current = onDone;
-  });
-  useEffect(() => {
-    if (!active || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const id = window.setTimeout(() => done.current(), ms);
-    return () => clearTimeout(id);
-  }, [active, ms]);
-  return (
-    <div style={{ display: "flex", width: STAGE_W, height: STAGE_H }}>
-      <Frame />
-    </div>
-  );
-}
 
 export function ReaderDeck({
   tabs,
@@ -78,8 +57,6 @@ export function ReaderDeck({
 }) {
   const view = useRef<HTMLDivElement>(null);
   const [slide, setSlide] = useState(0);
-  // Counts the times the tour took up again, so a looping demo starts from its first frame.
-  const [run, setRun] = useState(0);
   const [playing, setPlaying] = useState(false);
 
   // The stage's scale: the view's width over the stage's.
@@ -103,7 +80,6 @@ export function ReaderDeck({
       const now = inView && !document.hidden && !noticeOpen() && !introOn();
       if (now === was) return;
       was = now;
-      if (now) setRun((n) => n + 1);
       setPlaying(now);
     };
     const io = new IntersectionObserver(
@@ -130,7 +106,7 @@ export function ReaderDeck({
   }, []);
   const next = useCallback(() => setSlide((n) => (n + 1) % SCREENS.length), []);
 
-  const screen = SCREENS[slide];
+  const Screen = SCREENS[slide];
 
   return (
     <div>
@@ -153,12 +129,8 @@ export function ReaderDeck({
       <div className="si-deck-card rounded-[22px] bg-card p-3">
         <div>
           <div ref={view} className="si-deck-view" aria-hidden>
-            <div key={`${slide}-${"loop" in screen ? run : 0}`} className="si-deck-scale" style={{ width: STAGE_W, height: STAGE_H }}>
-              {"tour" in screen ? (
-                <screen.tour active={playing} onDone={next} />
-              ) : (
-                <LoopScreen Frame={screen.loop} ms={screen.ms} active={playing} onDone={next} />
-              )}
+            <div key={slide} className="si-deck-scale" style={{ width: STAGE_W, height: STAGE_H }}>
+              <Screen active={playing} onDone={next} />
             </div>
           </div>
           <div className="mt-3 flex items-center gap-2.5">

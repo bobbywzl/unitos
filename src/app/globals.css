@@ -1919,8 +1919,7 @@ table[data-head="shift"] > * > tr[data-head-row] > * {
 }
 
 /* The sign-in page's handwriting face (signin/page.tsx loads it as
-   --font-hand): Caveat, bold — the card's title, the line under the card,
-   and the beta notice. Latin only: Chinese takes the system's brush face. */
+   --font-hand): Caveat, bold — the beta notice. Latin only: Chinese takes the system's brush face. */
 .font-hand {
   font-family: var(--font-hand), "Kaiti SC", "STKaiti", "KaiTi", cursive;
   font-weight: 700;
@@ -2009,9 +2008,17 @@ html[data-signin-intro="on"] .si-after-intro {
   background-size: 26px 26px;
 }
 
-/* Sign-in card (signin/page.tsx) and the beta notice's card: a sheet of
-   paper on the off-white ground, held by a strip of tape at its top edge.
-   The reader deck's card (signin/reader-deck.tsx) stands the same way. */
+/* Sign-in card (signin/page.tsx): a plain card with a hairline edge and a
+   faint shadow. The reader deck's card (signin/reader-deck.tsx) stands the
+   same way beside it. */
+.si-card,
+.si-deck-card {
+  box-shadow:
+    0 0 0 1px rgba(32, 30, 29, 0.07),
+    0 10px 28px -18px rgba(92, 58, 26, 0.28);
+}
+/* The beta notice's card (signin/beta-notice.tsx): a sheet of paper held by
+   a strip of tape at its top edge. */
 .si-paper {
   background: linear-gradient(180deg, #fffdf8, #fdf8ee);
   box-shadow:
@@ -2023,12 +2030,6 @@ html[data-signin-intro="on"] .si-after-intro {
   transform: translateX(-50%) rotate(-2.5deg);
   background: rgba(226, 196, 140, 0.78);
   box-shadow: 0 1px 3px rgba(92, 58, 26, 0.25);
-}
-.si-deck-card {
-  box-shadow:
-    0 0 0 1px rgba(32, 30, 29, 0.07),
-    0 30px 60px -28px rgba(92, 58, 26, 0.45),
-    0 8px 20px -12px rgba(92, 58, 26, 0.25);
 }
 
 /* The beta notice's bowing figure (signin/beta-notice.tsx): the figure
