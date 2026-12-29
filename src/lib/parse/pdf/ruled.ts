@@ -560,7 +560,8 @@ function withOpenFoot(rules: Rule[], x1: number, x2: number, items: Item[], page
 // A rule stack as wide as one column of a table bounds no table of its
 // own: most of its lines run on past its sides, with words on their
 // baselines on both sides of it (a row's label and its other values) or an
-// em or less outside it. The 10-K underlines each column of values apart,
+// em or less outside it, or its lines are amounts whose labels stand to
+// its left. The 10-K underlines each column of values apart,
 // and its OI&E statement read as four tables, a year's values in each
 // (p. 78).
 function slices(box: Box, lines: Line[], items: Item[]): boolean {
@@ -579,7 +580,16 @@ function slices(box: Box, lines: Line[], items: Item[]): boolean {
   // left half read as a table, the other years as paragraphs).
   const rows = lines.filter((l) => l.cells.length >= 2);
   const past = rows.filter((l) => items.some((it) => Math.abs(it.y - l.y) < l.size * 0.5 && it.x > box.x2 + 2 && /\d/.test(it.str)));
-  return rows.length >= 2 && past.length * 2 > rows.length;
+  if (rows.length >= 2 && past.length * 2 > rows.length) return true;
+  // The last column of values under rules of its own: most of its lines
+  // are an amount alone, and the amount's label stands on its baseline to
+  // the left of the rules (heavy set finding: Intel's 10-Q underlines each
+  // column of three tables down a page; the last column's rules stacked
+  // into one table of "Dec 31, 2022" and amounts, and each table lost its
+  // last column).
+  const amounts = lines.filter((l) => !/\p{L}{2}/u.test(l.text) && /\d/.test(l.text));
+  const labelled = amounts.filter((l) => items.some((it) => Math.abs(it.y - l.y) < l.size * 0.5 && it.x + it.w < box.x1 - 2 && /\p{L}{2}/u.test(it.str)));
+  return amounts.length >= 2 && amounts.length * 5 >= lines.length * 3 && labelled.length * 2 > amounts.length;
 }
 
 // The lines of a region that stand across its columns: a label alone
@@ -658,6 +668,67 @@ function proseInRows(lines: Line[], prose: Line[]): boolean {
     return above !== undefined && above.y - l.y < Math.max(Math.max(l.size, above.size) * 1.6, pitch * 1.3);
   });
   return prose.length > 0 && rows >= 2 && prose.length <= rows * 2 && last !== undefined && row(last) && !prose.includes(lines[0]) && close;
+}
+
+// Two tables one under the other in one stack of rules, a sentence between
+// them: a line of one cell that ends in a colon, five words or more, set
+// apart from the line above it and from the line under it by more than
+// the rows' pitch. The stack parts there: the rows above are one table,
+// the lines under the sentence another, and the sentence is the page's
+// (heavy set finding: Microsoft's 10-Q sets "Changes in unearned revenue
+// were as follows:" between two tables that each open on a full rule, and
+// the two read as one table of two columns, the first table's rows in one
+// cell).
+function apartAtSentence(box: Box, items: Item[]): Box[] {
+  const lines = buildLines(items.filter((it) => it.str.trim() && inBox(it, { ...box, x1: box.x1 - 2, x2: box.x2 + 2 })), 0).sort((a, b) => b.y - a.y);
+  if (lines.length < 5) return [box];
+  const gaps = lines.slice(1).map((l, k) => lines[k].y - l.y).sort((a, b) => a - b);
+  // The rows' pitch: the lower quartile of the gaps, under the wide gaps
+  // around heads, totals, and the sentence.
+  const pitch = gaps[Math.floor(gaps.length / 4)];
+  const k = lines.findIndex((l, i) => {
+    if (i < 2 || i > lines.length - 3 || l.cells.length !== 1) return false;
+    const text = l.text.trim();
+    if (!text.endsWith(":") || text.split(/\s+/).length < 5 || l.x > box.x1 + l.size * 2) return false;
+    // The line under the sentence opens the next table: a line of one
+    // cell ("(In millions)") or a head with no label. A label and its
+    // value under it make the line a group's name (CRS RL34498's
+    // "Additional Standard Deduction for the Elderly or the Blind:" over
+    // "Joint | $700").
+    const next = lines[i + 1];
+    if (next.cells.length >= 2 && next.cells[0].text.trim().length > 0 && next.x < l.x + l.size * 3) return false;
+    return lines[i - 1].y - l.y >= pitch * 1.5 && l.y - next.y >= pitch * 1.3;
+  });
+  if (k < 0) return [box];
+  const lead = lines[k];
+  // The table above ends at its last row: a heading over the sentence is
+  // the page's too.
+  let row = k - 1;
+  while (row > 0 && lines[row].cells.length < 2) row--;
+  // Each part holds three lines of cells or more: a head over one row
+  // sets too few columns to read alone.
+  const celled = (part: Line[]) => part.filter((l) => l.cells.length >= 2).length >= 3;
+  if (row < 1 || !celled(lines.slice(0, k)) || !celled(lines.slice(k + 1))) return [box];
+  return [{ ...box, y1: (lines[row].yMin + lines[row + 1].y + lines[row + 1].size) / 2 }, ...apartAtSentence({ ...box, y2: lead.yMin - 1 }, items)];
+}
+
+// A total under a table's last full rule: one line a row's pitch under
+// the rule, a label and amounts, and a rule under its amounts alone that
+// closes it (the same filing's "Balance, end of period | $ 39,601" stands
+// under the rule that sums the rows, a short rule under its amount, and
+// read as a paragraph after the table).
+function withTotalUnder(box: Box, items: Item[], rules: Rule[]): Box {
+  const inside = buildLines(items.filter((it) => it.str.trim() && inBox(it, { ...box, x1: box.x1 - 2, x2: box.x2 + 2 })), 0).sort((a, b) => b.y - a.y);
+  const last = inside.at(-1);
+  if (inside.length < 2 || !last || last.cells.length < 2) return box;
+  const pitch = inside[inside.length - 2].y - last.y;
+  const under = buildLines(items.filter((it) => it.str.trim() && it.y < box.y1 && it.y > box.y1 - last.size * 3 && it.x >= box.x1 - 2 && it.x + it.w <= box.x2 + 2), 0).sort((a, b) => b.y - a.y);
+  const total = under[0];
+  if (!total || total.cells.length < 2 || last.y - total.y > pitch * 1.8) return box;
+  const cells = total.cells.slice(1).map((c) => c.text.trim());
+  if (!/\p{L}{2}/u.test(total.cells[0].text) || !cells.every((t) => NUMERIC_CELL_RE.test(t) || /^[$€£¥]$/.test(t))) return box;
+  const closing = rules.find((r) => r.dir === "h" && r.y1 < total.y && r.y1 > total.y - total.size * 1.2 && r.x1 >= box.x1 - 3 && r.x2 <= box.x2 + 3 && r.x2 - r.x1 < (box.x2 - box.x1) * 0.9 && r.x1 > total.x + (total.cells[0].text.length > 0 ? total.size : 0));
+  return closing ? { ...box, y1: closing.y1 - 1 } : box;
 }
 
 // A table between a page's head rule and foot rule ends at its last row:
@@ -1035,7 +1106,7 @@ function findRuledTables(all: Item[], page: PageDrawing, pageWidth: number, page
   const rules = joinedRules(drawing.rules.filter((r) => r.dir === "h" && free({ x1: r.x1, x2: r.x2, y1: r.y1 - 1, y2: r.y2 + 1 })));
   for (const stack of ruleStacks(rules, 40)) {
     if (isCard(stack, drawing.rules)) continue;
-    for (const box of stackRegions(withOpenFoot(withFoot(stack, columns), stack.x1, stack.x2, items, drawing.rules), stack.x1, stack.x2, items, columns)) {
+    for (const box of stackRegions(withOpenFoot(withFoot(stack, columns), stack.x1, stack.x2, items, drawing.rules), stack.x1, stack.x2, items, columns).flatMap((b) => apartAtSentence(b, items)).map((b) => withTotalUnder(b, items, drawing.rules))) {
       if (!free(box)) continue;
       const inside = items.filter((it) => inBox(it, { ...box, x1: box.x1 - 2, x2: box.x2 + 2 }));
       const lines = buildLines(inside, 0);
@@ -1772,7 +1843,12 @@ function regionRowStarts(lines: Line[], cellsOf: Cell[][]): number[] {
       cells.some((c, j) => c.text.length === 0 && (above[j]?.text.trim().length ?? 0) > 0) &&
       cells.every((c, j) => c.text.length === 0 || ((above[j]?.text.trim().length ?? 0) > 0 && !/[.!?:;]["'”’)\]]?$/.test(above[j].text.trim()))) &&
       cells.some((c, j) => c.text.length > 0 && /\s|[-‐]$/.test(above[j]?.text.trim() ?? ""));
-    const wrap = gap <= pitch * 1.3 && lower && (cells[0].text.length === 0 || goesOn);
+    // A label alone on two lines: words in the first column only, on both
+    // lines, the second in lower case ("Cash paid for amounts included in
+    // the measurement of lease" over "liabilities:").
+    const alone = (row: Cell[]) => row[0].text.trim().length > 0 && row.slice(1).every((c) => c.text.trim().length === 0);
+    const label = alone(cells) && alone(above) && !/[.!?:;]$/.test(above[0].text.trim());
+    const wrap = gap <= pitch * 1.3 && lower && (cells[0].text.length === 0 || goesOn || label);
     // A wrapped line that opens on a capital ("COO’s ear" under "… and has
     // the"): the first column is empty, each of its cells goes on from a
     // cell that ends no sentence, it stands at the lines' closest pitch,

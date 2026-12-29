@@ -695,10 +695,30 @@ function rowStartsOf(run: Line[], cellsOf: Cell[][], leading: number): number[] 
     const labels =
       short(anchors.map((k) => cellsOf[k][0].text)) &&
       short(anchors.flatMap((k) => cellsOf[k].slice(1).map((c) => c.text).filter((t) => t.length > 0)));
+    // An amount in the first column never wraps: where most lines open on
+    // an amount and go on in words, each such line is a row (heavy set
+    // finding: Intel's 10-Q sets a segment's operating income bridge as
+    // amounts before their reasons, "562 | Lower period charges …", 9.6 pt
+    // apart with the totals 10.2 pt apart, and the six lines between two
+    // totals read as one row).
+    const amount = (k: number) => NUMERIC_CELL_RE.test(cellsOf[k][0].text.trim()) && valued(k);
+    const amounts = run.filter((_, k) => amount(k)).length * 3 >= run.length * 2;
+    // Two lines one under the other that each hold a label and amounts in
+    // the other columns are two rows however long the labels are (the same
+    // filing's statement of equity, p. 10, set nine rows 9.6 pt apart and
+    // read them as one row, "4,137 — — — 91 — (12) — 4,216" in a cell).
+    const statement = (k: number) => {
+      const rest = cellsOf[k].slice(1).filter((c) => c.text.trim().length > 0);
+      return hasFirst[k] && rest.length > 0 && rest.every((c) => NUMERIC_CELL_RE.test(c.text.trim()) || /^[$€£¥]?\s*[-–—]$/.test(c.text.trim()));
+    };
     run.forEach((line, k) => {
       if (k === 0) return;
       const gap = gapAt(k);
-      if ((labels && anchors.includes(k)) || (rowGapThreshold > 0 ? gap > rowGapThreshold : gap > floor)) rowStarts.push(k);
+      // A label on two lines with its amounts on the second: the first
+      // line opens the row ("Net proceeds from sales of subsidiary shares
+      // and" over "partner contributions | — | 1,254").
+      const wrapped = hasFirst[k] && !valued(k) && statement(k - 1) && k + 1 < run.length && statement(k + 1) && /^\p{Ll}/u.test(cellsOf[k + 1][0].text);
+      if ((labels && anchors.includes(k)) || (amounts && amount(k)) || (statement(k) && statement(k - 1)) || wrapped || (rowGapThreshold > 0 ? gap > rowGapThreshold : gap > floor)) rowStarts.push(k);
     });
   }
   return rowStarts;
