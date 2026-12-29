@@ -20,6 +20,9 @@ export class Stretch {
   /** Where the last frame was taken; -1 before the first. */
   private last = -1;
   private tail: Float32Array;
+  /** Input samples dropped from the front of `input`, and pushed in all. */
+  private dropped = 0;
+  private pushed = 0;
 
   constructor(rate: number) {
     this.hop = Math.round((rate * FRAME_SECONDS) / 2);
@@ -35,8 +38,15 @@ export class Stretch {
     return Math.max(0, this.input.length - Math.round(this.due));
   }
 
+  /** Where the output stands in the input, in input samples from the first
+      one pushed: what has been pulled plays the input up to here. */
+  get at(): number {
+    return Math.min(this.pushed, this.dropped + Math.round(this.due));
+  }
+
   push(samples: Float32Array): void {
     if (samples.length === 0) return;
+    this.pushed += samples.length;
     const next = new Float32Array(this.input.length + samples.length);
     next.set(this.input);
     next.set(samples, this.input.length);
@@ -75,6 +85,7 @@ export class Stretch {
       if (end.length > 0) out.push(end);
       n += end.length;
       this.input = new Float32Array(0);
+      this.dropped = this.pushed;
       this.due = 0;
       this.last = -1;
       this.tail = new Float32Array(this.hop);
@@ -118,6 +129,7 @@ export class Stretch {
     const keep = Math.min(this.last, Math.round(this.due) - this.search);
     if (keep < this.frame * 8) return;
     this.input = this.input.slice(keep);
+    this.dropped += keep;
     this.due -= keep;
     this.last -= keep;
   }

@@ -131,7 +131,15 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
     False when the browser has no voice. */
 export async function speakText(
   text: string,
-  { onEnd }: { onEnd: (error: boolean) => void },
+  {
+    onEnd,
+    onWord,
+  }: {
+    onEnd: (error: boolean) => void;
+    /** The voice starts a word: where the word starts in `text`. Not every
+        voice says so. */
+    onWord?: (at: number) => void;
+  },
 ): Promise<boolean> {
   const synth = typeof window === "undefined" ? undefined : window.speechSynthesis;
   if (!synth) return false;
@@ -156,11 +164,21 @@ export async function speakText(
   const speak = (voice: SpeechSynthesisVoice | null, retry: boolean) => {
     const utterances = browserUtterances(text, voice);
     const last = utterances[utterances.length - 1];
+    let from = 0;
     for (const u of utterances) {
+      // Where the utterance's words stand in the text.
+      const found = text.indexOf(u.text, from);
+      const offset = found < 0 ? from : found;
+      from = offset + u.text.length;
       u.onstart = () => {
         started = true;
         clearTimeout(watchdog);
       };
+      if (onWord) {
+        u.onboundary = (e) => {
+          if (!ended && held === utterances && (e.name === "word" || e.name === undefined)) onWord(offset + e.charIndex);
+        };
+      }
       u.onerror = (e) => {
         // A cancel (Stop, or the watchdog's retry) is not an error of the text.
         if (e.error === "interrupted" || e.error === "canceled") return;
