@@ -389,6 +389,8 @@ export const zh: Record<keyof typeof en, string> = {
   downloadPreparing: "正在准备下载…",
   more: "更多",
   menu: "菜单",
+  flip: "翻页",
+  scroll: "滚动",
   historyEmpty: "还没有编辑或删除。",
   historyChange: "{n} 处更改",
   historyChanges: "{n} 处更改",

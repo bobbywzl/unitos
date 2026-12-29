@@ -327,6 +327,89 @@ select,
   touch-action: pan-y pinch-zoom;
 }
 
+/* Flip (SPEC.md §6, components/reader/flip-pages.tsx): below md the pane
+   shows one screen of the document at a time. It stays a scroll box, so a
+   jump and the reading position still set its place, and stops scrolling
+   under a finger: an upright swipe flips one screen. A text block keeps its
+   own rule (the finger selection, above), which finger-select.tsx reads.
+   The pane ends in a screen of empty room, so any line can stand first. */
+[data-reader-root][data-flip] {
+  overflow-y: hidden;
+  overscroll-behavior: none;
+  touch-action: pinch-zoom;
+}
+[data-reader-root][data-flip]::after {
+  content: "";
+  display: block;
+  height: var(--flip-room, 100dvh);
+}
+/* The two masks over the pane: the top one hides what is left of the line
+   before the screen's first, the foot one hides the line the screen's foot
+   would cut and holds the flip foot (the arrows and the share read). */
+.flip-mask {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 20;
+  background: var(--paper);
+}
+[data-page-editor] ~ .flip-mask {
+  background: var(--docs-canvas, var(--paper));
+}
+/* Measured, never seen: the gap over the first line and the flip foot's
+   height, each with the screen's safe area. */
+.flip-base {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  height: 0;
+  padding-top: calc(10px + env(safe-area-inset-top));
+  padding-bottom: calc(52px + env(safe-area-inset-bottom));
+}
+.flip-foot {
+  display: flex;
+  align-items: center;
+  height: 52px;
+  margin-bottom: env(safe-area-inset-bottom);
+  padding-left: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-sand-500);
+}
+.flip-arrow {
+  display: flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: var(--color-sand-600);
+}
+.flip-arrow:active {
+  background: var(--color-clay-100);
+}
+.flip-arrow:disabled {
+  opacity: 0.3;
+}
+/* The foot mask ends the screen: no fade over its last lines. */
+:has(> * [data-flip]) > .reader-fade,
+:has(> [data-flip]) > .reader-fade {
+  display: none;
+}
+
+/* A phone's reader at rest (below md, the phone menu closed: workspace.tsx,
+   components/reader/top-menu.tsx): the document alone. The pane's own
+   controls — the article's band with Read aloud, the page editor's header in
+   Viewing — are away until the menu opens, and stay while one is in use
+   (data-pane-busy: Read aloud picking or reading, edit mode, a pending
+   link). They keep their room, so nothing moves when they show. */
+@media (width < 48rem) {
+  [data-phone-rest] [data-reader-root]:not([data-pane-busy]) :is([data-article-band], [data-pane-controls]),
+  [data-phone-rest] [data-reader-root]:not([data-pane-busy]) .docs-shell[data-docs-mode="viewing"] > .docs-header {
+    visibility: hidden;
+  }
+}
+
 /* Highlights tint the paper behind the words; they never repaint the words.
    Browsers default <mark> to black-on-yellow, which is unreadable on the dark
    theme's highlight backgrounds — inherit keeps body text its own color, and

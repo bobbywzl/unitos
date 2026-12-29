@@ -66,6 +66,9 @@ export const en = {
   readDocument: "Read aloud",
   readPick: "Click a word",
   readPickTouch: "Tap a word",
+  // The flip foot's arrows (flip-pages.tsx)
+  flipBack: "Back",
+  flipNext: "Next",
   readSpeed: "Speed",
   readPause: "Pause",
   readResume: "Resume",
