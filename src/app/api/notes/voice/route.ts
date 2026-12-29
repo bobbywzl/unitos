@@ -22,7 +22,7 @@ export const maxDuration = 180;
 // notes tray; the voice model writes the recording out (Gemini 4 Live, then
 // the transcription ladder: lib/voice/spoken.ts); the transcript is a command over the
 // open document and the section's notes; the model (VOICE_MODEL, Claude
-// Sonnet 5.5) answers with the notes the command asks for, each quote a
+// Sonnet 5.6) answers with the notes the command asks for, each quote a
 // verbatim span of one block; every quote resolves against the real block
 // text and becomes a source; every note lands PENDING in the section — the
 // reader reads it over and accepts it, so nothing enters notes unread. The

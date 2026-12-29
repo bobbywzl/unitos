@@ -33,10 +33,8 @@ export const NOTE_GROUPINGS: NoteGrouping[] = ["edited", "section", "document", 
 
 // What the tray shows: the open document's notes, or every note of the
 // project. One choice per browser.
-export type NoteScope = "document" | "project";
 
 const GROUPING_STORE = "unitos-notes-grouping";
-const SCOPE_STORE = "unitos-notes-scope";
 const CHANGE_EVENT = "unitos:notes-organize";
 
 function read(key: string): string | null {
@@ -83,15 +81,6 @@ export function useNoteGrouping(): [NoteGrouping, (g: NoteGrouping) => void] {
     write(GROUPING_STORE, g);
   }, []);
   return [grouping, choose];
-}
-
-/** The tray's scope. The project's every note unless the reader picked the
-    open document's alone: a note written outside the document (on the
-    notes full page, or before notes kept their document) shows too. */
-export function useNoteScope(): [NoteScope, (s: NoteScope) => void] {
-  const stored = useSyncExternalStore(subscribe, () => read(SCOPE_STORE), () => null);
-  const scope: NoteScope = stored === "document" ? "document" : "project";
-  return [scope, useCallback((s: NoteScope) => write(SCOPE_STORE, s), [])];
 }
 
 export type NoteGroup = { key: string; title: string; notes: NoteView[] };
@@ -211,23 +200,17 @@ const GROUPING_KEY: Record<
   title: "groupByTitle",
 };
 
-/** The notes' view menu, beside the search (SPEC.md §6): on the tray the
-    scope (All notes or This document) and Group by; on the notes full page
-    Group by and Document columns. One icon in place of the scope's two
-    pills and the Group by select; the button reads pressed while the tray
-    shows This document alone, so a filtered tray says so at rest. */
+/** The notes' view menu, beside the search (SPEC.md §6): Group by, and on
+    the notes full page Document columns. Which notes the tray lists is the
+    scope switch's (components/scope-switch.tsx). */
 export function NotesViewMenu({
   grouping,
   onGrouping,
-  scope,
-  onScope,
   onColumns,
   columnsNew,
 }: {
   grouping: NoteGrouping;
   onGrouping: (g: NoteGrouping) => void;
-  scope?: NoteScope;
-  onScope?: (s: NoteScope) => void;
   /** The notes full page: Document columns, one column per document. */
   onColumns?: () => void;
   /** Document columns is new (the New glow, SPEC.md §18). */
@@ -280,11 +263,7 @@ export function NotesViewMenu({
       e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : e.key === "ArrowDown" ? (at + 1) % items.length : (at - 1 + items.length) % items.length;
     items[next].focus();
   }
-  const filtered = scope === "document";
-  const now = [
-    ...(scope ? [t(scope === "project" ? "outline.scopeProject" : "outline.scopeDocument")] : []),
-    t(`outline.${GROUPING_KEY[grouping]}`),
-  ].join(" · ");
+  const now = t(`outline.${GROUPING_KEY[grouping]}`);
   const head = "px-2.5 pt-1.5 pb-0.5 text-[10.5px] font-bold tracking-[0.08em] text-sand-500 uppercase";
   const row = (on: boolean) =>
     `${menuRowClass} justify-between ${on ? "font-semibold text-clay-800" : ""}`;
@@ -299,9 +278,7 @@ export function NotesViewMenu({
         aria-expanded={open}
         aria-label={t("outline.notesViewMenu")}
         data-tip={`${t("outline.notesViewMenu")}\n${now}`}
-        className={`relative flex size-8 items-center justify-center rounded-full shadow-soft hover:bg-clay-100 hover:text-clay-800 ${
-          filtered ? "bg-clay-100 text-clay-800" : "bg-card text-sand-700"
-        }${columnsNew ? ` ${NEW_GLOW_CLASS}` : ""}`}
+        className={`relative flex size-8 items-center justify-center rounded-full bg-card text-sand-700 shadow-soft hover:bg-clay-100 hover:text-clay-800${columnsNew ? ` ${NEW_GLOW_CLASS}` : ""}`}
       >
         <svg aria-hidden width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" />
@@ -309,7 +286,6 @@ export function NotesViewMenu({
           <circle cx="10" cy="12" r="2" />
           <circle cx="18" cy="18" r="2" />
         </svg>
-        {filtered && <span aria-hidden className="absolute top-0.5 right-0.5 size-2 rounded-full bg-clay" />}
       </button>
       {open && (
         <div
@@ -318,29 +294,6 @@ export function NotesViewMenu({
           onKeyDown={onMenuKey}
           className="menu-in absolute top-full right-0 z-30 mt-1 w-56 rounded-2xl border border-line bg-card p-1.5 shadow-float"
         >
-          {scope && onScope && (
-            <div role="group" aria-label={t("outline.notesScope")}>
-              <p className={head}>{t("outline.notesScope")}</p>
-              {(["project", "document"] as const).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={scope === s}
-                  onClick={() => {
-                    onScope(s);
-                    setOpen(false);
-                  }}
-                  data-track={`notes-scope:${s}`}
-                  data-tip={t(s === "project" ? "outline.scopeProjectTitle" : "outline.scopeDocumentTitle")}
-                  className={row(scope === s)}
-                >
-                  {t(s === "project" ? "outline.scopeProject" : "outline.scopeDocument")}
-                  {tick(scope === s)}
-                </button>
-              ))}
-            </div>
-          )}
           <div role="group" aria-label={t("outline.groupBy")}>
             <p className={head}>{t("outline.groupBy")}</p>
             {NOTE_GROUPINGS.map((g) => (

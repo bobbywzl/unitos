@@ -57,11 +57,23 @@ model User {
   // Null = never reset since this column existed. createdAt stays the
   // sign-up date.
   resetAt      DateTime?
+  // A virtual account (SPEC.md §2, lib/virtual.ts): made by Start on the
+  // sign-in page, with no email behind it. The email column holds a
+  // placeholder until the person signs up; sign-up writes the real email on
+  // this same row and clears the flag, so everything the account made stays.
+  // virtualIp is the hash of the address that made it (the limit on new
+  // virtual accounts per address); virtualAdds counts the documents it
+  // asked to add (the limit on adds). False, "", and 0 on every other row.
+  virtual      Boolean   @default(false)
+  virtualIp    String    @default("")
+  virtualAdds  Int       @default(0)
   createdAt    DateTime  @default(now())
   lastSeenAt   DateTime  @default(now())
   sessions     Session[]
   purchases    Purchase[]
   linkScanRuns LinkScanRun[]
+
+  @@index([virtualIp, createdAt])
 }
 
 // Billing (SPEC.md §24): one purchase per paid Stripe invoice — the first
@@ -196,6 +208,31 @@ model NotebookCollaborator {
 enum CollabRole {
   EDITOR
   VIEWER
+}
+
+// One invitation (lib/invitations.ts): the email a share sends to a new
+// collaborator, and what came of its link. The row outlives the share and the
+// project (no relation), so the admin's Invitations page keeps its count.
+// joinedAt: the invited account opened the project through the link.
+// newAccount: that account was made after the invitation.
+model Invitation {
+  id           String     @id @default(cuid())
+  token        String     @unique
+  notebookId   String
+  email        String // lowercase
+  role         CollabRole @default(EDITOR)
+  invitedById  String?
+  emailedAt    DateTime? // null = no email went out
+  openedAt     DateTime? // the first open of the link
+  opens        Int        @default(0)
+  joinedAt     DateTime?
+  joinedUserId String?
+  newAccount   Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+
+  @@index([invitedById])
+  @@index([notebookId, email])
+  @@index([createdAt])
 }
 
 // One corpus-level action for the History panel: content deletions and

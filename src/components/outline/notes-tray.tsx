@@ -27,7 +27,9 @@ import { useNoteCompose } from "@/components/outline/use-note-compose";
 import { VoiceNoteButton } from "@/components/outline/voice-note";
 import { Collapse } from "@/components/presence";
 import { SelectionBar } from "@/components/outline/selection-bar";
-import { NoteGroups, NotesViewMenu, useNoteGrouping, type NoteScope } from "@/components/outline/note-groups";
+import { NoteGroups, NotesViewMenu, useNoteGrouping } from "@/components/outline/note-groups";
+import { ScopeSwitch } from "@/components/scope-switch";
+import type { SidebarScope } from "@/lib/sidebar-scope";
 import { isDefaultSectionTitle, shownSectionTitle } from "@/lib/section-title";
 import { AddSection } from "@/components/outline/add-section";
 import {
@@ -41,10 +43,10 @@ import {
 // The tray is for triage first: pending notes hoist to the top as one queue,
 // accepted notes sit under their section label (design 1a), collapsed to one
 // line each, and move by a hold anywhere on the card — as on the notes full
-// page. The tray holds every note of the project, or, when the reader picks
-// This document, the open document's alone (SPEC.md §6): the notes written
-// in it and the notes that quote it; then a line under the queue says how
-// many pending notes wait elsewhere. Group by shows the notes by document,
+// page. The tray holds the open document's notes alone (SPEC.md §6): the
+// notes written in it and the notes that quote it; then a line under the
+// queue says how many pending notes wait elsewhere. All, on the scope
+// switch, holds every note of the project. Group by shows the notes by document,
 // week, month, or title instead of by section. A search shows the notes it found whole, with the words it
 // found lit up. Renaming sections and composing at length live on the notes
 // full page.
@@ -56,6 +58,7 @@ export function NotesTray({
   documents,
   scope,
   onScope,
+  projectHasNotes,
   visible = true,
 }: {
   tree: SectionView[];
@@ -65,9 +68,11 @@ export function NotesTray({
   actions: OutlineActions;
   /** The project's documents, in attach order: the groups of By document. */
   documents: { id: string; title: string }[];
-  /** All notes of the project, or the open document's alone. */
-  scope: NoteScope;
-  onScope: (scope: NoteScope) => void;
+  /** The open document's notes alone, or all notes of the project. */
+  scope: SidebarScope;
+  onScope: (scope: SidebarScope) => void;
+  /** The project holds a note, in this document or outside it. */
+  projectHasNotes: boolean;
   /** The reader sees the tray: false while another tab is on top, the tray
       is folded, or a phone's sheet is closed. Its cards take no card drop
       then, so no grip shows and no card head lifts (SPEC.md §6). */
@@ -96,7 +101,7 @@ export function NotesTray({
   const needle = query.trim();
   const shownPending = pending.filter((n) => noteMatches(n, query));
   // The project holds no note yet: nothing to search, fold, or group.
-  const noNotes = scope === "project" && pending.length === 0 && flattenNotes(tree).length === 0 && !query;
+  const noNotes = !projectHasNotes && pending.length === 0 && flattenNotes(tree).length === 0 && !query;
 
   // Every note by id: the drag asks per card on every pointer move whether the
   // two can merge, and the overlay draws the card under the pointer.
@@ -326,6 +331,9 @@ export function NotesTray({
           view menu (which notes show, Group by), and the notes full page.
           A project with no note yet shows no row: every control in it acts
           on notes, and the empty state is its one line. */}
+      {/* This document or All (components/scope-switch.tsx), while a
+          document is open: with none open the tray is the project's. */}
+      {!noNotes && openDocumentId && <ScopeSwitch scope={scope} onScope={onScope} track="notes-scope" />}
       {!noNotes && (
         <div className="flex items-center gap-1.5">
           <input
@@ -338,7 +346,7 @@ export function NotesTray({
             className="min-w-0 flex-1 rounded-full bg-card px-4 py-2 text-[13px] shadow-soft outline-none placeholder:text-sand-500"
           />
           <CollapsedViewToggle view={actions.notesView} onChange={actions.setNotesView} track="notes-view" />
-          <NotesViewMenu grouping={grouping} onGrouping={setGrouping} scope={scope} onScope={onScope} />
+          <NotesViewMenu grouping={grouping} onGrouping={setGrouping} />
           {/* The notes full page, one press away (SPEC.md §6): the four arrows
               say the notes open out to fill the screen. */}
           <Link

@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useDeferredValue, useLayoutEffect, useState } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "@/lib/held-router";
 import type { AnnotationItem, LinkIn, LinkOut, SectionView } from "@/lib/types";
+import type { AnnotationGroup } from "@/lib/annotations/load";
+import { useSidebarScope } from "@/lib/sidebar-scope";
+import { ScopeSwitch } from "@/components/scope-switch";
 import { api } from "@/lib/api";
 import { annotationMatches, linkMatches } from "@/lib/annotations/search";
 import { isImeKey } from "@/lib/ime";
@@ -188,6 +191,46 @@ export function AnnotationsPanel({
   const needle = query.trim();
   const hit = searchHit(query);
   const every = needle ? all.filter((a) => annotationMatches(a, query)) : all;
+  // This document (the default): the open document's annotations alone.
+  // All: the other documents' annotations under them, a group per document,
+  // each in its document's order (lib/sidebar-scope.ts, SPEC.md §6). Read
+  // when All is picked, and again when the page's own list changes.
+  const [scope, setScope] = useSidebarScope();
+  const showAll = scope === "project" && documentId !== null;
+  const [project, setProject] = useState<{ groups: AnnotationGroup[] } | "failed" | null>(null);
+  useEffect(() => {
+    if (!showAll) return;
+    let stale = false;
+    fetch(`/api/notebooks/${notebookId}/annotations`)
+      .then((res) => (res.ok ? (res.json() as Promise<{ groups: AnnotationGroup[] }>) : Promise.reject(new Error(String(res.status)))))
+      .then((data) => {
+        if (!stale) setProject({ groups: data.groups });
+      })
+      .catch(() => {
+        // Offline, or the server failed: the list read before stays.
+        if (!stale) setProject((prev) => prev ?? "failed");
+      });
+    return () => {
+      stale = true;
+    };
+  }, [showAll, notebookId, listed]);
+  // The open document's own annotations, and the conversations it lists,
+  // are the cards above: every other one stands under its document.
+  const here = new Set(listed.map((a) => a.id));
+  const elsewhere =
+    showAll && project && project !== "failed"
+      ? project.groups
+          .filter((g) => g.documentId !== documentId)
+          .map((g) => ({
+            ...g,
+            items: pinnedFirst(withPins(g.items.filter((a) => !here.has(a.id) && !removed.has(a.id)), pins)),
+          }))
+          .filter((g) => g.items.length > 0)
+      : [];
+  const elsewhereShown = needle
+    ? elsewhere.map((g) => ({ ...g, items: g.items.filter((a) => annotationMatches(a, query)) })).filter((g) => g.items.length > 0)
+    : elsewhere;
+  const everywhere = [...all, ...elsewhere.flatMap((g) => g.items)];
   const view = useCollapsedView(`${ANNOTATIONS_VIEW_STORE}:${notebookId}`);
   // The New glow (SPEC.md §18) on the four arrows until they are pressed.
   const fullPageNew = useNewFeature("annotationsFullPage");
@@ -266,7 +309,7 @@ export function AnnotationsPanel({
     // The reader fades the annotation's mark at once (reader-interactions.tsx),
     // and puts it back if the delete fails. The notes' pill offers Undo
     // (lib/notes/undo-pill.ts).
-    const kind = all.find((a) => a.id === id)?.kind ?? "";
+    const kind = everywhere.find((a) => a.id === id)?.kind ?? "";
     await mutate(id, () => deleteNoteWithUndo(id, t(deletedKey(kind)), () => router.refresh()));
   }
 
@@ -280,8 +323,9 @@ export function AnnotationsPanel({
     await mutate(id, () => api(`/api/links/${id}`, "PATCH", { reason }));
   }
 
-  const empty = all.length === 0 && allOut.length === 0 && allIn.length === 0;
-  const noMatch = Boolean(needle) && every.length === 0 && acceptedOut.length === 0 && acceptedIn.length === 0;
+  const empty = all.length === 0 && allOut.length === 0 && allIn.length === 0 && elsewhere.length === 0;
+  const noMatch =
+    Boolean(needle) && every.length === 0 && acceptedOut.length === 0 && acceptedIn.length === 0 && elsewhereShown.length === 0;
 
   // One link's card: this document's end, the other end under it, what the
   // link is about, and where it goes.
@@ -377,11 +421,11 @@ export function AnnotationsPanel({
 
   // The three-dots menu at the right of every card's header: New note, Add
   // to a note, Jump, Delete — in reach while the card is collapsed too.
-  const menuFor = (a: AnnotationItem) => (
+  const menuFor = (a: AnnotationItem, inDocumentId: string | null = documentId) => (
     <AnnotationMenu
       annotation={a}
       notebookId={notebookId}
-      documentId={documentId}
+      documentId={inDocumentId}
       sections={sections}
       onDelete={deleteAnnotation}
     />
@@ -397,7 +441,7 @@ export function AnnotationsPanel({
 
   // Expand: the annotation's conversation read whole, over the page. A tool's
   // output is its first message; the assistant's own conversation is its turns.
-  const expanded = all.find((a) => a.id === expandedId && hasConversation(a)) ?? null;
+  const expanded = everywhere.find((a) => a.id === expandedId && hasConversation(a)) ?? null;
   const expandedTool =
     expanded && (TOOL_KINDS as readonly string[]).includes(expanded.kind)
       ? (expanded.kind as ToolKind)
@@ -474,6 +518,9 @@ export function AnnotationsPanel({
           rising in) would hold the page-wide overlay to the tray's box. */}
       {conversationOverlay && typeof document !== "undefined" && createPortal(conversationOverlay, document.body)}
       {errorText && <p className="text-[13px] text-red-600">{errorText}</p>}
+      {/* This document or All (components/scope-switch.tsx), as in the
+          Notes tab: one pick for both. */}
+      {documentId && <ScopeSwitch scope={scope} onScope={setScope} track="annotations-scope" />}
       {/* One row before the cards, as in the Notes tab: the search, the
           order, Expand all, and the annotations full page. */}
       <div className="flex items-center justify-end gap-1.5">
@@ -501,13 +548,15 @@ export function AnnotationsPanel({
             {nextListBy === "type" ? <ByTypeIcon size={15} /> : <InOrderIcon size={15} />}
           </button>
         )}
-        {all.length > 0 && (
+        {everywhere.length > 0 && (
           <CollapsedViewToggle view={view.view} onChange={view.setView} track="annotations-view" />
         )}
         {fullPageNew.isNew && <NewPill />}
         {fullPageLink}
       </div>
-      {empty && !needle && <p className="text-[13px] text-sand-600">{t("panels.annotationsEmpty")}</p>}
+      {empty && !needle && !(showAll && project === null) && (
+        <p className="text-[13px] text-sand-600">{t("panels.annotationsEmpty")}</p>
+      )}
       {noMatch && <p className="text-[13px] text-sand-600">{t("panels.noAnnotationsMatch", { query: needle })}</p>}
       {kindGroups.map(
         (group) =>
@@ -535,6 +584,43 @@ export function AnnotationsPanel({
             </div>
           ),
       )}
+
+      {/* All: the other documents' annotations, a group per document under
+          its title, which opens the document. A card's quote symbol opens
+          the document at its words. */}
+      {elsewhereShown.map((group) => (
+        <div key={group.documentId ?? "project"} data-annotation-document={group.documentId ?? "project"} className="flex flex-col gap-2">
+          {group.documentId ? (
+            <Link
+              href={`/n/${notebookId}?doc=${encodeURIComponent(group.documentId)}`}
+              data-track="annotations-open-document"
+              className="min-w-0 truncate text-[13px] font-semibold text-sand-800 hover:text-clay-800"
+            >
+              {group.title}
+            </Link>
+          ) : (
+            <span className="text-[13px] font-semibold text-sand-800">{group.title}</span>
+          )}
+          {group.items.map((a) => (
+            <AnnotationCard
+              key={a.id}
+              documentId={group.documentId}
+              annotation={a}
+              view={view}
+              menu={menuFor(a, group.documentId)}
+              summary={annotationSummary(a)}
+              showKind
+              notebookId={notebookId}
+              search={query}
+            >
+              <AnnotationBody annotation={a} search={query} />
+              {actionsFor(a)}
+            </AnnotationCard>
+          ))}
+        </div>
+      ))}
+      {showAll && project === null && <p className="text-[13px] text-sand-600">{t("common.loading")}</p>}
+      {showAll && project === "failed" && <p className="text-[13px] text-sand-600">{t("common.notLoaded")}</p>}
 
       {(ownOut.length > 0 || ownIn.length > 0) && (
         <div className="flex flex-col gap-2">

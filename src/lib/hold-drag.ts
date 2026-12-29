@@ -1,9 +1,10 @@
 // Hold to drag (SPEC.md §6). A note in its draggable mode is picked up by a
 // hold anywhere on it: the pointer stays put for HOLD_MS, the card lifts, and
 // from then on it follows the pointer. A press that ends before the hold is a
-// click, and a press that moves off before the hold is a scroll or a text
-// selection. A mouse may also skip the hold by moving HOLD_DISTANCE_PX at
-// once — a mouse never scrolls by dragging the content, so a pull is a drag.
+// click. A mouse skips the hold by moving HOLD_DISTANCE_PX: a mouse never
+// scrolls by dragging the content, so a pull is a drag at once, however
+// slow, and never a text selection. A finger that moves off before the hold
+// is a scroll.
 //
 // The board's sensor (components/hold-sensor.ts) and the floating card
 // (outline/floating-note-editor.tsx) read the same numbers, so a hold feels
@@ -28,8 +29,9 @@ export function holdMs(pointerType: string): number {
 export const WORDS_HOLD_MS = 500;
 /** How far the pointer may drift during the hold and still count as still. */
 export const HOLD_TOLERANCE_PX = 6;
-/** A mouse that moves this far at once lifts the card without the hold. */
-export const HOLD_DISTANCE_PX = 12;
+/** A mouse that moves this far lifts the card without the hold: just past
+    the shake of a hand that clicks. */
+export const HOLD_DISTANCE_PX = 4;
 
 /** A press on one of these never starts a drag: the control keeps it. */
 const NO_DRAG = "input, textarea, select, [contenteditable=''], [contenteditable='true'], [data-no-drag]";
@@ -101,8 +103,8 @@ export function stopClickAfterDrag() {
 }
 
 /** Watch a press until it is a hold or a move: onLift runs when the card
-    should lift, with the pointer's place. A press that ends or drifts first
-    runs nothing. Returns at once; the listeners leave with the press.
+    should lift, with the pointer's place. A press that ends first, or a
+    finger that drifts first, runs nothing. Returns at once; the listeners leave with the press.
 
     On words (`words`, a mark in the text), words are for selecting first.
     A touch never lifts: its long press selects the word, as everywhere,
@@ -154,8 +156,11 @@ export function watchHold(
     const at = { x: ev.clientX, y: ev.clientY };
     const moved = distanceBetween(start, at);
     if (ready && moved > HOLD_TOLERANCE_PX) lift(at);
-    else if (mouse && moved >= HOLD_DISTANCE_PX) lift(at);
-    else if (moved > HOLD_TOLERANCE_PX) stop();
+    // A mouse's pull lifts and nothing else ends its press: a slow pull
+    // once passed HOLD_TOLERANCE_PX first and selected the page's text.
+    else if (mouse) {
+      if (moved >= HOLD_DISTANCE_PX) lift(at);
+    } else if (moved > HOLD_TOLERANCE_PX) stop();
   };
   const timer = words
     ? setTimeout(() => {

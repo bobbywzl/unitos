@@ -50,8 +50,12 @@ const held = () =>
 
 await page.goto(`${BASE}/n/${NB}?doc=${DOC}`, { waitUntil: "networkidle", timeout: 120_000 });
 const words = await page.evaluate(() => document.body.innerText);
+// A phone at rest shows the phone menu alone: the menu brings Read aloud back.
+await page.locator("[data-track=top-menu]").click();
+await page.waitForTimeout(500);
 await page.click('[data-track="read-document"]');
-await page.locator("[data-block-id]").first().click({ position: { x: 20, y: 8 } });
+// A tap at the pane's edge flips: the word is picked in the middle.
+await page.locator("[data-block-id]").first().click({ position: { x: 150, y: 8 } });
 await page.waitForSelector('[data-track="read-document-pause"]', { timeout: 30_000 });
 await page.waitForTimeout(1500);
 
@@ -88,7 +92,8 @@ h = await held();
 check("hidden, the reading goes on to the next block", moved && h.state === "playing" && !h.loop[0].paused, `${before} -> ${await markAt()}`);
 
 await page.evaluate(() => window.__actions.stop());
-await page.waitForSelector('[data-track="read-document"]', { timeout: 5000 });
+// Read aloud is over: on a phone at rest its button is hidden again.
+await page.waitForSelector('[data-track="read-document"]', { state: "attached", timeout: 5000 });
 h = await held();
 check("Stop ends it: no loop, no title, no handlers", h.loop[0].paused && h.title === null && h.state === "none" && h.actions.length === 0, JSON.stringify(h));
 
