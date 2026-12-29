@@ -12,6 +12,7 @@ import { useT } from "@/components/lang-provider";
 import { isVisualizationImage, openVisualization } from "@/components/reader/visualization-viewer";
 import { stripCiteTags } from "@/lib/cite-tags";
 import { CodeBox, InlineCode } from "@/components/markdown-rich";
+import { SitePreviewLink } from "@/components/site-preview";
 import { remarkNoHtml } from "@/lib/markdown-html";
 import { mathToCode } from "@/lib/markdown-math";
 import { watchTableHeads } from "@/lib/table-head";
@@ -400,14 +401,7 @@ function rehypeWebSources() {
 function LinkCard({ href, children }: { href: string; children: React.ReactNode }) {
   const host = linkHost(href);
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      draggable={false}
-      data-track="note-link-open"
-      className="note-link-card"
-    >
+    <SitePreviewLink href={href} data-track="note-link-open" className="note-link-card">
       <span className="note-link-card-icon">
         <LinkIcon size={14} />
       </span>
@@ -415,7 +409,7 @@ function LinkCard({ href, children }: { href: string; children: React.ReactNode 
         <span className="note-link-card-title">{children}</span>
         {host && <span className="note-link-card-host">{host}</span>}
       </span>
-    </a>
+    </SitePreviewLink>
   );
 }
 
@@ -840,8 +834,16 @@ function Link({ node, href, children: linkChildren, ...props }: Override<"a">) {
   if (external && href && node?.properties[LINK_CARD] !== undefined) {
     return <LinkCard href={href}>{linkChildren}</LinkCard>;
   }
+  // A hover on a web link shows its site preview (components/site-preview.tsx).
+  if (external && href) {
+    return (
+      <SitePreviewLink href={href} {...props}>
+        {linkChildren}
+      </SitePreviewLink>
+    );
+  }
   return (
-    <a href={href} {...props} draggable={false} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+    <a href={href} {...props} draggable={false}>
       {linkChildren}
     </a>
   );

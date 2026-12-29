@@ -38,6 +38,11 @@ export const zh: Record<keyof typeof en, string> = {
   progressCounting: "正在统计…",
   offlineBadge: "离线",
   offlineNeedsUltra: "离线保存是 Unitos Ultra 功能。",
+  offlineNeedsTier: "离线保存需要订阅。",
+  saveAudio: "保存音频",
+  audioSaved: "音频已保存",
+  audioSavedLeft: "音频已保存。本月还剩 {n} 篇。",
+  audioFailed: "音频未保存。请重试。",
   offlineSaved: "已离线保存。无网络时也能打开。",
   offlineSaveFailed: "离线保存失败。请重试。",
   // Guide dialog

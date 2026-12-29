@@ -69,7 +69,7 @@ export const zh: Record<keyof typeof en, string> = {
   // The offline page (SPEC.md §17, Unitos Ultra): what loads without a network
   offlineTitle: "离线",
   offlinePageBody: "只显示已离线保存的项目。其他内容需要网络。",
-  offlineEmpty: "没有离线保存的项目。联网时打开项目的 ⋯ 菜单，按离线保存。Unitos Ultra 功能。",
+  offlineEmpty: "没有离线保存的项目。联网时打开项目的 ⋯ 菜单，按离线保存。",
   offlineSavedAt: "保存于 {date}",
   offlineOpen: "打开",
   streamIncomplete: "回答没有完整送达。请重试。",

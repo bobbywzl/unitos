@@ -92,7 +92,7 @@ export function WorksShelf({
       (err: unknown) => {
         const status = (err as { status?: number }).status;
         setToast({
-          text: status === 403 ? t("works.offlineNeedsUltra") : t("works.offlineSaveFailed"),
+          text: status === 403 ? t("works.offlineNeedsTier") : t("works.offlineSaveFailed"),
           plans: status === 403 && billing,
         });
       },
@@ -122,10 +122,6 @@ export function WorksShelf({
     if (savingId) return;
     if (saved.has(id)) {
       await removeSaved(id);
-      return;
-    }
-    if (!ultra) {
-      setToast({ text: t("works.offlineNeedsUltra"), plans: billing });
       return;
     }
     // The toast comes from the effect on the running save.
