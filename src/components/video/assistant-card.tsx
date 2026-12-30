@@ -14,6 +14,7 @@ import { ReaderInteractions } from "@/components/reader/reader-interactions";
 import { setRevealFlag } from "@/components/reader/reveal";
 import type { ArticleLayer } from "@/components/video/video-pane";
 import { Markdown } from "@/components/markdown";
+import { AnswerFold } from "@/components/assistant/answer-fold";
 import { StopPill, ThinkingIndicator } from "@/components/thinking";
 import { runFormalize } from "@/lib/video/formalize-client";
 import { formatTimeRange, type Region } from "@/lib/video/types";
@@ -353,7 +354,9 @@ export function MediaAssistant({
               </p>
             ) : (
               <div key={i} className="text-[13px] leading-relaxed text-sand-800">
-                <Markdown>{message.content}</Markdown>
+                <AnswerFold key={message.content.slice(0, 40)}>
+                  <Markdown>{message.content}</Markdown>
+                </AnswerFold>
                 {/* Save as note (SPEC.md §7): the answer organized into a note. */}
                 {!(busy && i === messages.length - 1) && message.content.trim() && (
                   <SaveAsNote

@@ -4587,6 +4587,40 @@ button.kind-box-name:hover {
 .long-body-more:hover {
   background: color-mix(in srgb, var(--kind, var(--sand-500)) 18%, transparent);
 }
+/* An assistant answer the reader can fold (components/assistant/answer-fold.tsx):
+   the preview is the first lines, the last one fading out; Less and More
+   are one small pill under the answer. */
+.answer-fold {
+  min-width: 0;
+}
+.answer-fold[data-cut] .answer-fold-text {
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, black calc(100% - 40px), transparent);
+}
+.answer-fold-more {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sand-500) 9%, transparent);
+  color: var(--sand-700);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  transition: background-color 120ms;
+}
+.answer-fold-more:hover {
+  background: color-mix(in srgb, var(--sand-500) 18%, transparent);
+}
+@media (pointer: coarse) {
+  .answer-fold-more {
+    min-height: 32px;
+    padding: 0 14px;
+  }
+}
 /* A long annotation's gist, above its body. */
 .long-body-lead {
   margin: 0 0 6px;

@@ -9,6 +9,7 @@ import { PersonBadge } from "@/components/collab/person-badge";
 import { useT } from "@/components/lang-provider";
 import { AttachmentTile } from "@/components/assistant/attachment-tile";
 import { Markdown } from "@/components/markdown";
+import { AnswerFold } from "@/components/assistant/answer-fold";
 
 // One conversation of the assistant history page (SPEC.md §7). A user turn
 // carries the attachments the transcript embedded (lib/assistant/attachments.ts).
@@ -183,7 +184,9 @@ export function AssistantHistory({
                   </div>
                 ) : (
                   <div key={i} className="text-[14px]">
-                    <Markdown>{turn.content}</Markdown>
+                    <AnswerFold key={turn.content.slice(0, 40)}>
+                      <Markdown>{turn.content}</Markdown>
+                    </AnswerFold>
                   </div>
                 ),
               )}

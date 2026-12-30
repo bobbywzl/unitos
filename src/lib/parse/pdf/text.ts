@@ -412,6 +412,12 @@ export function markTabs(lines: Line[], marked: (k: number) => boolean, edgeOf: 
     // Through a line's words (a strikethrough, a frame): its letters reach
     // three quarters of its size over its baseline.
     if (lines.some((l) => y > l.y - l.size * 0.4 && y < l.y + l.size * 0.75 && x1 < l.xEnd && x2 > l.x)) continue;
+    // A rule with an amount right over or under it, inside its ends, is a
+    // total's rule, no line to write on (heavy set finding: Intel's 10-Q
+    // rules each column of a statement over its totals; the rules read as
+    // rows of blanks, and each was a paragraph of tabs, seven of them).
+    const amount = (it: Line["items"][number]) => it.x >= x1 - 3 && it.x + it.w <= x2 + 3 && /^[($€£]*\d[\d,.]*\)?%?$/.test(it.str.trim());
+    if (lines.some((l) => Math.abs(l.y - y) <= l.size * 2 && l.items.some(amount))) continue;
     // The nearest line of its column gives its size and the column's edge.
     const column = kept.filter((l) => l.x < x2 && l.xEnd > x1);
     const near = (column.length > 0 ? column : kept).reduce<Line | null>((best, l) => (!best || Math.abs(l.y - y) < Math.abs(best.y - y) ? l : best), null);

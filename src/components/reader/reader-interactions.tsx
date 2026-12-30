@@ -239,6 +239,7 @@ import {
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 import { KeptInput, KeptTextarea, type KeptFieldHandle } from "@/components/kept-field";
 import { AnswerMarkdown } from "@/components/assistant/answer-markdown";
+import { AnswerFold } from "@/components/assistant/answer-fold";
 import { deleteConversationWithUndo } from "@/components/assistant/conversation-delete";
 import { callFailure, callLine, failureLine, modelFetch, noReason } from "@/components/assistant/failure";
 import { ACCEPT_CLASS, REJECT_CLASS, SEND_CLASS } from "@/components/assistant/decision-classes";
@@ -10230,7 +10231,9 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             </p>
           ) : (
             <div key={i} className="text-[13px]">
-              <AnswerMarkdown>{message.content}</AnswerMarkdown>
+              <AnswerFold key={message.content.slice(0, 40)}>
+                <AnswerMarkdown>{message.content}</AnswerMarkdown>
+              </AnswerFold>
             </div>
           ),
         )}
@@ -11194,7 +11197,9 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             {/* Highlighting the answer offers the side chat, the quoted
                 question, and the comment (SPEC.md §7). */}
             <div {...{ [ANSWER_MARK]: "" }}>
-              <AnswerMarkdown>{message.content}</AnswerMarkdown>
+              <AnswerFold key={message.content.slice(0, 40)}>
+                <AnswerMarkdown>{message.content}</AnswerMarkdown>
+              </AnswerFold>
             </div>
             {/* The rating (SPEC.md §25): the question and the selection
                 it ran on, the answer it gave; the suggestions' row

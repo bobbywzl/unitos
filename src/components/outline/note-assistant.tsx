@@ -14,6 +14,7 @@ import { QuoteChip, quoteMessage } from "@/components/assistant/answer-tools";
 import { SparkleIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { Markdown } from "@/components/markdown";
+import { AnswerFold } from "@/components/assistant/answer-fold";
 import { ThinkingIndicator } from "@/components/thinking";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 import { ClearConversation } from "@/components/assistant/clear-conversation";
@@ -360,7 +361,11 @@ export function NoteAssistant({
               </p>
             ) : (
               <div key={i} className="flex flex-col gap-2 text-sand-800">
-                {turn.content && <Markdown>{turn.content}</Markdown>}
+                {turn.content && (
+                  <AnswerFold key={turn.content.slice(0, 40)}>
+                    <Markdown>{turn.content}</Markdown>
+                  </AnswerFold>
+                )}
                 {turn.data?.proposal && (
                   <ProposalCard
                     proposal={turn.data.proposal}
