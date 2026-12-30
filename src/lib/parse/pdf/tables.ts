@@ -806,6 +806,32 @@ function runSeparators(run: Line[]): number[] {
 function isGroupLabel(line: Line, left: number): boolean {
   return line.x <= left + 3 && line.cells.length <= 2 && !proseCell(line.cells[0].text) && (line.cells.length === 1 || line.cells[1].text.trim().length <= 12);
 }
+// A cell that names a period: a date, a year, a quarter, or the months a
+// column covers.
+const PERIOD_CELL_RE = /^(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\p{L}*\.? \d{1,2},?(?: (?:19|20)\d\d)?|(?:19|20)\d\d|Q[1-4] (?:19|20)\d\d|(?:Three|Six|Nine|Twelve) Months Ended|(?:Fiscal )?Years? Ended)$/u;
+
+// The lines that name periods alone over a row, no words in the first
+// column ("December 31," over "2022" over "Technology-based | $ 11,093
+// …"), are a row of their own, the dates of the columns under them, and
+// the row's own line opens the next. Heavy set finding: Microsoft's
+// intangible assets dates its two groups of columns under the columns'
+// names, and the dates read into the first row's amounts, "December 31,
+// 2022 $ 4,020".
+function periodRowStarts(starts: number[], cellsOf: Cell[][]): number[] {
+  const period = (k: number) => cellsOf[k][0].text.trim() === "" && cellsOf[k].some((c) => c.text.trim() !== "") && cellsOf[k].every((c) => c.text.trim() === "" || PERIOD_CELL_RE.test(c.text.trim()));
+  const out = new Set(starts);
+  starts.forEach((start, n) => {
+    const end = starts[n + 1] ?? cellsOf.length;
+    let k = start;
+    while (k < end && period(k)) k++;
+    // The line under them is a row's: a label alone, or a label and a
+    // value that names no period ("(In millions) | March 31, | March 31,"
+    // under "Three Months Ended" is the head's second line).
+    const rest = k < end ? cellsOf[k].slice(1).filter((c) => c.text.trim() !== "") : [];
+    if (k > start && k < end && cellsOf[k][0].text.trim() !== "" && (rest.length === 0 || rest.some((c) => !PERIOD_CELL_RE.test(c.text.trim())))) out.add(k);
+  });
+  return [...out].sort((a, b) => a - b);
+}
 
 // One table out of a run of gap-aligned lines. Columns come from the coverage
 // scan; rows from the run's rhythm (rowStartsOf).
@@ -827,7 +853,7 @@ export function tableFromRun(run: Line[], leading: number): Segment {
     return { type: "PARAGRAPH", text, page, runs, ...geom(run) };
   }
   const cellsOf = run.map((line) => cellsBySeparators(line, separators));
-  const starts = rowStartsOf(run, cellsOf, leading);
+  const starts = periodRowStarts(rowStartsOf(run, cellsOf, leading), cellsOf);
   const rows = rowsOf(cellsOf, starts, columnCount);
   keepRowPitch(rows, run, starts);
   if (isFragmented(rows)) {
