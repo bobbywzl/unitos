@@ -34,6 +34,7 @@ import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
 import { watchTableHeads } from "@/lib/table-head";
 import { themedHtml } from "@/lib/theme-color";
 import { colorClass, customCss, isColorStyle, isHighlightStyle, parsedStyleClass, type TextStyle } from "@/lib/text-style";
+import { joinClass, underFill } from "@/lib/annotations/mark-fill";
 
 // KaTeX (264KB raw) loads with the first EQUATION block, not with every
 // document: the server renders the equation, and the chunk comes with the
@@ -360,10 +361,12 @@ export function markedText(blockId: string, text: string, highlights: Highlight[
   }
   const points = [...bounds].sort((a, b) => a - b);
   const parts: React.ReactNode[] = [];
+  const over = (i: number) =>
+    i < 0 || i >= points.length - 1 ? [] : highlights.filter((h) => h.start <= points[i] && h.end >= points[i + 1]);
   for (let i = 0; i < points.length - 1; i++) {
     const [from, to] = [points[i], points[i + 1]];
     if (from === to) continue;
-    const covering = highlights.filter((h) => h.start <= from && h.end >= to);
+    const covering = over(i);
     const segment = text.slice(from, to);
     if (covering.length === 0) {
       parts.push(segment);
@@ -390,6 +393,12 @@ export function markedText(blockId: string, text: string, highlights: Highlight[
     // The notes and annotations on these words: the one the mark paints, and
     // every one a click can open (table-marks.ts markStack).
     const { anchors, anchor, stack } = markStack(covering);
+    // Where annotations overlap, every one's color shows (lib/annotations/mark-fill.ts).
+    const join = joinClass(over(i - 1), covering, over(i + 1));
+    const underOf = (named: Highlight | undefined) => {
+      const shadow = underFill(covering, named);
+      return shadow ? { boxShadow: shadow } : undefined;
+    };
     const salience = covering.find((h) => h.kind === "salience");
     const simplify = covering.find((h) => h.kind === "simplify");
     const term = covering.find((h) => h.kind === "term");
@@ -437,7 +446,9 @@ export function markedText(blockId: string, text: string, highlights: Highlight[
               new CustomEvent(OPEN_LINK_EVENT, { detail: { linkId: link.linkId, element: e.currentTarget } }),
             );
           }}
-          className={`link-mark${link.stitchLink ? " link-mark-stitch" : ""} rounded-[4px]${link.fresh ? " mark-sweep" : ""}${selectionClass}${editedClass}`}
+          className={`link-mark${link.stitchLink ? " link-mark-stitch" : ""} rounded-[4px]${join}${link.fresh ? " mark-sweep" : ""}${selectionClass}${editedClass}`}
+          data-under-fill={underOf(undefined) ? "" : undefined}
+          style={underOf(undefined)}
           onAnimationEnd={
             link.fresh
               ? (e) => {
@@ -655,8 +666,12 @@ export function markedText(blockId: string, text: string, highlights: Highlight[
                     }
                   : undefined
           }
-          className={`${markClass}${selectionClass}${anchors.length > 1 ? " hl-stacked" : ""}${sweep ? " mark-sweep" : ""}${leaving ? " mark-out" : ""} rounded-[4px] ${focusable || noteMark || extractMark ? "annotation-mark" : ""}${editedClass}`}
-          style={sweep && painted.freshDelay ? { animationDelay: `${painted.freshDelay}ms` } : undefined}
+          className={`${markClass}${selectionClass}${anchors.length > 1 ? " hl-stacked" : ""}${sweep ? " mark-sweep" : ""}${leaving ? " mark-out" : ""} rounded-[4px]${join} ${focusable || noteMark || extractMark ? "annotation-mark" : ""}${editedClass}`}
+          data-under-fill={underOf(simplify ? undefined : anchor) ? "" : undefined}
+          style={{
+            ...(sweep && painted.freshDelay ? { animationDelay: `${painted.freshDelay}ms` } : null),
+            ...underOf(simplify ? undefined : anchor),
+          }}
           // The sweep ran: the class comes off, so the resting mark is the
           // plain mark (lib/mark-sweep.ts).
           onAnimationEnd={

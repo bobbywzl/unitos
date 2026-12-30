@@ -513,6 +513,31 @@ mark,
   background-color: var(--mark-bg);
   border-bottom: 2px solid color-mix(in srgb, #a78bfa 65%, transparent);
 }
+/* Where annotations overlap, every one's color shows: the fills of the other
+   annotations on the words, painted under the words as inset shadows
+   (lib/annotations/mark-fill.ts). The values are the marks' own --mark-bg. */
+[data-under-fill] {
+  --fill-clay: color-mix(in srgb, var(--clay-400) 32%, transparent);
+  --fill-sage: color-mix(in srgb, var(--sage-500) 32%, transparent);
+  --fill-gold: color-mix(in srgb, #d9a54a 34%, transparent);
+  --fill-plum: color-mix(in srgb, #a78bfa 28%, transparent);
+  --fill-comment: color-mix(in srgb, var(--kind-comment) 22%, transparent);
+  --fill-explain: color-mix(in srgb, var(--kind-explain) 22%, transparent);
+  --fill-simplify: color-mix(in srgb, var(--kind-simplify) 22%, transparent);
+  --fill-analyze: color-mix(in srgb, var(--kind-analyze) 22%, transparent);
+  --fill-visualize: color-mix(in srgb, var(--kind-visualize) 22%, transparent);
+  --fill-assistant: color-mix(in srgb, var(--kind-assistant) 22%, transparent);
+}
+/* A fill that runs on into the next stretch of words keeps square corners
+   between the two, so the color is one band. */
+.mark-join-start {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.mark-join-end {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
 /* More than one highlight covers this span: a double underline says "stacked". */
 .hl-stacked {
   border-bottom-width: 3px;

@@ -4,6 +4,7 @@ import type { Highlight } from "@/components/reader/block-view";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 import { anchorablePieces } from "@/lib/anchors/dom";
 import { endSweep } from "@/lib/mark-sweep";
+import { joinClass, underFill } from "@/lib/annotations/mark-fill";
 
 // Marks inside a table's html (SPEC.md §6): a table with rendered text is
 // article text — a selection inside it opens the text toolbar, and its
@@ -177,10 +178,12 @@ export function paintTableMarks(container: HTMLElement, blockId: string, text: s
     bounds.add(Math.max(0, Math.min(h.end, domText.length)));
   }
   const points = [...bounds].sort((a, b) => a - b);
+  const over = (i: number) =>
+    i < 0 || i >= points.length - 1 ? [] : painted.filter((h) => h.start <= points[i] && h.end >= points[i + 1]);
   for (let i = 0; i < points.length - 1; i++) {
     const [from, to] = [points[i], points[i + 1]];
     if (from === to) continue;
-    const covering = painted.filter((h) => h.start <= from && h.end >= to);
+    const covering = over(i);
     if (covering.length === 0) continue;
     const { anchors, anchor, stack } = markStack(covering);
     const salience = covering.find((h) => h.kind === "salience");
@@ -209,7 +212,9 @@ export function paintTableMarks(container: HTMLElement, blockId: string, text: s
       const shown = simplify ?? anchor ?? extract ?? salience;
       const painter = shown ? (origin.get(shown) ?? shown) : undefined;
       const sweep = Boolean(painter?.fresh && !leaving);
-      const className = `${markClass}${selectionClass}${anchors.length > 1 ? " hl-stacked" : ""}${sweep ? " mark-sweep" : ""}${leaving ? " mark-out" : ""} rounded-[4px] ${focusable || noteMark || extractMark ? "annotation-mark" : ""}`;
+      const className = `${markClass}${selectionClass}${anchors.length > 1 ? " hl-stacked" : ""}${sweep ? " mark-sweep" : ""}${leaving ? " mark-out" : ""} rounded-[4px]${joinClass(over(i - 1), covering, over(i + 1))} ${focusable || noteMark || extractMark ? "annotation-mark" : ""}`;
+      // Where annotations overlap, every one's color shows (lib/annotations/mark-fill.ts).
+      const under = underFill(covering, simplify ? undefined : anchor);
       const tip =
         focusable && (anchor?.annotation || stack.some((h) => h.annotation))
           ? t("panes.viewAnnotation")
@@ -236,6 +241,10 @@ export function paintTableMarks(container: HTMLElement, blockId: string, text: s
         // Stacked words: every source on them (block-view.tsx data-source-ids).
         if (stacked) mark.dataset.sourceIds = stack.map((h) => h.sourceId).join(" ");
         if (tip) mark.dataset.tip = tip;
+        if (under) {
+          mark.dataset.underFill = "";
+          mark.style.boxShadow = under;
+        }
         if (sweep && painter?.freshDelay) mark.style.animationDelay = `${painter.freshDelay}ms`;
         if (sweep && painter) {
           // The sweep ran: the class comes off (lib/mark-sweep.ts).
