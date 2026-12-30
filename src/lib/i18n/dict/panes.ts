@@ -501,7 +501,7 @@ export const en = {
   graphTitle: "Graph",
   linkAdd: "Link",
   linkAddTo: "Link to",
-  linkAddWhy: "Why (optional)",
+  linkAddWhy: "Title (optional)",
   linkOpenDocument: "Open",
   linkConversationMore: "Open the document to read the rest of the conversation.",
   linkNone: "No links.",
@@ -579,7 +579,7 @@ export const en = {
   linkEndAnnotation: "Annotation",
   linkEndNote: "Note",
   linkEndChoices: "Annotations and notes",
-  linkDescription: "Description",
+  linkTitle: "Title",
   // Translation (SPEC.md §19)
   documentIsIn: "This document is in {language}.",
   translateTo: "Translate to {language}",
