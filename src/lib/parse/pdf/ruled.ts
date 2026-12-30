@@ -2000,6 +2000,10 @@ function pieceEnds(columns: Rule[], box: Box): number[] {
   return columns.filter((r) => r.y2 - r.y1 >= 6).flatMap((r) => [r.y1, r.y2]).filter((y) => y > box.y1 + 1 && y < box.y2 - 1);
 }
 
+// A numbered row's label: a number, with a word before it or a letter
+// after it, a stop or brackets around it.
+const NUMBERED_LABEL_RE = /^(?:\p{L}+\s)?\(?\d+[A-Za-z]?[.)]?$/u;
+
 // The rows of a table that rules its columns, and a line under each row or
 // its column rules row by row, in three bands or more (the W-9's payments
 // and its names, pp. 4 and 5): the lines between two rules are one row,
@@ -2026,7 +2030,18 @@ function ruledRowStarts(body: Line[], cellsOf: Cell[][], rules: number[]): numbe
     // between two rules, 16.4 pt apart at 9 pt; the group read as one row
     // of two cells).
     const apart = body[k - 1].y - body[k].y >= Math.max(body[k].size, body[k - 1].size) * 1.45;
-    return apart && (cellsOf[k][0]?.text.trim() ?? "") !== "" ? [k] : [];
+    if (apart && (cellsOf[k][0]?.text.trim() ?? "") !== "") return [k];
+    // A band of numbered rows reads line by line: three lines or more open
+    // on a number in the first column ("Item 1.", "1A.", "(3)"), and each
+    // line with words in the first column, or with a cell in the last
+    // column, opens a row; a line with neither goes on from the row over
+    // it. Heavy set finding: Intel's 10-Q closes on a cross-reference index
+    // ruled between its two parts only, "Item 1. | Financial Statements |
+    // Pages 4 - 23" and the eight lines under it between two rules, and
+    // each part read as one row of three cells.
+    const numbered = band.filter((j) => NUMBERED_LABEL_RE.test(cellsOf[j][0]?.text.trim() ?? "")).length >= 3;
+    const last = cellsOf[k].length - 1;
+    return numbered && ((cellsOf[k][0]?.text.trim() ?? "") !== "" || (last > 0 && cellsOf[k][last].text.trim() !== "")) ? [k] : [];
   });
 }
 
