@@ -15,8 +15,6 @@ export const zh: Record<keyof typeof en, string> = {
   sectionName: "名称",
   noSection: "不放入章节",
   sectionsLabel: "章节",
-  colorLabel: "标签",
-  colorLabelTitle: "命名此颜色",
   renameSectionTitle: "重命名",
   deleteSection: "删除章节",
   deleteSectionConfirm: "删除这个章节？其中的批注会保留。",
