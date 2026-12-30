@@ -90,9 +90,8 @@ export const en = {
   annotationNewNote: "New note",
   annotationAddToNote: "Add to note",
   annotationLink: "Link",
-  annotationPickSection: "Which section?",
-  annotationPickNote: "Which note?",
-  annotationNoNotes: "No notes match. Make a new note instead.",
+  annotationNewNoteIn: "New note in {section}",
+  annotationNoNotes: "No notes match.",
   annotationNoteMade: "New note {id} in {section}",
   annotationNoteAdded: "Added to note {id}",
   // The label on an annotation of a figure, table, or equation ("A1", "A2", …)
