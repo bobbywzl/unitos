@@ -330,7 +330,7 @@ export const en = {
   defaultSectionTitle: "Notes",
   // The link card: opens when a link closes
   linkCard: "Link",
-  linkAboutPlaceholder: "What is this link about?",
+  linkAboutPlaceholder: "Title",
   linkAboutSaveTitle: "Save",
   linkQuoteMore: "Add word",
   linkQuoteLess: "Drop word",
