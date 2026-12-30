@@ -227,8 +227,19 @@ export function findFurniture(pages: Line[][], pageHeights: number[], pageNumber
   }
 
   // 1. Strong candidates with evidence of their own.
+  // A page's own first or last row whose number follows the pages and whose
+  // words repeat on the other pages' rows of that side is furniture
+  // wherever it stands: a filing laid out for the screen sets each page's
+  // foot right under the page's last words, 150 pt up on one page and 630
+  // pt up on the next, so on most pages other pages' text reaches lower
+  // (heavy set finding: Intel's 10-Q kept "MD&A 25" and "Other Key
+  // Information 41" in the text of 16 pages).
+  const edgeRow = new Set(rows.flatMap((pageRows) => (pageRows.length >= 3 ? [pageRows[0], pageRows[pageRows.length - 1]] : [])));
   for (const c of strong) {
-    if (dropped.has(c.row) || !outside(c)) continue;
+    if (dropped.has(c.row) || !outside(c)) {
+      if (!dropped.has(c.row) && edgeRow.has(c.row) && !c.row.lone && tracks(c.row) >= Math.max(needed, 5) && repeated(c)) dropped.set(c.row, "page number");
+      continue;
+    }
     if (c.row.lone) dropped.set(c.row, "page number");
     else if (tracks(c.row) >= needed || namesPage(c.row)) dropped.set(c.row, "page number");
     else if (repeated(c)) dropped.set(c.row, "repeat");

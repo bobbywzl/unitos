@@ -152,7 +152,8 @@ const FUNCTION_WORDS = new Set("a an the of and or but nor to in on at by for wi
     three words or more that ends with no stop, and the cell under it opens
     in lowercase (a table's own cells hold their wrapped lines whole; a
     header cell's words stop at its row). A table where a third of its rows
-    or more run on, in words a quarter of which or more are English prose's
+    or more run on (rows that open with the same word are a series, and
+    do not), in words a quarter of which or more are English prose's
     own (FUNCTION_WORDS: not a column of short phrases), is prose; the score
     is the share of the candidate's table words in no such table. */
 export function tableScores(cand: Flat, placed: number[][]): TableProse {
@@ -178,6 +179,10 @@ export function tableScores(cand: Flat, placed: number[][]): TableProse {
       if (!next || !u.styled || u.end - u.first < 3 || !oneLine.has(u)) continue;
       const text = u.text.trim();
       if (/[.!?:;)\]"”’]$/.test(text) || !/^\p{Ll}/u.test(next.text.trim())) continue;
+      // Rows that open with the same word are a series, each a row of its
+      // own ("over $22,000 to $89,450" over "over $89,450 to $190,750": a
+      // table of tax brackets, heavy set finding).
+      if (text.split(/\s+/)[0] === next.text.trim().split(/\s+/)[0]) continue;
       running.add(u.row);
       for (const unit of [u, next]) {
         said += unit.end - unit.first;

@@ -608,6 +608,19 @@ function wrapsOver(prev: Segment, next: Segment, setting: PageSetting): boolean 
   );
 }
 
+// A paragraph that opens on a run-in label, a few bold words closed by a
+// full stop or a colon before words in the regular weight, opens a
+// paragraph of its own: a sentence that goes on over a page break opens on
+// no label (profile set finding: a patient profile's visit note set
+// "Examination. …" at a page's foot and "Assessment. …" at the next
+// page's top, and the two read as one paragraph).
+function opensOnLabel(s: Segment): boolean {
+  const run = s.runs?.find((r) => r.end > 0);
+  if (!run || run.start > 0 || !run.bold || run.end >= s.text.length) return false;
+  const label = s.text.slice(0, run.end).trim();
+  return /[.:]$/.test(label) && label.split(/\s+/).length <= 4;
+}
+
 // A paragraph's last line at a page's foot wrapped, and the paragraph at the
 // next page's top opens where the column's lines start: the page break cut
 // the paragraph after a sentence, on a page whose paragraphs open flush as
@@ -621,6 +634,7 @@ function wrapsOver(prev: Segment, next: Segment, setting: PageSetting): boolean 
 function wrapsAcross(prev: Segment, next: Segment): boolean {
   return (
     next.type === "PARAGRAPH" &&
+    !opensOnLabel(next) &&
     !prev.listItem &&
     !/\b(?:center|right|caption|quote|footnote)\b/.test(prev.html ?? "") &&
     !/\b(?:indent-first|indent-hanging|indent-block|center|right|caption|quote|footnote)\b/.test(next.html ?? "") &&

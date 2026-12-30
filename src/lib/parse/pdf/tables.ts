@@ -6,6 +6,7 @@
 import { geom, lineMathShare, median } from "@/lib/parse/pdf/geometry";
 import { sameFlags } from "@/lib/parse/pdf/glyphs";
 import { attachesLeft, rightToLeftRuns } from "@/lib/parse/pdf/lines";
+import { luminance } from "@/lib/parse/pdf/look";
 import { isGlyphMarker, readMarker } from "@/lib/parse/pdf/markers";
 import { CAPTION_RE } from "@/lib/parse/pdf/figures";
 import { firstPageOf } from "@/lib/parse/pdf/merge";
@@ -183,7 +184,7 @@ export function columnAt(x: number, separators: number[]): number {
 // formula that passed its check the page editor's inline equation over its
 // readable characters (the converter reads its TeX; the reader shows the
 // characters, and the DOM text stays the cell's text).
-function wordsHtml(text: string, runs: Run[], math: { start: number; end: number; latex: string }[], from: number, to: number): string {
+function wordsHtml(text: string, runs: Run[], math: { start: number; end: number; latex: string }[], from: number, to: number, ink?: string): string {
   const bounds = new Set<number>([from, to]);
   for (const r of [...runs, ...math]) {
     bounds.add(Math.max(from, Math.min(r.start, to)));
@@ -211,7 +212,7 @@ function wordsHtml(text: string, runs: Run[], math: { start: number; end: number
     if (look?.underline) wrapped = `<u>${wrapped}</u>`;
     if (look?.strike) wrapped = `<s>${wrapped}</s>`;
     const paint = [
-      look?.color && HEX_RE.test(look.color) ? `color:${look.color}` : "",
+      look?.color && HEX_RE.test(look.color) ? `color:${look.color}` : ink ? `color:${ink}` : "",
       look?.highlight && HEX_RE.test(look.highlight) ? `background-color:${look.highlight}` : "",
       covering.some((r) => r.smallCaps) ? "font-variant:small-caps" : "",
     ].filter(Boolean);
@@ -222,18 +223,23 @@ function wordsHtml(text: string, runs: Run[], math: { start: number; end: number
 }
 
 // A cell's html: its words, or its paragraphs, each a <p> with its
-// alignment or indent, the space between two in a cell gap.
+// alignment or indent, the space between two in a cell gap. Words on a
+// dark fill that carry no color were too light to keep on the page
+// (look.ts, textColor): they are white on the fill (heavy set finding:
+// OPM's report sets its tables' heads in white on #333334, and the heads
+// drew dark on dark).
 function cellHtml(cell: TableCell): string {
   if (cell.text.length === 0) return "";
+  const ink = cell.fill && HEX_RE.test(cell.fill) && luminance(cell.fill) < 0.2 ? "#ffffff" : undefined;
   // A formula a paragraph break cuts stays words.
   const paragraphs = cell.paragraphs ?? [{ start: 0, end: cell.text.length }];
   const math = mathSpans(cell.text, cell.runs).filter((m) => paragraphs.some((p) => p.start <= m.start && m.end <= p.end));
-  if (!cell.paragraphs) return wordsHtml(cell.text, cell.runs, math, 0, cell.text.length);
+  if (!cell.paragraphs) return wordsHtml(cell.text, cell.runs, math, 0, cell.text.length, ink);
   return cell.paragraphs
     .map((p, k) => {
       const style = p.align ? `text-align:${p.align}` : p.indent ? `margin-left:${p.indent}pt` : "";
       const attrs = `${p.indent && !p.align ? ` data-indent-left="${p.indent}"` : ""}${style ? ` style="${style}"` : ""}`;
-      return `${k > 0 ? '<span class="cell-gap"> </span>' : ""}<p${attrs}>${wordsHtml(cell.text, cell.runs, math, p.start, p.end)}</p>`;
+      return `${k > 0 ? '<span class="cell-gap"> </span>' : ""}<p${attrs}>${wordsHtml(cell.text, cell.runs, math, p.start, p.end, ink)}</p>`;
     })
     .join("");
 }
@@ -695,10 +701,30 @@ function rowStartsOf(run: Line[], cellsOf: Cell[][], leading: number): number[] 
     const labels =
       short(anchors.map((k) => cellsOf[k][0].text)) &&
       short(anchors.flatMap((k) => cellsOf[k].slice(1).map((c) => c.text).filter((t) => t.length > 0)));
+    // An amount in the first column never wraps: where most lines open on
+    // an amount and go on in words, each such line is a row (heavy set
+    // finding: Intel's 10-Q sets a segment's operating income bridge as
+    // amounts before their reasons, "562 | Lower period charges …", 9.6 pt
+    // apart with the totals 10.2 pt apart, and the six lines between two
+    // totals read as one row).
+    const amount = (k: number) => NUMERIC_CELL_RE.test(cellsOf[k][0].text.trim()) && valued(k);
+    const amounts = run.filter((_, k) => amount(k)).length * 3 >= run.length * 2;
+    // Two lines one under the other that each hold a label and amounts in
+    // the other columns are two rows however long the labels are (the same
+    // filing's statement of equity, p. 10, set nine rows 9.6 pt apart and
+    // read them as one row, "4,137 — — — 91 — (12) — 4,216" in a cell).
+    const statement = (k: number) => {
+      const rest = cellsOf[k].slice(1).filter((c) => c.text.trim().length > 0);
+      return hasFirst[k] && rest.length > 0 && rest.every((c) => NUMERIC_CELL_RE.test(c.text.trim()) || /^[$€£¥]?\s*[-–—]$/.test(c.text.trim()));
+    };
     run.forEach((line, k) => {
       if (k === 0) return;
       const gap = gapAt(k);
-      if ((labels && anchors.includes(k)) || (rowGapThreshold > 0 ? gap > rowGapThreshold : gap > floor)) rowStarts.push(k);
+      // A label on two lines with its amounts on the second: the first
+      // line opens the row ("Net proceeds from sales of subsidiary shares
+      // and" over "partner contributions | — | 1,254").
+      const wrapped = hasFirst[k] && !valued(k) && statement(k - 1) && k + 1 < run.length && statement(k + 1) && /^\p{Ll}/u.test(cellsOf[k + 1][0].text);
+      if ((labels && anchors.includes(k)) || (amounts && amount(k)) || (statement(k) && statement(k - 1)) || wrapped || (rowGapThreshold > 0 ? gap > rowGapThreshold : gap > floor)) rowStarts.push(k);
     });
   }
   return rowStarts;
@@ -1102,6 +1128,38 @@ export function findTableRuns(lines: Line[], ctx: PageContext): number[] {
         continue;
       }
       if (next.size > ctx.bodySize * 1.15) break;
+      // A group's label inside a statement: a line of one cell that ends
+      // in a colon, at the rows' pitch under two rows or more, at the
+      // first column or set in a step from it, with a row at the rows'
+      // pitch right under it. It is a row however long: a lead-in stands
+      // over its table, a paragraph's space above it (heavy set finding:
+      // Intel's 10-Q, statement of cash flows: "Cash flows provided by
+      // (used for) operating activities:", eight words, ended the run
+      // after two rows, and the statement read as four tables and five
+      // paragraphs).
+      if (multi >= 2 && !bulleted(next) && /:$/.test(next.text.trim())) {
+        const gaps = members.slice(1).map((k, n) => lines[members[n]].y - lines[k].y).filter((g) => g > 0);
+        const pitch = median(gaps);
+        const under = lines[j + 1];
+        const first = Math.min(...members.map((k) => lines[k].x));
+        if (
+          gaps.length > 0 &&
+          gap <= pitch * 1.25 &&
+          next.x >= first - 2 &&
+          next.x <= first + next.size * 3 &&
+          under !== undefined &&
+          !under.table &&
+          cells[j + 1] >= 2 &&
+          next.y - under.y > 0 &&
+          next.y - under.y <= pitch * 1.25 &&
+          !isLabelLine(under, ctx)
+        ) {
+          members.push(j);
+          leftOnlyCount++;
+          j++;
+          continue;
+        }
+      }
       if (bulleted(next) || leadIn(next.text)) break;
       const columns = clusterColumns(members.map((k) => lines[k]));
       const aligned = isAlignedLine(next, columns);

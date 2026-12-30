@@ -1,0 +1,1678 @@
+{
+  "id": "synth-customer-docx",
+  "category": "report",
+  "source": {
+    "pdf": ".bench/synthetic/synth-customer-docx.pdf",
+    "docx": ".bench/synthetic/synth-customer-docx.docx"
+  },
+  "blocks": [
+    {
+      "kind": "title",
+      "spans": [
+        {
+          "text": "Customer Profile: Brightwater Dental Group"
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Account BW-20391 · Prepared by Customer Success · 2 December 2026 · Sample account, not a real company"
+        }
+      ],
+      "align": "center",
+      "font": {
+        "shape": "sans",
+        "size": 13.5,
+        "color": "#595959"
+      }
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "Account summary"
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "rows": [
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Customer since",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "14 March 2022"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Segment",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Mid-market, healthcare"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Plan",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Practice Suite, Professional"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Seats",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "186 of 200 used"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Annual contract value",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$148,800"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Renewal date",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "31 March 2027"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Account owner",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Priya Ramanathan"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Success manager",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Lucas Ferreira"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Health score",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "62 of 100 (down from 78 in June)"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Net promoter score",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "6 (survey of 9 October 2026)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Locations",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "23 clinics in Oregon and Washington; head office in Portland"
+                }
+              ],
+              "colspan": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Brightwater is our ninth largest healthcare account. Use of the scheduling module is high, but use of the billing module fell after the September release, and the customer has opened four high-priority tickets since then."
+        },
+        {
+          "text": "1",
+          "sup": true
+        }
+      ]
+    },
+    {
+      "kind": "footnote",
+      "label": "1",
+      "spans": [
+        {
+          "text": "Health score: a weighted mix of weekly active seats (40%), ticket load (30%), survey results (20%), and payment record (10%)."
+        }
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "Contacts"
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "caption": [
+        {
+          "text": "Table 1. Contacts at Brightwater"
+        }
+      ],
+      "rows": [
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Name",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Role",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Email",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Phone",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Notes",
+                  "bold": true
+                }
+              ],
+              "header": true
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Dr. Helen Okafor"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Chief operating officer"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "h.okafor@brightwater.example"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "555-0111"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Signs the contract"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Marcus Lindqvist"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Director of IT"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "m.lindqvist@brightwater.example"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "555-0128"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Day-to-day contact"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Sana Iqbal"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Billing manager"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "s.iqbal@brightwater.example"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "555-0135"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Opened the billing tickets"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Jorge Castellanos"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Regional manager, Washington"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "j.castellanos@brightwater.example"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "555-0163"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Champion of scheduling"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "Contracts and revenue"
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "caption": [
+        {
+          "text": "Table 2. Contracts"
+        }
+      ],
+      "rows": [
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Term",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Plan",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Seats",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Price per seat",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Contract value",
+                  "bold": true
+                }
+              ],
+              "header": true
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "April 2022 to March 2023"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Practice Suite, Standard"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "120"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$540"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$64,800"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "April 2023 to March 2024"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Practice Suite, Standard"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "150"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$540"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$81,000"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "April 2024 to March 2025"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Practice Suite, Professional"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "170"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$720"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$122,400"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "April 2025 to March 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Practice Suite, Professional"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "190"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$732"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$139,080"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "April 2026 to March 2027"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Practice Suite, Professional"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "200"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$744"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$148,800"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "caption": [
+        {
+          "text": "Table 3. Invoices, April to November 2026"
+        }
+      ],
+      "rows": [
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Invoice",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Date",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Item",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Amount",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Paid",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Status",
+                  "bold": true
+                }
+              ],
+              "header": true
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "INV-88104"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "1 April 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Annual subscription, first half"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$74,400.00"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$74,400.00"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Paid on 28 April"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "INV-88977"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "12 May 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Data migration, 3 new clinics"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$6,750.00"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$6,750.00"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Paid on 9 June"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "INV-89630"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "30 June 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "On-site training, 2 days"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$4,200.00"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$4,200.00"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Paid on 30 July"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "INV-90412"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "1 October 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Annual subscription, second half"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$74,400.00"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$37,200.00"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Part paid"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "INV-90958"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "3 November 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Text reminders, 41,300 messages"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$1,239.00"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$0.00"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Due 3 December"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Total",
+                  "bold": true
+                }
+              ],
+              "colspan": 3
+            },
+            {
+              "spans": [
+                {
+                  "text": "$160,989.00",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$122,550.00",
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$38,439.00 open",
+                  "bold": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "font": {
+        "shape": "sans",
+        "size": 9.5
+      }
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "Support tickets"
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Open and recent tickets, newest first. Priority 1 means that staff cannot do their work."
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "caption": [
+        {
+          "text": "Table 4. Tickets since September 2026"
+        }
+      ],
+      "rows": [
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Ticket",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Opened",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Priority",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Description",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Status",
+                  "bold": true
+                }
+              ],
+              "header": true
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "T-51877"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "18 November 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "2"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Insurance claims for two payers are rejected with code 277 since the payer list update. The customer resubmits each claim by hand, about 60 claims a week."
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Open, with engineering"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "T-51420"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "29 October 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "1"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "The month-end billing report timed out for clinics with more than 4,000 visits. Finance could not close October on time."
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Fixed on 2 November"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "T-50996"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "6 October 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "2"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Patient statements print the old clinic address for the three clinics migrated in May."
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Fixed on 14 October"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "T-50731"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "22 September 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "1"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "After the September release, posting a payment took 40 to 90 seconds. The cause was a missing index on the ledger table."
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Fixed on 24 September"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "T-50388"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "4 September 2026"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "3"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Request: let a front-desk user move an appointment between clinics without calling the other clinic."
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Planned for the March release"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "font": {
+        "shape": "sans",
+        "size": 9.5
+      }
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "Meeting notes"
+        }
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "spans": [
+        {
+          "text": "Quarterly review, 19 November 2026"
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Present: Helen Okafor, Marcus Lindqvist, Sana Iqbal (Brightwater); Priya Ramanathan, Lucas Ferreira (our side).",
+          "italic": true
+        }
+      ],
+      "spaceAfter": 6
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Helen opened by saying that the billing problems of the autumn cost her team about 310 hours and delayed the October close by four days. She asked for a credit and for a named engineer on ticket T-51877. Marcus said that scheduling works well and that the Washington clinics want the waiting-list feature. Sana showed that 7.4% of claims were rejected in October, against 2.1% in August."
+        }
+      ],
+      "spaceAfter": 6
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Priya offered a credit of one month of the billing module ($4,960) and a weekly call until T-51877 is closed. Helen said the renewal depends on billing being stable for 60 days in a row."
+        }
+      ],
+      "spaceAfter": 6
+    },
+    {
+      "kind": "list",
+      "items": [
+        {
+          "depth": 0,
+          "marker": "☑",
+          "spans": [
+            {
+              "text": "Send the credit note for $4,960 (Priya, done on 21 November)"
+            }
+          ],
+          "checked": true
+        },
+        {
+          "depth": 0,
+          "marker": "☐",
+          "spans": [
+            {
+              "text": "Name an engineer for T-51877 and give a date for the fix (Lucas, by 26 November)"
+            }
+          ],
+          "checked": false
+        },
+        {
+          "depth": 0,
+          "marker": "☐",
+          "spans": [
+            {
+              "text": "Share the waiting-list beta with the Washington clinics (Lucas, by 12 December)"
+            }
+          ],
+          "checked": false
+        },
+        {
+          "depth": 0,
+          "marker": "☐",
+          "spans": [
+            {
+              "text": "Send the 2027 price proposal with a two-year option (Priya, by 15 January 2027)"
+            }
+          ],
+          "checked": false
+        }
+      ],
+      "itemSpace": 2
+    },
+    {
+      "kind": "heading",
+      "level": 1,
+      "spans": [
+        {
+          "text": "Renewal assessment"
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "caption": [
+        {
+          "text": "Table 5. Renewal risks and strengths"
+        }
+      ],
+      "rows": [
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Area",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Risk",
+                  "bold": true
+                }
+              ],
+              "header": true
+            },
+            {
+              "spans": [
+                {
+                  "text": "Strength",
+                  "bold": true
+                }
+              ],
+              "header": true
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Product"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Billing rejected 7.4% of claims in October"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Scheduling is used by 94% of seats each week"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "People"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "The billing manager is unhappy and has the COO’s ear"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "The Washington regional manager asks for more features"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Money"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "$38,439 is open, half of it past due"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Every invoice before October was paid within 30 days"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "cells": [
+            {
+              "spans": [
+                {
+                  "text": "Competition"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "A rival quoted $690 a seat in October"
+                }
+              ]
+            },
+            {
+              "spans": [
+                {
+                  "text": "Moving 23 clinics would take the customer about five months"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "spans": [
+        {
+          "text": "Assessment: ",
+          "bold": true
+        },
+        {
+          "text": "renewal is likely (about 70%) if T-51877 is fixed before January. Without the fix the customer will probably renew scheduling only, which would cut the contract to about $96,000."
+        }
+      ],
+      "spaceAfter": 6
+    },
+    {
+      "kind": "list",
+      "items": [
+        {
+          "depth": 0,
+          "marker": "•",
+          "spans": [
+            {
+              "text": "Next step: weekly call each Thursday at 10:00 until the billing tickets are closed."
+            }
+          ]
+        },
+        {
+          "depth": 0,
+          "marker": "•",
+          "spans": [
+            {
+              "text": "Executive sponsor: ask our vice president of engineering to join the call of 4 December."
+            }
+          ]
+        }
+      ],
+      "itemSpace": 2
+    }
+  ],
+  "furniture": [
+    "Brightwater Dental Group · BW-20391",
+    "Internal",
+    "1",
+    "2",
+    "3"
+  ],
+  "fonts": {
+    "body": {
+      "shape": "sans",
+      "size": 10.5
+    },
+    "title": {
+      "shape": "sans",
+      "size": 20,
+      "color": "#1f4e79"
+    },
+    "h1": {
+      "shape": "sans",
+      "size": 14,
+      "bold": true,
+      "color": "#1f4e79"
+    },
+    "footnote": {
+      "shape": "sans",
+      "size": 8.5
+    },
+    "caption": {
+      "shape": "sans",
+      "size": 10.5
+    },
+    "h2": {
+      "shape": "sans",
+      "size": 12,
+      "bold": true,
+      "color": "#1f4e79"
+    }
+  },
+  "license": "open",
+  "provenance": "generated",
+  "notes": "A made-up customer account. The summary grid has no header row. The ticket table holds two-sentence descriptions in its cells; the invoice table ends in a total row whose label spans three columns."
+}
