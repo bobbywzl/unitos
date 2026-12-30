@@ -194,7 +194,10 @@ export function PageCanvas({
       setShortPane(pane !== null && pane.clientHeight > 0 && pane.clientHeight < SHORT_PANE);
     };
     measure();
-    const observer = new ResizeObserver(measure);
+    // A new width is drawn in the frame it is measured in: left for a later
+    // frame, the page stood one frame at its old width in the new pane (the
+    // notes tray opened or folded), and the words moved one way, then back.
+    const observer = new ResizeObserver(() => flushSync(measure));
     observer.observe(canvas);
     if (pane) observer.observe(pane);
     return () => observer.disconnect();

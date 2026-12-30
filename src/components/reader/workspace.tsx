@@ -236,6 +236,36 @@ export function Workspace({
   // header and its Unitos row, not on them.
   const readerScreenRef = useRef<HTMLDivElement>(null);
   const underDocsHeader = useUnderDocsHeader(readerScreenRef, stitchPage !== null);
+  // The reader changed width (the tray opened or folded, the window was
+  // resized): the article column takes its new place at once (globals.css
+  // .pane-resized). Its slide is for a change in the same pane, a card's
+  // room; across a width change the slide started from the old place worked
+  // out in the new width, so the words moved one way, then back. The
+  // observer runs before the frame's paint, so the slide is never drawn.
+  useEffect(() => {
+    const screen = readerScreenRef.current;
+    if (!screen) return;
+    let width: number | null = null;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      const next = screen.clientWidth;
+      const first = width === null;
+      if (next === width) return;
+      width = next;
+      if (first) return;
+      screen.classList.add("pane-resized");
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => screen.classList.remove("pane-resized"));
+      });
+    });
+    observer.observe(screen);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      screen.classList.remove("pane-resized");
+    };
+  }, []);
   // The tray's notes: the open document's alone, or every note of the
   // project, as the reader picked (lib/sidebar-scope.ts, SPEC.md §6).
   const [noteScope, setNoteScope] = useSidebarScope();
@@ -345,9 +375,6 @@ export function Workspace({
   // The tray's width on md+: dragged by the bar between the reader and the
   // tray, clamped by clampTrayWidth, remembered per browser.
   const [trayWidth, setTrayWidth] = useState(TRAY_DEFAULT);
-  // While the bar is dragged the tray column follows the pointer with no
-  // transition; the slide is for collapse and expand.
-  const [resizing, setResizing] = useState(false);
   const [tab, setTab] = useState<Tab>("notes");
   // The notes stay mounted, hidden, once shown: a return to Notes draws no
   // card anew (NOTE14-06).
@@ -550,7 +577,7 @@ export function Workspace({
   // Which edge the strip rests at; the edge buttons show for the other one.
   const [stripEdge, setStripEdge] = useState({ start: true, end: true });
   // Scroll the strip to the tray. The column has its width the moment it
-  // opens (no width transition in a split view), so the next frame reaches it.
+  // opens (its width changes at once), so the next frame reaches it.
   const revealTray = useCallback(() => {
     const strip = stripRef.current;
     if (!strip) return;
@@ -605,7 +632,7 @@ export function Workspace({
   }, [split]);
   // Folding in a split view: the column keeps its width while the strip
   // scrolls back to the documents, then closes. Opening: the strip scrolls to
-  // the tray. Normal view keeps its width transition as the motion. Before
+  // the tray. In Normal view the column changes width at once. Before
   // the paint, so the folded column never shows for a frame.
   const wasCollapsed = useRef(collapsed);
   useLayoutEffect(() => {
@@ -788,7 +815,6 @@ export function Workspace({
     const fromX = e.clientX;
     const fromWidth = trayWidth;
     let latest = fromWidth;
-    setResizing(true);
     document.body.style.userSelect = "none";
     document.body.style.cursor = "col-resize";
     const onMove = (ev: PointerEvent) => {
@@ -807,7 +833,6 @@ export function Workspace({
       window.removeEventListener("blur", onUp);
       document.body.style.userSelect = "";
       document.body.style.cursor = "";
-      setResizing(false);
       localStorage.setItem(TRAY_WIDTH_STORE, String(latest));
     };
     window.addEventListener("pointermove", onMove);
@@ -1179,12 +1204,15 @@ export function Workspace({
           />
         </div>
 
-        {/* The tray column: on md+ it slides shut to zero width when collapsed
+        {/* The tray column: on md+ it has zero width when collapsed
             and the reader takes the room; a peek draws it over the reader,
             beside the rail, and the reader keeps its width; below md it is the bottom sheet's
             row under the reader, SHEET_HEIGHT tall while mobileTray is set
-            and empty otherwise. In a split view the width changes at once —
-            the strip's scroll is the motion. */}
+            and empty otherwise. In the layout its width changes at once, so
+            the reader takes its new width in one frame: a width that slid
+            made the page fit itself again at each frame, and the words moved
+            left, then right. Only the peek slides (globals.css
+            .tray-column-peek); it lies over the reader and moves nothing. */}
         <div
           ref={trayColumnRef}
           style={{ "--tray-w": `${trayWidth}px` } as React.CSSProperties}
@@ -1194,7 +1222,7 @@ export function Workspace({
           onPointerDownCapture={pinPeek}
           onFocusCapture={pinPeek}
           className={`tray-column flex min-h-0 shrink-0 md:overflow-hidden ${
-            resizing || (split && peek === null) ? "tray-column-resizing" : ""
+            collapsed && peek !== null ? "tray-column-peek" : ""
           } ${collapsed && !peekOpen ? "md:w-0" : "md:w-[var(--tray-w)]"} ${
             collapsed && peek !== null ? PEEK_COLUMN : ""
           } ${mobileTray ? SHEET_HEIGHT : ""}`}
