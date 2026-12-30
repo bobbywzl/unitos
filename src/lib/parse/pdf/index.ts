@@ -170,6 +170,10 @@ export async function parsePdf(data: Uint8Array, opts: PdfParseOptions = {}): Pr
       })),
       drawing.glyphs,
     );
+    textItems.forEach((raw, i) => {
+      const str = marksOfSpacedGlyphs(raw.str, glyphRuns[i]);
+      if (str !== null) raw.str = str;
+    });
     const runOf = new Map(textItems.map((raw, i) => [raw, glyphRuns[i]]));
     // A space item stands where the page draws a space, unless TeX set the
     // page: TeX draws none (columns.ts markSpaces).
@@ -829,6 +833,41 @@ export async function parsePdf(data: Uint8Array, opts: PdfParseOptions = {}): Pr
 }
 
 type PdfParse = Pick<ParsedDocument, "title" | "blocks" | "pageSize" | "pageLabels" | "layerChars" | "bodyFont" | "titleFont" | "titleAlign" | "titleLines" | "titlePage">;
+
+// A text item's words where a font's ToUnicode map reads a mark's glyph as
+// a space and the mark (" ." for the period), and pdf.js keeps the space
+// alone: the mark goes back in the space's place, and the glyph reads as
+// the mark. Null where no glyph reads so, or the item's words do not
+// follow its glyphs one by one. Heavy set finding: OPM's performance
+// reports (InDesign, Source Sans Pro) read "94.34%" as "94 34%" and
+// "Strategic Objective 2.3" as "2 3" on every page.
+function marksOfSpacedGlyphs(str: string, glyphs: Glyph[] | undefined): string | null {
+  const SPACED_MARK_RE = /^\s+([.,;:!?%'’”)\]-])$/u;
+  if (!glyphs || !glyphs.some((g) => SPACED_MARK_RE.test(g.unicode))) return null;
+  let out = "";
+  let p = 0;
+  for (const [k, g] of glyphs.entries()) {
+    const mark = SPACED_MARK_RE.exec(g.unicode)?.[1];
+    // A space pdf.js set where the line leaves a gap, before the glyph.
+    while (p < str.length && str[p] === " " && !g.unicode.startsWith(" ") && !str.startsWith(g.unicode, p)) out += str[p++];
+    if (mark !== undefined && (str[p] === " " || p >= str.length)) {
+      // The one space pdf.js kept stood for the mark and the space after
+      // it: a letter after a sentence's mark keeps its space ("agency. By").
+      const next = glyphs[k + 1]?.unicode ?? "";
+      out += /^\p{L}/u.test(next) && /[.,;:!?]/.test(mark) ? `${mark} ` : mark;
+      p = Math.min(p + 1, str.length);
+    } else if (g.unicode.length > 0 && str.startsWith(g.unicode, p)) {
+      out += g.unicode;
+      p += g.unicode.length;
+    } else return null;
+  }
+  if (str.slice(p).trim() !== "") return null;
+  for (const g of glyphs) {
+    const mark = SPACED_MARK_RE.exec(g.unicode)?.[1];
+    if (mark !== undefined) g.unicode = mark;
+  }
+  return out + str.slice(p);
+}
 
 // The drawn glyphs no item took that start at a text item's origin, in one
 // font on its baseline, while they spell the item's letters (spaces aside);
