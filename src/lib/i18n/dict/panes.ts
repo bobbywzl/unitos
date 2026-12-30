@@ -516,6 +516,8 @@ export const en = {
   graphDocsOne: "1 document",
   graphLinks: "{n} links",
   graphLinksOne: "1 link",
+  // Link search (components/graph/link-search.tsx)
+  linkSearch: "Search links",
   graphRecommended: "{n} recommended links",
   graphRecommendedOne: "1 recommended link",
   graphKeyLink: "Link",

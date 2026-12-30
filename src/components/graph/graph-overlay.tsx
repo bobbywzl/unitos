@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "@/lib/held-router";
-import type { GeneratedDocumentView, GraphEdge, GraphNode, RecommendedLinkView } from "@/lib/types";
+import type { GeneratedDocumentView, GraphEdge, GraphEdgeLink, GraphNode, RecommendedLinkView } from "@/lib/types";
 import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
 import { AuthorChip } from "@/components/collab/person-badge";
@@ -25,6 +25,7 @@ import { acceptBody, useReasonDrafts } from "@/lib/links/reason-drafts";
 import { AllLinksActions } from "@/components/graph/all-links";
 import { GraphUndoPill, useLinkUndo } from "@/components/graph/graph-undo";
 import { undoIdOf } from "@/lib/graph/undo";
+import { LinkSearch } from "@/components/graph/link-search";
 import { createLink, LinkPanel, PANEL_BUTTON, PANEL_SHELL, PanelHead, type LinkSelection } from "@/components/graph/link-panel";
 import { readStitchPick, StitchBox, writeStitchPick } from "@/components/graph/stitch-box";
 import type { TFunc } from "@/lib/i18n/dictionaries";
@@ -173,6 +174,13 @@ export function GraphOverlay({
     setOpenLinkId(undefined);
     setSide(next);
   }, []);
+  // A search row's link opens in its pair's links panel.
+  const showLink = useCallback((link: GraphEdgeLink) => {
+    setAdding(false);
+    const [a, b] = [link.fromDocumentId, link.toDocumentId].sort();
+    setSide({ a, b });
+    setOpenLinkId(link.id);
+  }, []);
   // The documents picked for Stitch (SPEC.md §22): a ⇧-click on a node, or
   // any click while picking. Empty = every document. A node that leaves
   // the graph leaves the pick: the pick the canvas and the box read is the
@@ -263,6 +271,8 @@ export function GraphOverlay({
         <span className="mr-auto empty:hidden">
           <GraphUndoPill notebookId={notebookId} />
         </span>
+        {/* Link search (link-search.tsx): the links alone, never the documents' text. */}
+        {edges.length > 0 && <LinkSearch edges={edges} onOpen={showLink} />}
         <button
           onClick={() => setSide((v) => (v === "recommended" ? null : "recommended"))}
           data-track="graph-recommended-links"
@@ -375,12 +385,7 @@ export function GraphOverlay({
               onOpenDocument={onClose}
               edges={edges}
               onShowDocument={(id) => select({ nodeId: id })}
-              onShowLink={(link) => {
-                setAdding(false);
-                const [a, b] = [link.fromDocumentId, link.toDocumentId].sort();
-                setSide({ a, b });
-                setOpenLinkId(link.id);
-              }}
+              onShowLink={showLink}
             />
           )}
         </div>
