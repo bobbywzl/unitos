@@ -243,7 +243,6 @@ export function AnnotationMenu({
                     else setMode("sections");
                   }}
                   data-track="annotation-new-note"
-                  data-tip={t("panels.annotationNewNoteTitle")}
                   className={item}
                 >
                   {t("panels.annotationNewNote")}
@@ -256,7 +255,6 @@ export function AnnotationMenu({
                   disabled={working}
                   onClick={() => setMode("notes")}
                   data-track="annotation-add-to-note"
-                  data-tip={t("panels.annotationAddToNoteTitle")}
                   className={item}
                 >
                   {t("panels.annotationAddToNote")}
@@ -280,7 +278,7 @@ export function AnnotationMenu({
                   data-track="annotation-link"
                   className={item}
                 >
-                  {t("reader.linkAcrossTexts")}
+                  {t("panels.annotationLink")}
                 </button>
               )}
               {canJump && (
@@ -298,7 +296,6 @@ export function AnnotationMenu({
                     void onDelete(annotation.id);
                   }}
                   data-track="annotation-delete"
-                  data-tip={t("panels.deleteAnnotationTitle")}
                   className={`${item} text-red-500 hover:text-red-700`}
                 >
                   {t("common.delete")}
