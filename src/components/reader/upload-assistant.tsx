@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { isImeKey } from "@/lib/ime";
 import { useModalFocus } from "@/lib/escape-layers";
 import { useT } from "@/components/lang-provider";
-import { CheckIcon } from "@/components/icons";
+import { CheckIcon, SpinnerIcon } from "@/components/icons";
 import { MediaRange, type MediaClip } from "@/components/reader/media-range";
 import { DuplicateAsk, throwIfDuplicate, type DuplicateChoice } from "@/components/reader/duplicate-ask";
+import { SplitAsk } from "@/components/reader/split-ask";
 import { DuplicateDocumentError, type DuplicateMatch } from "@/lib/documents/duplicate-answer";
 import type { TFunc, TKey } from "@/lib/i18n/dictionaries";
 import { readNdjson } from "@/lib/ndjson";
@@ -18,7 +19,9 @@ import { isImageFile } from "@/lib/handwritten/image";
 import { isMarkdownFile } from "@/lib/markdown-file";
 import { isSheetsFile, isSlidesFile, isWordFile } from "@/lib/office-file";
 import type { SameFileIn } from "@/lib/parse/attach";
-import type { PageRange } from "@/lib/pdf-pages";
+import { pageRangesLabel, type PageRange } from "@/lib/pdf-pages";
+import { readPageCount } from "@/lib/pdf-page-count";
+import { sliceFilename, SPLIT_MIN_PAGES, splitRanges, type SplitPlan } from "@/lib/pdf-split";
 import { isMediaUrl, MAX_VIDEO_BYTES, MEDIA_EXTENSIONS, UPLOAD_CHUNK_BYTES } from "@/lib/video/types";
 import { parseYouTubeId } from "@/lib/video/youtube";
 import {
@@ -43,7 +46,8 @@ import { BlockGame } from "@/components/reader/block-game";
 // One item of a batch add (SPEC.md §22): the add dialog queues links and
 // files of every kind together, and the box adds them one after another.
 // pdfPages: a PDF's pages the reader chose in the queue (SPEC.md §15);
-// absent, every page.
+// absent, every page. splitAt: the cuts the reader wrote in the queue's
+// Split at field (lib/pdf-split.ts): the PDF adds as one document per slice.
 export type UploadItem =
   | { kind: "url"; url: string }
   | { kind: "video-url"; url: string }
@@ -51,7 +55,7 @@ export type UploadItem =
   // text when the clipboard held it, the page's address and title when the
   // reader gave them.
   | { kind: "paste"; text: string; html: string | null; url: string | null; title: string | null }
-  | { kind: "file"; file: File; pdfPages?: PageRange[] }
+  | { kind: "file"; file: File; pdfPages?: PageRange[]; splitAt?: number[] }
   // A file picked in the Google Drive picker (SPEC.md §14), with the token
   // its import spends. Picks queue beside files and links.
   | { kind: "drive-file"; token: string; file: DrivePickedFile; pdfPages?: PageRange[] };
@@ -101,12 +105,14 @@ export type ReturnedAdd = { items: UploadItem[]; error: string; edit: boolean; b
 // import (components/reader/media-range.tsx) before the add completes.
 // duplicate: the account already has this file or this source, and the add
 // waits for the reader's word (components/reader/duplicate-ask.tsx).
-type Phase = "ready" | "adding" | "range" | "duplicate" | "done";
+// split: a long PDF's bytes are up and its structure says it holds several
+// documents: the add waits for Split or Keep one (components/reader/split-ask.tsx).
+type Phase = "ready" | "adding" | "range" | "duplicate" | "split" | "done";
 /** The add is under way: ✕, Escape, and a click outside hide the box, and
     the add runs on (a range pick waits for the box to come back). An ask's
     ✕, Escape, and click outside are its Cancel (see `dismiss`). */
 function runs(phase: Phase): boolean {
-  return phase === "adding" || phase === "range" || phase === "duplicate";
+  return phase === "adding" || phase === "range" || phase === "duplicate" || phase === "split";
 }
 type Added = { id: string; title: string };
 export type UploadStatus = { position: number; total: number; startedAt: number };
@@ -146,6 +152,18 @@ function uploadItemKindKey(item: UploadItem): TKey {
   if (isSheetsFile(item.file)) return "panes.uploadItemSheets";
   return "panes.uploadItemPdf";
 }
+
+function isPdfFile(file: File): boolean {
+  return file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+}
+
+/** How many slices of a split add at the same time. */
+const SPLIT_AT_ONCE = 4;
+
+// One slice of a split add (SPEC.md §15): its pages, its steps, and how
+// its add ended.
+type SliceRun = { pages: string; steps: IngestStep[]; state: "waiting" | "running" | "done" | "failed" };
+type Track = (update: (steps: IngestStep[] | null) => IngestStep[] | null) => void;
 
 function megabytes(bytes: number): string {
   return (bytes / 1024 / 1024).toFixed(1);
@@ -311,21 +329,25 @@ export function UploadAssistant({
   // at its next step. addIdRef: the id of the request that runs now, which
   // the server reads Stop by (lib/add-cancel.ts).
   const stoppedRef = useRef(false);
+  // A split runs several requests at the same time: Stop tells each.
   const addIdRef = useRef<string | null>(null);
+  const splitAddIdsRef = useRef<string[]>([]);
   function newAddId(): Record<string, string> {
     const id = crypto.randomUUID();
     addIdRef.current = id;
+    splitAddIdsRef.current.push(id);
     return { [ADD_ID_HEADER]: id };
   }
   function tellStop() {
-    const addId = addIdRef.current;
-    if (!addId) return;
-    void fetch("/api/documents/stop-add", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ addId }),
-      keepalive: true,
-    }).catch(() => {});
+    const addIds = new Set([...(addIdRef.current ? [addIdRef.current] : []), ...splitAddIdsRef.current]);
+    for (const addId of addIds) {
+      void fetch("/api/documents/stop-add", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ addId }),
+        keepalive: true,
+      }).catch(() => {});
+    }
   }
   // A document the add saved before the stop reached it: it goes, as the
   // reader asked. Only a document this add made: one that dedupe handed out
@@ -384,7 +406,14 @@ export function UploadAssistant({
     documents: DuplicateMatch[];
     resolve: (choice: DuplicateChoice) => void;
   } | null>(null);
+  // One ask at a time: a split's slices can each come back as a repeat.
+  const askQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   function askDuplicate(documents: DuplicateMatch[]): Promise<DuplicateChoice> {
+    const ask = askQueueRef.current.then(() => askOneDuplicate(documents));
+    askQueueRef.current = ask.catch(() => {});
+    return ask;
+  }
+  function askOneDuplicate(documents: DuplicateMatch[]): Promise<DuplicateChoice> {
     return new Promise((resolve) => {
       setDuplicateAsk({
         documents,
@@ -401,6 +430,26 @@ export function UploadAssistant({
   // The first match whose Open the one I have the reader pressed: the box
   // opens it when it is done.
   const chosenOpenRef = useRef<DuplicateMatch | null>(null);
+  // The split ask (SPEC.md §15): the add waits for the cuts, or null: one
+  // document. A hidden box comes back to ask. slices: a running split's
+  // slices, each with its own steps.
+  const [splitAsk, setSplitAsk] = useState<{ plan: SplitPlan; resolve: (cuts: number[] | null) => void } | null>(null);
+  const [slices, setSlices] = useState<SliceRun[] | null>(null);
+  const wasSplitRef = useRef(false);
+  function askSplit(plan: SplitPlan): Promise<number[] | null> {
+    return new Promise((resolve) => {
+      setSplitAsk({
+        plan,
+        resolve: (cuts) => {
+          setSplitAsk(null);
+          setPhase("adding");
+          resolve(cuts);
+        },
+      });
+      setPhase("split");
+      if (hiddenRef.current) onShow();
+    });
+  }
   function pickRange(file: File): Promise<MediaClip | null> {
     return new Promise((resolve) => {
       setRangePick({
@@ -455,7 +504,8 @@ export function UploadAssistant({
   }, [phase, stepPosition, stepTotal, addStartedAt]);
 
   // ── The adds: one streamed request per file or Drive pick, progress in the box ──
-  async function streamIngest(res: Response): Promise<IngestResult> {
+  // track: where the request's steps go: the box's card, or one slice's row.
+  async function streamIngest(res: Response, track: Track = setSteps): Promise<IngestResult> {
     if (!res.ok) {
       const detail = (await res.json().catch(() => null)) as { error?: string } | null;
       throwIfDuplicate(detail, t("panes.duplicateTitle"));
@@ -467,7 +517,7 @@ export function UploadAssistant({
     for await (const event of readNdjson<IngestEvent>(guardStall(res))) {
       if ("stage" in event) {
         if (event.stage === "save" && event.detail) saveDetailRef.current = event.detail;
-        setSteps((s) => (s ? advanceIngestSteps(s, event.stage, event.detail) : s));
+        track((s) => (s ? advanceIngestSteps(s, event.stage, event.detail) : s));
       } else result = event;
     }
     if (stoppedRef.current) {
@@ -479,7 +529,7 @@ export function UploadAssistant({
       if (result && "error" in result && result.code === "blocked") blockedRef.current = true;
       throw new Error(result && "error" in result ? result.error : t("panes.uploadCutOff"));
     }
-    setSteps((s) => (s ? completeIngestSteps(s) : s));
+    track((s) => (s ? completeIngestSteps(s) : s));
     return result;
   }
 
@@ -488,7 +538,7 @@ export function UploadAssistant({
   // so the page paints whole instead of filling in. Nothing else is left: the
   // glossary is built when the reader opens it and links when the reader asks
   // for them in the graph (SPEC.md §13).
-  async function finishDocument(id: string) {
+  async function finishDocument(id: string, track: Track = setSteps) {
     const plan = await fetchFinishPlan(id);
     if (!plan) return;
     const converting = plan.conversion.state === "running";
@@ -498,7 +548,7 @@ export function UploadAssistant({
     ];
     // The first finishing step runs from the start, so the card names it.
     if (finishSteps.length > 0) {
-      setSteps((s) => [
+      track((s) => [
         ...completeIngestSteps(s ?? []),
         ...finishSteps.map((step, i): IngestStep => (i === 0 ? { ...step, status: "active" } : step)),
       ]);
@@ -507,7 +557,7 @@ export function UploadAssistant({
       let done = 0;
       await warmImages(plan.images, () => {
         done++;
-        setSteps((s) =>
+        track((s) =>
           s
             ? advanceIngestSteps(s, "figures", `${done}/${plan.images.length}`)
             : s,
@@ -518,7 +568,7 @@ export function UploadAssistant({
     // §16): the box says so and waits, so the document opens with its text.
     let conversion = plan.conversion;
     if (converting) {
-      setSteps((s) => (s ? advanceIngestSteps(s, "converting") : s));
+      track((s) => (s ? advanceIngestSteps(s, "converting") : s));
       const started = Date.now();
       while (conversion.state === "running" && Date.now() - started < CONVERSION_WAIT_MS && !stoppedRef.current) {
         await new Promise((resolve) => setTimeout(resolve, CONVERSION_POLL_MS));
@@ -528,8 +578,8 @@ export function UploadAssistant({
     if (conversion.state === "failed") conversionFailedRef.current = conversion.error ?? t("panes.convertFailedPlain");
   }
 
-  async function ingestAndFinish(res: Response): Promise<IngestResult> {
-    const result = await streamIngest(res);
+  async function ingestAndFinish(res: Response, track: Track = setSteps): Promise<IngestResult> {
+    const result = await streamIngest(res, track);
     if (result.sameFileIn) sameFilesRef.current.push(result.sameFileIn);
     const documents = result.documents ?? [{ id: result.id, title: result.title }];
     // The document is saved and reads well: past the mark it opens now; before
@@ -551,7 +601,7 @@ export function UploadAssistant({
     }
     try {
       for (const doc of documents) {
-        if (!stoppedRef.current) await finishDocument(doc.id);
+        if (!stoppedRef.current) await finishDocument(doc.id, track);
       }
     } finally {
       if (earlyTimer) clearTimeout(earlyTimer);
@@ -570,14 +620,17 @@ export function UploadAssistant({
   // and Add again sends once more with confirmDuplicate. Open the one I have
   // and Cancel add nothing (null); Open records the match for the box to
   // open when it is done.
-  async function addAsking(send: (confirmDuplicate: boolean) => Promise<Response>): Promise<IngestResult | null> {
+  async function addAsking(
+    send: (confirmDuplicate: boolean) => Promise<Response>,
+    track: Track = setSteps,
+  ): Promise<IngestResult | null> {
     try {
-      return await ingestAndFinish(await send(false));
+      return await ingestAndFinish(await send(false), track);
     } catch (err) {
       if (!(err instanceof DuplicateDocumentError)) throw err;
       if (stoppedRef.current) throw new AddStoppedError();
       const choice = await askDuplicate(err.documents);
-      if (choice === "again") return ingestAndFinish(await send(true));
+      if (choice === "again") return ingestAndFinish(await send(true), track);
       if (choice === "open") chosenOpenRef.current ??= err.documents[0];
       return null;
     }
@@ -626,21 +679,110 @@ export function UploadAssistant({
     part: MediaClip | null,
     pdfPages: PageRange[] | undefined,
     confirmDuplicate: boolean,
+    // A split's slices each complete the same staged chunks (SPEC.md §15).
+    slice?: { filename: string; title?: string },
   ): Promise<Response> {
     return fetch("/api/uploads/complete", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...newAddId() },
       body: JSON.stringify({
         uploadId,
-        filename: file.name,
+        filename: slice?.filename ?? file.name,
         notebookId,
         ...(request.folderId ? { folderId: request.folderId } : {}),
         kind,
         ...(part ? { clipStart: part.start, clipEnd: part.end } : {}),
         ...(pdfPages ? { pdfPages } : {}),
         ...(confirmDuplicate ? { confirmDuplicate } : {}),
+        ...(slice ? { keepStaged: true, ...(slice.title ? { title: slice.title } : {}) } : {}),
       }),
     });
+  }
+
+  // The split plan of a staged PDF (lib/pdf-split.ts), or null when the
+  // server has none: the PDF adds as one document.
+  async function fetchSplitPlan(uploadId: string): Promise<SplitPlan | null> {
+    try {
+      const res = await fetch("/api/uploads/split-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uploadId, notebookId }),
+      });
+      if (!res.ok) return null;
+      const plan = (await res.json()) as SplitPlan;
+      return plan.pageCount > 0 ? plan : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // A split add (SPEC.md §15): one document per slice, each its own
+  // request on the same staged chunks, SPLIT_AT_ONCE at the same time. A
+  // slice that fails goes back to Add a document with its pages; the
+  // others stay. The chunks clear when the last request ends.
+  async function addSlices(
+    uploadId: string,
+    file: File,
+    parts: PageRange[][],
+    // The name the PDF's outline gives a slice, by the slice's first page.
+    names: Map<number, string>,
+    out: { failed: string[]; back: UploadItem[] },
+  ): Promise<Added[]> {
+    wasSplitRef.current = true;
+    earlyOpenRef.current = "off";
+    const added: (Added | null)[] = parts.map(() => null);
+    const runs: SliceRun[] = parts.map((ranges) => ({
+      pages: pageRangesLabel(ranges),
+      steps: completeIngestSteps(initialIngestSteps("pdf")).map((step) => (step.key === "receive" ? step : { ...step, status: "pending" })),
+      state: "waiting",
+    }));
+    setSlices(runs);
+    const update = (k: number, change: (run: SliceRun) => SliceRun) =>
+      setSlices((current) => (current ? current.map((run, i) => (i === k ? change(run) : run)) : current));
+    let ended = 0;
+    const count = () =>
+      setSteps((s) => (s ? advanceIngestSteps(s, "parse", t("panes.splitProgress", { done: ended, total: parts.length })) : s));
+    count();
+    let next = 0;
+    async function worker() {
+      while (next < parts.length && !stoppedRef.current) {
+        const k = next++;
+        const ranges = parts[k];
+        const filename = sliceFilename(file.name, ranges);
+        const track: Track = (change) => update(k, (run) => ({ ...run, steps: change(run.steps) ?? run.steps }));
+        update(k, (run) => ({ ...run, state: "running", steps: advanceIngestSteps(run.steps, "parse") }));
+        try {
+          const title = names.get(ranges[0][0]);
+          const result = await addAsking(
+            (confirm) => completeChunked(uploadId, file, "pdf", null, ranges, confirm, { filename, title }),
+            track,
+          );
+          if (result) added[k] = { id: result.id, title: result.title };
+          update(k, (run) => ({ ...run, state: "done", steps: completeIngestSteps(run.steps) }));
+        } catch (err) {
+          if (err instanceof AddStoppedError) return;
+          out.back.push({ kind: "file", file, pdfPages: ranges });
+          out.failed.push(
+            t("panes.uploadPageFailed", {
+              title: t("panes.splitSliceTitle", { title: file.name, pages: pageRangesLabel(ranges) }),
+              reason: err instanceof Error ? err.message : t("panes.uploadFailed"),
+            }),
+          );
+          update(k, (run) => ({ ...run, state: "failed" }));
+        }
+        ended++;
+        count();
+      }
+    }
+    try {
+      await Promise.all(Array.from({ length: Math.min(SPLIT_AT_ONCE, parts.length) }, worker));
+    } finally {
+      void fetch(`/api/uploads?uploadId=${uploadId}`, { method: "DELETE", keepalive: true }).catch(() => {});
+    }
+    if (stoppedRef.current) throw new AddStoppedError();
+    saveDetailRef.current = null;
+    conversionFailedRef.current = null;
+    return added.flatMap((one) => (one ? [one] : []));
   }
 
   // One file's add: a media file uploads in chunks as a video; a PDF over
@@ -648,7 +790,17 @@ export function UploadAssistant({
   // multipart request, sent again whole when the reader says Add again.
   // Every path lands one document, or none when a repeat add's ask ends
   // without Add again. pdfPages: a PDF's chosen pages (SPEC.md §15).
-  async function addFile(file: File, pdfPages?: PageRange[]): Promise<Added | null> {
+  // A long PDF's bytes go up in chunks whatever its size, so its split plan
+  // reads them before the add completes: with a plan of two slices or more
+  // the box asks (Split, other cuts, Keep one), and the cuts the reader
+  // wrote in the queue split it without the ask. out: where a split's
+  // failed slices go.
+  async function addFile(
+    file: File,
+    pdfPages?: PageRange[],
+    splitAt?: number[],
+    out: { failed: string[]; back: UploadItem[] } = { failed: [], back: [] },
+  ): Promise<Added[]> {
     const media = isMediaFile(file);
     if (media && file.size > MAX_VIDEO_BYTES) {
       throw new Error(t("panes.fileTooLarge", { name: file.name, mb: 200 }));
@@ -657,11 +809,29 @@ export function UploadAssistant({
       throw new Error(t("panes.fileTooLarge", { name: file.name, mb: 50 }));
     }
     setSteps(initialIngestSteps(media ? "video" : "pdf"));
+    setSlices(null);
+    const pdf = !media && isPdfFile(file);
+    const pageCount = pdf ? await readPageCount(file) : null;
+    const cutsGiven = pdf && splitAt !== undefined && splitAt.length > 0;
+    const mayPropose = pdf && !cutsGiven && !pdfPages && pageCount !== null && pageCount >= SPLIT_MIN_PAGES;
     let send: (confirmDuplicate: boolean) => Promise<Response>;
-    if (media || file.size > SINGLE_REQUEST_BYTES) {
+    if (media || file.size > SINGLE_REQUEST_BYTES || cutsGiven || mayPropose) {
       const uploadId = await stageChunks(file);
       const part = media ? await pickRange(file) : null;
       if (stoppedRef.current) throw new AddStoppedError();
+      if (cutsGiven || mayPropose) {
+        setSteps((s) => (s ? advanceIngestSteps(s, "parse") : s));
+        // The plan names the slices too, so the reader's own cuts read it.
+        const plan = await fetchSplitPlan(uploadId);
+        if (stoppedRef.current) throw new AddStoppedError();
+        // pdf.js counted the plan's pages: its count stands before the browser's.
+        const count = plan?.pageCount ?? pageCount;
+        const cuts = cutsGiven ? splitAt : plan && plan.slices.length > 1 ? await askSplit(plan) : null;
+        if (stoppedRef.current) throw new AddStoppedError();
+        const parts = cuts && count !== null ? splitRanges(pdfPages, cuts.filter((page) => page <= count), count) : [];
+        const names = new Map((plan?.slices ?? []).flatMap((slice) => (slice.name ? [[slice.from, slice.name] as const] : [])));
+        if (parts.length > 1) return addSlices(uploadId, file, parts, names, out);
+      }
       send = (confirm) => completeChunked(uploadId, file, media ? "video" : "pdf", part, media ? undefined : pdfPages, confirm);
     } else {
       send = (confirm) => {
@@ -675,7 +845,7 @@ export function UploadAssistant({
       };
     }
     const result = await addAsking(send);
-    return result ? { id: result.id, title: result.title } : null;
+    return result ? [{ id: result.id, title: result.title }] : [];
   }
 
   // One link's add: the server routes YouTube links and direct media links
@@ -781,6 +951,8 @@ export function UploadAssistant({
     saveDetailRef.current = null;
     conversionFailedRef.current = null;
     sameFilesRef.current = [];
+    wasSplitRef.current = false;
+    splitAddIdsRef.current = [];
     blockedRef.current = false;
     addStartedAtRef.current = Date.now();
     setAddStartedAt(addStartedAtRef.current);
@@ -816,7 +988,7 @@ export function UploadAssistant({
           }
         }
         try {
-          if (item.kind === "file") keep(await addFile(item.file, item.pdfPages));
+          if (item.kind === "file") collected.push(...(await addFile(item.file, item.pdfPages, item.splitAt, { failed, back })));
           else if (item.kind === "drive-file") keep(await addDriveFile(item.file, item.token, item.pdfPages));
           else if (item.kind === "paste") keep(await addPaste(item));
           else collected.push(...(await addLink(item.url)));
@@ -868,7 +1040,7 @@ export function UploadAssistant({
             : null,
         );
         try {
-          keep(await addFile(file));
+          collected.push(...(await addFile(file, undefined, undefined, { failed, back })));
         } catch (err) {
           back.push({ kind: "file", file });
           failed.push(
@@ -920,10 +1092,11 @@ export function UploadAssistant({
     // add whose figure check found a caption without a figure, and an import the size guard kept out of the page
     // editor, and pages that did not convert to text. A clean figure check
     // line shows long enough to read.
-    const failedConversion = itemCount === 1 ? conversionFailedRef.current : null;
+    const single = itemCount === 1 && !wasSplitRef.current;
+    const failedConversion = single ? conversionFailedRef.current : null;
     setConversionFailed(failedConversion);
     const lost =
-      itemCount === 1 &&
+      single &&
       ((ingestCounts(saveDetailRef.current ?? "")?.captionsWithoutFigure ?? 0) > 0 ||
         keptBlockDocument(saveDetailRef.current) ||
         failedConversion !== null);
@@ -956,7 +1129,7 @@ export function UploadAssistant({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, hidden, duplicateAsk]);
+  }, [phase, hidden, duplicateAsk, splitAsk]);
 
   // Stop (SPEC.md §15): the add ends where it is. The server is told, the
   // box closes at once, and the request that runs is read to its end behind
@@ -969,6 +1142,7 @@ export function UploadAssistant({
     tellStop();
     rangePick?.resolve(null);
     duplicateAsk?.resolve("cancel");
+    splitAsk?.resolve(null);
     onClose(null);
   }
   useEffect(() => {
@@ -982,6 +1156,8 @@ export function UploadAssistant({
   // offline add's ask dialog is; a running add hides; a done box closes.
   function dismiss() {
     if (phase === "duplicate" && duplicateAsk) duplicateAsk.resolve("cancel");
+    // The split ask's ✕ is Keep one: the PDF adds as one document.
+    else if (phase === "split" && splitAsk) splitAsk.resolve(null);
     else if (runs(phase)) onHide();
     else finish(null);
   }
@@ -989,7 +1165,7 @@ export function UploadAssistant({
   // The final figure check (SPEC.md §15): the save step's counts of a single
   // add. A batch's last page would stand for the whole batch, so none shows.
   const saveDetail = steps?.find((s) => s.key === "save")?.detail;
-  const singleDetail = phase === "done" && itemCount === 1 && saveDetail ? saveDetail : null;
+  const singleDetail = phase === "done" && itemCount === 1 && !slices && saveDetail ? saveDetail : null;
   const verification = singleDetail && hasFigureCheck(singleDetail) ? ingestCounts(singleDetail) : null;
   // The check's line: the figures and their captions when the document has
   // either, and the page's images and videos when it has any; none for a
@@ -1104,9 +1280,30 @@ export function UploadAssistant({
                 onStop={canStop ? stopAdd : undefined}
               />
             )}
+            {/* A split's slices (SPEC.md §15): each adds on its own, several
+                at the same time. */}
+            {slices && (
+              <ul className="flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-2xl bg-sand-100 p-2" data-split-slices>
+                {slices.map((slice, i) => {
+                  const active = slice.steps.find((step) => step.status === "active");
+                  return (
+                    <li key={i} className="flex items-center gap-2 px-2 py-1 text-[13px] text-sand-800" data-split-run={slice.state}>
+                      <span className="w-16 shrink-0 tabular-nums text-sand-500">{slice.pages}</span>
+                      <span className="min-w-0 flex-1 truncate text-xs text-sand-600">
+                        {slice.state === "failed" ? t("panes.queueNotAdded") : slice.state === "running" && active ? t(active.labelKey) : ""}
+                      </span>
+                      {slice.state === "done" && <CheckIcon size={14} className="shrink-0 text-sage" />}
+                      {slice.state === "running" && <SpinnerIcon size={14} className="shrink-0 text-clay" />}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
             {steps && <BlockGame />}
           </div>
         )}
+
+        {phase === "split" && splitAsk && <SplitAsk plan={splitAsk.plan} onChoose={splitAsk.resolve} />}
 
         {phase === "range" && rangePick && <MediaRange file={rangePick.file} onDone={rangePick.resolve} />}
 

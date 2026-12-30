@@ -21,6 +21,7 @@ import {
 } from "@/components/reader/upload-assistant";
 import { readPageCount } from "@/lib/pdf-page-count";
 import { readPageRanges } from "@/lib/pdf-pages";
+import { readCuts } from "@/lib/pdf-split";
 import { isMediaUrl } from "@/lib/video/types";
 import { parseYouTubeId } from "@/lib/video/youtube";
 
@@ -48,7 +49,9 @@ function parseLinks(raw: string): string[] {
 // and so is a queue with a PDF's chosen pages, which ride on its item.
 function requestFor(items: UploadItem[]): UploadRequest {
   if (items.length === 1 && (items[0].kind === "url" || items[0].kind === "video-url")) return items[0];
-  const chosen = items.some((item) => (item.kind === "file" || item.kind === "drive-file") && item.pdfPages);
+  const chosen = items.some(
+    (item) => ((item.kind === "file" || item.kind === "drive-file") && item.pdfPages) || (item.kind === "file" && item.splitAt),
+  );
   if (!chosen && items.every((item) => item.kind === "file")) {
     return { kind: "files", files: items.flatMap((item) => (item.kind === "file" ? [item.file] : [])) };
   }
@@ -199,7 +202,13 @@ export function AddDocumentDialog({
   const [pageCounts, setPageCounts] = useState<Map<File, number | null>>(new Map());
   const countOf = (item: UploadItem) => (item.kind === "file" ? (pageCounts.get(item.file) ?? null) : null);
   const pagesOf = (item: UploadItem) => readPageRanges(pageText.get(item) ?? "", countOf(item));
-  const pagesInvalid = items.some((item) => isPdfItem(item) && "error" in pagesOf(item));
+  // Each queued PDF file's Split at field (SPEC.md §15): the first page of
+  // each new document; empty, the upload box proposes the cuts of a long PDF.
+  const [cutText, setCutText] = useState<Map<UploadItem, string>>(new Map());
+  const cutsOf = (item: UploadItem) => readCuts(cutText.get(item) ?? "", countOf(item));
+  const pagesInvalid = items.some(
+    (item) => isPdfItem(item) && ("error" in pagesOf(item) || (item.kind === "file" && "error" in cutsOf(item))),
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
   // The project title field: empty while the project carries the default
@@ -394,7 +403,12 @@ export function AddDocumentDialog({
         all.map((item) => {
           if (!isPdfItem(item)) return item;
           const read = pagesOf(item);
-          return "ranges" in read && read.ranges ? { ...item, pdfPages: read.ranges } : item;
+          const cuts = item.kind === "file" ? cutsOf(item) : null;
+          return {
+            ...item,
+            ...("ranges" in read && read.ranges ? { pdfPages: read.ranges } : {}),
+            ...(cuts && "cuts" in cuts && cuts.cuts.length > 0 ? { splitAt: cuts.cuts } : {}),
+          };
         }),
       ),
     );
@@ -535,12 +549,14 @@ export function AddDocumentDialog({
                   const count = countOf(item);
                   const read = pdf ? pagesOf(item) : null;
                   const problem = read && "error" in read ? read.error : null;
+                  const cuts = pdf && item.kind === "file" ? cutsOf(item) : null;
+                  const cutProblem = cuts && "error" in cuts ? cuts.error : null;
                   const title = uploadItemTitle(item);
                   return (
                     <li
                       key={i}
                       data-add-tile
-                      className="group relative flex h-[150px] min-w-0 flex-col items-center justify-center gap-2 rounded-[20px] border border-line bg-sand-100 px-3 text-center"
+                      className="group relative flex h-[176px] min-w-0 flex-col items-center justify-center gap-2 rounded-[20px] border border-line bg-sand-100 px-3 text-center"
                     >
                       <DocumentKindIcon kind={tileKind(item)} size={34} />
                       <span data-tip={title} className="line-clamp-2 w-full break-words text-[13px] font-semibold leading-tight text-sand-800">
@@ -579,6 +595,32 @@ export function AddDocumentDialog({
                           {count !== null && <span>{t("panes.pdfPagesOf", { n: count })}</span>}
                         </label>
                       )}
+                      {/* A PDF file's Split at field (SPEC.md §15): the first
+                          page of each new document. */}
+                      {cuts && (
+                        <label className="flex shrink-0 items-center gap-1.5 text-[11px] text-sand-600">
+                          {t("panes.splitAt")}
+                          <input
+                            value={cutText.get(item) ?? ""}
+                            onChange={(e) => {
+                              const text = e.target.value;
+                              setCutText((current) => new Map(current).set(item, text));
+                            }}
+                            placeholder="5, 13"
+                            data-track="add-queue-split-at"
+                            data-tip={
+                              cutProblem
+                                ? t(cutProblem === "past" && count !== null ? "panes.splitAtPast" : "panes.splitAtFormat", { n: count ?? 0 })
+                                : t("panes.splitAtExample")
+                            }
+                            aria-invalid={cutProblem !== null}
+                            maxLength={400}
+                            className={`h-6 w-20 rounded-full border bg-card px-2 text-center text-[11px] text-sand-800 outline-none placeholder:text-sand-500 ${
+                              cutProblem ? "border-red-400" : "border-line focus:border-clay"
+                            }`}
+                          />
+                        </label>
+                      )}
                       <button
                         onClick={() => removeItem(i)}
                         data-track="add-queue-remove"
@@ -595,7 +637,7 @@ export function AddDocumentDialog({
                   <button
                     {...dropProps}
                     data-add-more
-                    className={`flex h-[150px] w-full flex-col items-center justify-center gap-2 rounded-[20px] border-2 border-dashed px-3 text-center text-[13px] font-semibold disabled:opacity-40 ${dropLook}`}
+                    className={`flex h-[176px] w-full flex-col items-center justify-center gap-2 rounded-[20px] border-2 border-dashed px-3 text-center text-[13px] font-semibold disabled:opacity-40 ${dropLook}`}
                   >
                     <PlusIcon size={20} />
                     {t("panes.dropAnother")}
