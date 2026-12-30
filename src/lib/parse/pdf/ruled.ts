@@ -731,6 +731,67 @@ function withTotalUnder(box: Box, items: Item[], rules: Rule[]): Box {
   return closing ? { ...box, y1: closing.y1 - 1 } : box;
 }
 
+// A head over a table's first rule: a statement rules its head off from
+// its rows and draws nothing over the head, so the stack of rules opens
+// under it. The lines right over the first rule, three at the most, are
+// the table's head rows when each cell is a few words with no sentence's
+// end, and stands over the amounts' columns or opens the label column
+// ("(In millions)"). Heavy set finding: Microsoft's 10-Q for Q1 2023 read
+// "Three Months Ended Six Months Ended (In millions) December 31, December
+// 31," as a paragraph over ten of its tables, the years under it the
+// table's only head.
+function withHeadOver(box: Box, items: Item[]): Box {
+  // The next table's head, over the box's last rule, is not this table's:
+  // the box ends over it (the band between two tables' first rules holds
+  // the upper table's rows, the words between, and the lower table's head).
+  // A sentence stands over that head ("… were as follows:"): two short
+  // cells under a row are the table's last row (the OPM report's
+  // "Frequency | Annually" over the rule under it).
+  const next = headOver(box, box.y1, items);
+  const top = next[next.length - 1];
+  const lead = top && buildLines(items.filter((it) => it.str.trim() && it.y > top.y + top.size * 0.5 && it.y < box.y2 && inBox(it, { ...box, x1: box.x1 - 2, x2: box.x2 + 2 })), 0).sort((a, b) => a.y - b.y)[0];
+  const trimmed = top && lead && lead.cells.length === 1 && /[.:]$/.test(lead.text.trim()) ? { ...box, y1: top.y + top.size + 0.5 } : box;
+  const head = headOver(trimmed, trimmed.y2, items);
+  return head.length > 0 ? { ...trimmed, y2: head[head.length - 1].y + head[head.length - 1].size } : trimmed;
+}
+
+// The head lines right over the rule at y, bottom up, read against the
+// box's rows.
+function headOver(box: Box, y: number, items: Item[]): Line[] {
+  const inside = buildLines(items.filter((it) => it.str.trim() && inBox(it, { ...box, x1: box.x1 - 2, x2: box.x2 + 2 })), 0).sort((a, b) => b.y - a.y);
+  const rows = inside.filter((l) => l.cells.length >= 2 && l.x <= box.x1 + l.size * 3);
+  if (rows.length === 0) return [];
+  const amounts = Math.min(...rows.map((l) => l.cells[1].x));
+  const size = rows[0].size;
+  const over = buildLines(items.filter((it) => it.str.trim() && it.y > y && it.y < y + size * 6 && it.x >= box.x1 - 2 && it.x + it.w <= box.x2 + size), 0).sort((a, b) => a.y - b.y);
+  const headCell = (c: { text: string; x: number }) => {
+    const text = c.text.trim();
+    // An amount is a row's, a year a head's.
+    const amount = /^[($€£]*\d[\d,.]*\)?%?$/.test(text) && !/^(19|20)\d\d$/.test(text);
+    return !amount && /\p{L}|^\d{4}$/u.test(text) && text.split(/\s+/).length <= 5 && !/[.;:!?]$/.test(text) && (c.x <= box.x1 + size || c.x >= amounts - size * 2);
+  };
+  const head: Line[] = [];
+  let under = y;
+  for (const line of over) {
+    if (head.length === 3 || line.y - under > line.size * 1.8 || line.size > size * 1.2 || line.size < size * 0.6 || !line.cells.every(headCell)) break;
+    head.push(line);
+    under = line.y;
+  }
+  // The head names a column: a line over the amounts. A label line alone
+  // ("(In millions)") is no head row.
+  while (head.length > 0 && !head.some((l) => l.cells.some((c) => c.x >= amounts - size * 2))) head.pop();
+  // The line on the rule names two columns or more: a caption's second
+  // line, centered over the table, names none (heavy set finding: CRS
+  // R46991's "(117th, 118th, and 119th Congresses)" under "Table C-2. …").
+  if (head.length === 0 || head[0].cells.length < 2) return [];
+  // The line over the head is no head line that failed for its length: a
+  // paragraph's last line over a table's first rule is the paragraph's.
+  const top = head[head.length - 1];
+  const above = over[over.indexOf(top) + 1];
+  if (above && above.y - top.y <= top.size * 1.35) return [];
+  return head;
+}
+
 // A table between a page's head rule and foot rule ends at its last row:
 // the lines of one cell under it, past a rule drawn under the row (a
 // total's underline) or a gap of two lines' pitch, are the page's (parse
@@ -1106,9 +1167,14 @@ function findRuledTables(all: Item[], page: PageDrawing, pageWidth: number, page
   const rules = joinedRules(drawing.rules.filter((r) => r.dir === "h" && free({ x1: r.x1, x2: r.x2, y1: r.y1 - 1, y2: r.y2 + 1 })));
   for (const stack of ruleStacks(rules, 40)) {
     if (isCard(stack, drawing.rules)) continue;
-    for (const box of stackRegions(withOpenFoot(withFoot(stack, columns), stack.x1, stack.x2, items, drawing.rules), stack.x1, stack.x2, items, columns).flatMap((b) => apartAtSentence(b, items)).map((b) => withTotalUnder(b, items, drawing.rules))) {
+    const boxes = stackRegions(withOpenFoot(withFoot(stack, columns), stack.x1, stack.x2, items, drawing.rules), stack.x1, stack.x2, items, columns).flatMap((b) => apartAtSentence(b, items)).map((b) => withTotalUnder(b, items, drawing.rules)).map((b) => withHeadOver(b, items));
+    for (const box of boxes) {
       if (!free(box)) continue;
-      const inside = items.filter((it) => inBox(it, { ...box, x1: box.x1 - 2, x2: box.x2 + 2 }));
+      // A closing parenthesis or a percent sign that hangs past the right
+      // rule is its amount's (the same filing's "(21)" closed 2 pt past the
+      // rule, and ")" read as a paragraph under the table).
+      const hangs = (it: Item) => /^\)?%?$/.test(it.str.trim()) && it.str.trim() !== "" && it.x > box.x2 - 2 && it.x <= box.x2 + it.size * 0.5 && it.y > box.y1 && it.y < box.y2;
+      const inside = items.filter((it) => inBox(it, { ...box, x1: box.x1 - 2, x2: box.x2 + 2 }) || hangs(it));
       const lines = buildLines(inside, 0);
       const inner = rules.filter((r) => r.y1 < box.y2 - 1 && r.y1 > box.y1 + 1 && r.x1 >= box.x1 - 3 && r.x2 <= box.x2 + 3);
       if ((!isTableRegion(lines, box.x2 - box.x1, columns, inner) && !continuedTail(box, lines, items)) || slices(box, lines, items) || framedMath(box, inside, columns)) continue;
@@ -1450,11 +1516,16 @@ function tableOfRegion(region: TableRegion, page: number): Segment {
   const rowsOnly = body.filter((l) => phrasesOf(l).length >= 3 || l.x > region.box.x1 + l.size * 2);
   const byRows = rowsOnly.filter((l) => phrasesOf(l).length >= 3).length >= 2;
   const scan = byRows && columnSeparators(rowsOnly, heads).length > columnSeparators(lined, heads).length ? rowsOnly : lined;
+  // A table of one row has no two lines to scan: its head's lines part
+  // the columns with it (heavy set finding: Microsoft's dividends declared
+  // in the quarter, one row under a head of two lines, read as three
+  // lines of one cell).
+  const scanSet = columnSeparators(scan, heads).length === 0 && head.length > 0 ? [...head, ...scan] : scan;
   const scanned = withoutSignColumns(
-    scan,
+    scanSet,
     [
       ...ruledAt,
-      ...columnSeparators(scan, heads).filter((x) => !ruledAt.some((d) => open(x, d))),
+      ...columnSeparators(scanSet, heads).filter((x) => !ruledAt.some((d) => open(x, d))),
     ].sort((a, b) => a - b),
   );
   const separators = [...scanned, ...headSeparators(headGroups.at(-1) ?? [], body, scanned, region.box)].sort((a, b) => a - b);
