@@ -770,9 +770,14 @@ function headOver(box: Box, y: number, items: Item[]): Line[] {
     const amount = /^[($€£]*\d[\d,.]*\)?%?$/.test(text) && !/^(19|20)\d\d$/.test(text);
     return !amount && /\p{L}|^\d{4}$/u.test(text) && text.split(/\s+/).length <= 5 && !/[.;:!?]$/.test(text) && (c.x <= box.x1 + size || c.x >= amounts - size * 2);
   };
+  // The page's first line is its running head, no table's (parse loop
+  // finding: a Chinese working paper's "从模型侧到能源侧 | GI-WP-2026-P7",
+  // over a table that opens the page, read as the table's head row).
+  const first = Math.max(...items.filter((it) => it.str.trim()).map((it) => it.y));
   const head: Line[] = [];
   let under = y;
   for (const line of over) {
+    if (line.y >= first - line.size * 0.5) break;
     if (head.length === 3 || line.y - under > line.size * 1.8 || line.size > size * 1.2 || line.size < size * 0.6 || !line.cells.every(headCell)) break;
     head.push(line);
     under = line.y;
