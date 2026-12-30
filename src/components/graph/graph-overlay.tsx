@@ -20,6 +20,8 @@ import { useT } from "@/components/lang-provider";
 import { Presence } from "@/components/presence";
 import { clipWords } from "@/lib/markdown-preview";
 import { GeneratedList } from "@/components/graph/generated-list";
+import { AwayLinkBar, AwayLinksContext } from "@/components/graph/away-link";
+import type { SharedShape } from "@/lib/graph/shared-shape";
 import { LinkDetail } from "@/components/graph/link-detail";
 import { acceptBody, useReasonDrafts } from "@/lib/links/reason-drafts";
 import { AllLinksActions } from "@/components/graph/all-links";
@@ -54,6 +56,8 @@ const PILL_OFF = `${HEAD_PILL} bg-sand-100 text-sand-700 hover:bg-clay-100 hover
 const PILL_ON = `${HEAD_PILL} bg-clay text-clay-fg`;
 const COUNT = "rounded-full bg-card px-1.5 text-[11px] font-semibold tabular-nums text-sand-700";
 
+const NO_AWAY_LINKS: Record<string, string> = {};
+
 export function GraphOverlay({
   notebookId,
   activeDocumentId,
@@ -61,9 +65,15 @@ export function GraphOverlay({
   edges,
   recommended,
   generated,
+  shape = null,
+  awayLinks = NO_AWAY_LINKS,
   initial,
   onClose,
 }: {
+  /** The shape the project's people share (lib/graph/shared-shape.ts). */
+  shape?: SharedShape | null;
+  /** The links collaborators changed while the account was away. */
+  awayLinks?: Record<string, string>;
   /** The pair and the link the graph opens on: the link whose end the
       reader just picked a quote for (lib/links/pick.ts). */
   initial?: { a: string; b: string; linkId: string } | null;
@@ -240,6 +250,7 @@ export function GraphOverlay({
   }, [onClose, side, adding]);
 
   return (
+    <AwayLinksContext.Provider value={awayLinks}>
     <div data-track-surface="sidebar" className="graph-overlay-in fixed inset-0 z-50 flex flex-col bg-paper">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 pt-4 pb-1">
         <button
@@ -325,6 +336,8 @@ export function GraphOverlay({
                 graphNavigate(router, `/n/${notebookId}?doc=${id}`);
                 onClose();
               }}
+              shared={shape}
+              awayLinks={awayLinks}
             />
             </div>
           )}
@@ -422,6 +435,7 @@ export function GraphOverlay({
         </Presence>
       </div>
     </div>
+    </AwayLinksContext.Provider>
   );
 }
 
@@ -505,7 +519,8 @@ export function RecommendedLinkList({
       {links.map((l) => {
         const open = openId === l.id;
         return (
-        <div key={l.id} data-link-row={l.id} className="scroll-mt-1 rounded-[18px] bg-card p-3.5 shadow-soft">
+        <div key={l.id} data-link-row={l.id} className="relative scroll-mt-1 rounded-[18px] bg-card p-3.5 shadow-soft">
+          <AwayLinkBar linkId={l.id} />
           <button
             onClick={() => setOpenId(open ? null : l.id)}
             data-track="graph-link-expand"

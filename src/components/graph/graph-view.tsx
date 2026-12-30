@@ -25,6 +25,18 @@ import { freePlace, gridLayout, gridShape, TILE_HEIGHT, TILE_WIDTH, type Point }
 import { clearPlaces, readPlaces, readStructure, writePlaces, writeStructure } from "@/lib/graph/places";
 import { GROUP_HEAD, GROUP_PAD, normalizeGroups, structureLayout, type GraphGroup, type GraphStructure } from "@/lib/graph/structure";
 import { onShapeRequest, pushGraphUndo, requestShape, type GraphShape } from "@/lib/graph/undo";
+import type { SharedShape } from "@/lib/graph/shared-shape";
+import {
+  keepOwnPlaces,
+  onShapeSaved,
+  readShapeStamp,
+  sameShape,
+  saveSharedShape,
+  shapeSaving,
+  writeShapeStamp,
+} from "@/lib/graph/shared-sync";
+import { useCollab } from "@/components/collab/collab-context";
+import { PersonBadge } from "@/components/collab/person-badge";
 
 // The graph (SPEC.md §13): every document of the project as a node on a
 // pan/zoom canvas, the links between two documents as one curve. The nodes
@@ -34,7 +46,11 @@ import { onShapeRequest, pushGraphUndo, requestShape, type GraphShape } from "@/
 // in the assistant's box gives the graph another structure, a tree or groups
 // (lib/graph/structure.ts): the nodes slide to it, and a group draws as a
 // soft region with its name. Every change of the nodes' places leaves a step
-// for Undo (lib/graph/undo.ts). A
+// for Undo (lib/graph/undo.ts). The project's people share one shape
+// (lib/graph/shared-shape.ts): an editor's move, Arrange, or structure is
+// saved, and every open graph of the project slides to it; a notice names
+// the collaborator. A curve with a link a collaborator changed while the
+// account was away carries the collaborator's badge. A
 // generated document draws as a cloud. Each node drags by any point of it. A pair's links are one solid curve: the more links, the
 // thicker and deeper. A pair's recommended links are one dotted curve beside
 // it, with their count on it. The key at the foot says so. A click on a node
@@ -108,7 +124,13 @@ type DocumentNodeData = {
 /** One curve: the pair's links a reader made, its AI links, or its
     recommended links. `kinds`: every curve the pair draws, so each bows to
     its own place. */
-type LinkEdgeData = { count: number; kind: CurveKind; kinds: CurveKind[] };
+type LinkEdgeData = {
+  count: number;
+  kind: CurveKind;
+  kinds: CurveKind[];
+  /** The collaborator who changed one of the curve's links while the account was away. */
+  awayBy?: string;
+};
 
 function DocumentNode({ id, data }: NodeProps<DocumentNodeData>) {
   const t = useT();
@@ -300,6 +322,8 @@ function placePills(curves: FlowEdge<LinkEdgeData>[], boxes: Map<string, Box>): 
 function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data }: EdgeProps<LinkEdgeData>) {
   const t = useT();
   const { hoverId, litIds, selection, onHover, onPair, pills } = useContext(CanvasContext);
+  const { people } = useCollab();
+  const awayPerson = data?.awayBy ? people[data.awayBy] : undefined;
   const count = data?.count ?? 1;
   const kind = data?.kind ?? "link";
   const recommended = kind === "recommended";
@@ -376,6 +400,28 @@ function LinkEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data
             }}
           >
             {count}
+          </button>
+        </EdgeLabelRenderer>
+      )}
+      {awayPerson && (
+        // A collaborator changed a link of this curve while the account was
+        // away: the collaborator's badge on the curve, beside the count.
+        <EdgeLabelRenderer>
+          <button
+            type="button"
+            data-graph-away={id}
+            aria-label={awayPerson.name}
+            onClick={() => onPair(source, target)}
+            onMouseEnter={() => onHover(id)}
+            onMouseLeave={() => onHover(null)}
+            className="nodrag nopan absolute flex rounded-full bg-paper p-[2px] shadow-soft transition-opacity duration-200"
+            style={{
+              transform: `translate(-50%, -50%) translate(${midX + (recommended ? 22 : 0)}px, ${midY}px)`,
+              opacity: dim ? 0.12 : 1,
+              pointerEvents: "all",
+            }}
+          >
+            <PersonBadge person={awayPerson} size={16} />
           </button>
         </EdgeLabelRenderer>
       )}
@@ -501,7 +547,13 @@ function GraphCanvas({
   picking = false,
   onToggleSelect,
   onOpenNode,
+  shared = null,
+  awayLinks,
 }: {
+  /** The shape the project's people share; null = none shared yet. */
+  shared?: SharedShape | null;
+  /** The links collaborators changed while the account was away: link id, then the collaborator's id. */
+  awayLinks?: Record<string, string>;
   notebookId: string;
   activeDocumentId: string | null;
   nodes: GraphNode[];
@@ -523,6 +575,7 @@ function GraphCanvas({
   onToggleSelect?: (documentId: string) => void;
 }) {
   const t = useT();
+  const { canEdit, myId, people } = useCollab();
   const flow = useReactFlow();
   const [flowNodes, setFlowNodes, onNodesChange] = useNodesState<DocumentNodeData>([]);
   const [hoverId, setHoverId] = useState<string | null>(null);
@@ -650,17 +703,24 @@ function GraphCanvas({
       edges.flatMap((e) => {
         const count: Record<CurveKind, number> = { link: e.accepted - e.ai, ai: e.ai, recommended: e.recommended };
         const kinds = (["link", "ai", "recommended"] as const).filter((k) => count[k] > 0);
+        const awayBy = (kind: CurveKind): string | undefined => {
+          if (!awayLinks) return undefined;
+          const link = e.links.find(
+            (l) => awayLinks[l.id] && (l.recommended ? "recommended" : l.ai ? "ai" : "link") === kind,
+          );
+          return link ? awayLinks[link.id] : undefined;
+        };
         const curve = (kind: CurveKind): FlowEdge<LinkEdgeData> => ({
           id: `${e.a}|${e.b}${CURVE_SUFFIX[kind]}`,
           source: e.a,
           target: e.b,
           type: "link",
-          data: { count: count[kind], kind, kinds },
+          data: { count: count[kind], kind, kinds, awayBy: awayBy(kind) },
         });
         // The dotted curve first: the solid curves draw over it.
         return [...kinds].reverse().map(curve);
       }),
-    [edges],
+    [edges, awayLinks],
   );
 
   const onPair = useCallback((a: string, b: string) => onSelect({ a, b }), [onSelect]);
@@ -774,7 +834,9 @@ function GraphCanvas({
       structure beside them) and the nodes slide to it. Places of null are
       the grid arranging itself again. */
   const setShape = useCallback(
-    (next: GraphShape) => {
+    (next: GraphShape, share = true) => {
+      // An editor's shape is the project's: saved for every person of it.
+      if (share && canEdit) saveSharedShape(notebookId, next);
       placed.set(notebookId, next.places);
       if (next.places) writePlaces(notebookId, next.places);
       else clearPlaces(notebookId);
@@ -788,7 +850,7 @@ function GraphCanvas({
       }
       slideTo(target, () => setMoved(next.places !== null));
     },
-    [notebookId, layout, slideTo],
+    [notebookId, layout, slideTo, canEdit],
   );
   const restoreStep = useCallback(
     (label: string, shape: GraphShape, id?: string) =>
@@ -831,9 +893,47 @@ function GraphCanvas({
       setMoved(true);
       if (dragFrom.current) restoreStep(t("panes.graphUndoMove"), dragFrom.current);
       dragFrom.current = null;
+      if (canEdit) saveSharedShape(notebookId, { places: new Map(kept), structure: structureRef.current });
     },
-    [notebookId, flow, restoreStep, t],
+    [notebookId, flow, restoreStep, t, canEdit],
   );
+
+  // The shared shape (lib/graph/shared-shape.ts): a shape newer than the one
+  // this browser holds is taken, and the nodes slide to it. Not while the
+  // reader drags a node, and not while a save of the reader's own shape is
+  // on its way: that save is the newer shape. A node the shared shape does
+  // not name keeps its place.
+  const sharedRef = useRef(shared);
+  const [arrangedBy, setArrangedBy] = useState<string | null>(null);
+  const takeShared = useCallback(() => {
+    const from = sharedRef.current;
+    if (!from || dragFrom.current || shapeSaving(notebookId)) return;
+    const stamp = readShapeStamp(notebookId);
+    if (stamp !== null && from.at <= stamp) return;
+    const now = shapeNow();
+    const places = from.places ? new Map<string, Point>(Object.entries(from.places)) : null;
+    if (places && now.places) for (const [id, p] of now.places) if (!places.has(id)) places.set(id, p);
+    const next: GraphShape = { places, structure: from.structure };
+    writeShapeStamp(notebookId, from.at);
+    if (sameShape(now, next)) return;
+    // The first shared shape over this browser's own places: those are kept.
+    if (stamp === null) keepOwnPlaces(notebookId);
+    setShape(next, false);
+    if (from.userId && from.userId !== myId) setArrangedBy(from.userId);
+  }, [notebookId, shapeNow, setShape, myId]);
+  const sharedAt = shared?.at ?? null;
+  useEffect(() => {
+    sharedRef.current = shared;
+    takeShared();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new shape is a new time
+  }, [sharedAt, takeShared]);
+  useEffect(() => onShapeSaved(notebookId, takeShared), [notebookId, takeShared]);
+  useEffect(() => {
+    if (!arrangedBy) return;
+    const timer = window.setTimeout(() => setArrangedBy(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [arrangedBy]);
+  const arranger = arrangedBy ? people[arrangedBy] : undefined;
 
   // Arrange: the kept places and the structure are dropped and every node
   // slides back to its place on the grid.
@@ -908,6 +1008,16 @@ function GraphCanvas({
           <Controls position="bottom-right" showInteractive={false} fitViewOptions={{ ...FIT, duration: 400 }} />
         </ReactFlow>
         {edges.length > 0 && <GraphKey />}
+        {arranger && (
+          <div
+            data-graph-arranged-by={arranger.id}
+            role="status"
+            className="pointer-events-none absolute top-3 left-4 z-10 flex items-center gap-2 rounded-full bg-sand-100 py-[5px] pr-3.5 pl-[5px] text-[13px] text-sand-700 shadow-soft"
+          >
+            <PersonBadge person={arranger} size={22} />
+            {t("panes.graphArrangedBy", { name: arranger.name })}
+          </div>
+        )}
         {moved && (
           <button
             type="button"
@@ -936,6 +1046,8 @@ export default function GraphView(props: {
   picking?: boolean;
   onToggleSelect?: (documentId: string) => void;
   onOpenNode?: (documentId: string) => void;
+  shared?: SharedShape | null;
+  awayLinks?: Record<string, string>;
 }) {
   return (
     <ReactFlowProvider>

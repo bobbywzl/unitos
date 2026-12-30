@@ -44,6 +44,7 @@ import { ADD_DOCUMENT_OPEN_EVENT, SHARE_OPEN_EVENT, TOP_ROW, TopMenu, type Phone
 import { OfflineStatus } from "@/components/offline-status";
 import { useNotebookSync } from "@/components/collab/use-sync";
 import { GraphOverlay } from "@/components/graph/graph-overlay";
+import type { SharedShape } from "@/lib/graph/shared-shape";
 import { OPEN_GRAPH_EVENT } from "@/lib/links/pick";
 import { StitchBox } from "@/components/graph/stitch-box";
 import { VisualizationViewer } from "@/components/reader/visualization-viewer";
@@ -213,6 +214,11 @@ export function Workspace({
     generated: GeneratedDocumentView[];
     // Runs of Recommend links this account has left this month (SPEC.md §13).
     linkScansLeft: number;
+    // The shape the project's people share (lib/graph/shared-shape.ts).
+    shape: SharedShape | null;
+    // The links collaborators changed while the account was away: the
+    // link's id and the collaborator's (lib/history/away.ts).
+    awayLinks: Record<string, string>;
   };
   history: HistoryEntry[];
   // History's This document: the open document's edits, and its blocks
@@ -1620,6 +1626,8 @@ export function Workspace({
           edges={graph.edges}
           recommended={graph.recommended}
           generated={graph.generated}
+          shape={graph.shape}
+          awayLinks={graph.awayLinks}
           initial={graphInitial}
           onClose={() => {
             setGraphOpen(false);

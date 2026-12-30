@@ -1,5 +1,6 @@
 "use client";
 
+import { AwayLinkBar } from "@/components/graph/away-link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/held-router";
 import type { GraphEdge, GraphEdgeLink, GraphNode, LinkEndChoice, LinkNote } from "@/lib/types";
@@ -266,7 +267,8 @@ export function LinkPanel({
       />
     );
     return (
-      <div key={l.id} data-link-row={l.id} className="scroll-mt-1 rounded-[18px] bg-card p-3 shadow-soft">
+      <div key={l.id} data-link-row={l.id} className="relative scroll-mt-1 rounded-[18px] bg-card p-3 shadow-soft">
+        <AwayLinkBar linkId={l.id} />
         <button
           onClick={() => {
             setOpenId(isOpen ? null : l.id);
