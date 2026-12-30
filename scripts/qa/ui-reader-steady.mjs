@@ -50,11 +50,19 @@ for (const doc of DOCS.split(",").filter(Boolean)) {
       window.__trace = [];
       window.__label = "";
       const round = (n) => Math.round(n * 10) / 10;
+      // A press or a pointer move can run between the paint and the sample
+      // (a browser runs input first): the layout then holds a change that no
+      // frame has drawn, so that sample is left out.
+      let undrawn = false;
+      for (const type of ["pointerdown", "pointermove", "pointerup", "mousedown", "mouseup", "click"]) {
+        window.addEventListener(type, () => { undrawn = true; }, true);
+      }
       const sample = () => {
+        if (undrawn) return requestAnimationFrame(() => { undrawn = false; channel.port2.postMessage(0); });
         const r = el.getBoundingClientRect();
         const tray = document.querySelector(".tray-column")?.getBoundingClientRect();
         window.__trace.push({ l: window.__label, x: round(r.left), w: round(column.getBoundingClientRect().width), y: Math.round(r.top), tray: tray ? Math.round(tray.width) : 0 });
-        requestAnimationFrame(() => channel.port2.postMessage(0));
+        requestAnimationFrame(() => { undrawn = false; channel.port2.postMessage(0); });
       };
       // After the frame's paint: what the layout holds then is what was drawn.
       const channel = new MessageChannel();
