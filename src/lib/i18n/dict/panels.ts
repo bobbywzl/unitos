@@ -18,8 +18,6 @@ export const en = {
   sectionName: "Name",
   noSection: "No section",
   sectionsLabel: "Sections",
-  colorLabel: "Label",
-  colorLabelTitle: "Name this color",
   renameSectionTitle: "Rename",
   deleteSection: "Delete section",
   deleteSectionConfirm: "Delete this section? Its annotations stay.",
