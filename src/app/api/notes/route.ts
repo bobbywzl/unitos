@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { originalAnchor } from "@/lib/original/anchor";
 import { regionSchema } from "@/lib/video/types";
+import { imageAnchor } from "@/lib/original/image-anchor";
 import { z } from "zod";
 import { bumpNotebook, sectionAccess } from "@/lib/collab";
 import { db } from "@/lib/db";
@@ -51,9 +52,13 @@ const createSchema = z
     page: z
       .object({
         documentId: z.string().min(1),
-        page: z.number().int().min(1).max(100_000),
+        page: z.number().int().min(1).max(100_000).optional(),
+        // An image of the document stands in for the page
+        // (lib/original/image-anchor.ts): `blockId`, never both.
+        blockId: z.string().min(1).optional(),
         region: regionSchema,
       })
+      .refine((d) => (d.blockId === undefined) !== (d.page === undefined), { message: "Provide blockId or page" })
       .optional(),
     // Assistant-written notes carry their authorship, and land pending when the
     // user has not approved them one by one (Auto mode). Find, distill, ask,
@@ -157,9 +162,14 @@ export async function POST(req: Request) {
     };
   }
 
-  let pageSource: { documentId: string; blockId: string; quotedText: string; page: number; region: Prisma.InputJsonValue } | null = null;
+  let pageSource: { documentId: string; blockId: string; quotedText: string; page: number | null; region: Prisma.InputJsonValue } | null = null;
   if (data.page) {
-    const anchor = await originalAnchor(data.page.documentId, data.page.page);
+    const image = data.page.page === undefined ? await imageAnchor(data.page.documentId, data.page.blockId) : null;
+    const anchor = image
+      ? { blockId: image.blockId, quotedText: image.quotedText, page: null }
+      : data.page.page !== undefined
+        ? await originalAnchor(data.page.documentId, data.page.page)
+        : null;
     if (!anchor) return NextResponse.json({ error: t("api.blockNotInDocument") }, { status: 404 });
     pageSource = { documentId: data.page.documentId, ...anchor, region: data.page.region };
   }

@@ -32,6 +32,8 @@ import { RatingButtons } from "@/components/rating-buttons";
 import { CardMore } from "@/components/reader/card-more";
 import { ConversationView } from "@/components/reader/conversation-view";
 import { HIGHLIGHT_HUES, HUE_DOT, HUE_KEY, type HighlightHue } from "@/components/reader/hues";
+import { IMAGE_REGION_OPEN } from "@/components/docs/insert/image";
+import { flushDocument } from "@/components/docs/layer/flush";
 import { STROKE_WIDTH } from "@/components/reader/page-block";
 import { ThinkingIndicator } from "@/components/thinking";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
@@ -136,7 +138,7 @@ export function OriginalTools() {
   );
 }
 
-function ToolIcon({ tool: name }: { tool: OriginalTool }) {
+export function ToolIcon({ tool: name }: { tool: OriginalTool }) {
   const shared = {
     width: 17,
     height: 17,
@@ -299,6 +301,12 @@ function isRegion(points: Point[]): boolean {
   return points.length >= 3 && reach(points) >= 1;
 }
 
+/** A card's box over an image takes the focus where it stands: the page
+    keeps its place. */
+function focusInPlace(el: HTMLTextAreaElement | null) {
+  el?.focus({ preventScroll: true });
+}
+
 export function OriginalLayer({
   documentId,
   notebookId,
@@ -309,6 +317,7 @@ export function OriginalLayer({
   active,
   onActive,
   onSaved,
+  image,
 }: {
   documentId: string;
   notebookId: string;
@@ -321,12 +330,19 @@ export function OriginalLayer({
   active: boolean;
   onActive: () => void;
   onSaved: () => void;
+  // Set when the layer lies over an image of a document, not a page of the
+  // Original view (image-regions.tsx): the image's row stands in for the
+  // page, the highlighter is on while `tool` says so, the cards draw in
+  // `cardsIn`, and `onDismiss` runs when the reader closes a card.
+  image?: { blockId: string; tool: OriginalTool | null; cardsIn: Element; onDismiss: () => void };
 }) {
   const t = useT();
   const ime = useImeGuard();
   const router = useRouter();
   const picked = useOriginalTool();
-  const current = canEdit ? picked : null;
+  const current = canEdit ? (image ? image.tool : picked) : null;
+  // What the region stands on, as the routes take it.
+  const on = image ? { blockId: image.blockId } : { page };
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const [draw, setDraw] = useState<Draw | null>(null);
   const [pending, setPending] = useState<Region | null>(null);
@@ -406,6 +422,11 @@ export function OriginalLayer({
     setError(null);
     setQuestion("");
   }, [stash]);
+  // The reader closes a card.
+  const dismiss = useCallback(() => {
+    close();
+    image?.onDismiss();
+  }, [close, image]);
   // A region on another page, or another tool, puts this page's region away.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -532,6 +553,26 @@ export function OriginalLayer({
     );
   }
 
+  // A press on an image asks its layer first (insert/image.ts): a region
+  // under the press opens, and the image's own tools stay away.
+  const openAtRef = useRef<(e: { clientX: number; clientY: number }) => boolean>(() => false);
+  openAtRef.current = (e) => {
+    const p = percentAt(e);
+    if (!p || !markAt(p)) return false;
+    openAt(p);
+    return true;
+  };
+  useEffect(() => {
+    const el = overlayRef.current;
+    if (!el || !image) return;
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ x: number; y: number; taken: boolean }>).detail;
+      if (openAtRef.current({ clientX: detail.x, clientY: detail.y })) detail.taken = true;
+    };
+    el.addEventListener(IMAGE_REGION_OPEN, onOpen);
+    return () => el.removeEventListener(IMAGE_REGION_OPEN, onOpen);
+  }, [image]);
+
   // A new region opens the card; a highlighter stroke while the card shows
   // the question adds to the haze.
   function land(region: Region) {
@@ -604,7 +645,12 @@ export function OriginalLayer({
     finish(draw);
   }
 
-  const target = { page, region: pending };
+  const target = { ...on, region: pending };
+  // An image added a moment ago is in the page and not yet a row on the
+  // server: the page's typing is saved before a region is stored on it.
+  const saved = async () => {
+    if (image) await flushDocument(documentId);
+  };
 
   // The tint over the words of an answer a quote, a side chat, or a comment
   // holds (AnswerTools).
@@ -656,11 +702,12 @@ export function OriginalLayer({
     const controller = new AbortController();
     runsRef.current.set(key, controller);
     try {
+      await saved();
       const res = await fetch("/api/derive", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({ type: "EXPLAIN", documentId, notebookId, page: { page, region } }),
+        body: JSON.stringify({ type: "EXPLAIN", documentId, notebookId, page: { ...on, region } }),
       });
       if (!res.ok || !res.body) {
         const detail = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -753,6 +800,7 @@ export function OriginalLayer({
     const controller = new AbortController();
     runsRef.current.set(key, controller);
     try {
+      await saved();
       const res = await modelFetch(
         "/api/assistant/act",
         {
@@ -771,7 +819,7 @@ export function OriginalLayer({
             ...(base.tool && base.noteId && !side
               ? { toolNoteId: base.noteId }
               : {
-                  page: { page, region },
+                  page: { ...on, region },
                   history: history.slice(-12).map((turn) => ({ role: turn.role, content: turn.content.slice(0, 8000) })),
                   conversationNoteId: (side ? side.noteId : base.noteId) ?? undefined,
                   ...(side && base.noteId ? { sideChatOf: base.noteId, sideChatQuote: side.quote.slice(0, 2000) } : {}),
@@ -920,6 +968,16 @@ export function OriginalLayer({
   }, [chatShown]);
   useLayoutEffect(() => {
     const layer = overlayRef.current;
+    // Beside an image: at the image's right when the pane has the room
+    // there; nothing moves to make it.
+    const readerPane = image ? layer?.closest<HTMLElement>("[data-reader-root]") : null;
+    if (chatShown && layer && readerPane) {
+      const room = readerPane.getBoundingClientRect().right - layer.getBoundingClientRect().right - SIDE_GAP - SIDE_EDGE;
+      const width = Math.min(SIDE_WIDTH, Math.floor(room));
+      setDock(width >= SIDE_MIN ? "side" : "under");
+      if (width >= SIDE_MIN) setSideWidth(width);
+      return;
+    }
     const root = layer?.closest<HTMLElement>(".docs-original");
     if (!chatShown || !layer || !root) return;
     const owner = String(page);
@@ -944,7 +1002,7 @@ export function OriginalLayer({
       root.style.removeProperty("--docs-original-shift");
       delete root.dataset.originalShiftPage;
     };
-  }, [chatShown, page, pageW, resized]);
+  }, [chatShown, page, pageW, resized, image]);
 
   // The card follows the conversation: the newest question at the top of
   // the turns, and the card's foot in view.
@@ -968,6 +1026,7 @@ export function OriginalLayer({
     setBusy("save");
     setError(null);
     try {
+      await saved();
       await api("/api/annotations", "POST", { notebookId, documentId, page: { ...target, ...payload } });
       close();
       onSaved();
@@ -986,7 +1045,8 @@ export function OriginalLayer({
     setBusy("save");
     setError(null);
     try {
-      const content = question.trim() || t("docsPage.originalPage", { page: String(page) });
+      const content = question.trim() || (image ? t("docsPage.imageSpot") : t("docsPage.originalPage", { page: String(page) }));
+      await saved();
       const note = await api<{ id: string }>("/api/notes", "POST", {
         sectionId,
         content,
@@ -1140,7 +1200,8 @@ export function OriginalLayer({
         }}
       >
         <textarea
-          autoFocus
+          autoFocus={!image}
+          ref={image ? focusInPlace : undefined}
           value={question}
           rows={1}
           onChange={(e) => setQuestion(e.target.value)}
@@ -1217,6 +1278,158 @@ export function OriginalLayer({
   const quietButtonClass =
     "rounded-full px-3 py-1 text-xs font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800 disabled:opacity-40";
 
+  const cards = (
+    <>
+      {pending && chat !== null && (
+        <div
+          ref={cardRef}
+          data-selection-popover
+          data-original-card
+          data-original-chat
+          data-original-dock={dock}
+          className={`kind-card kind-card-flush absolute z-20 flex scroll-my-4 flex-col overflow-hidden rounded-[20px] border bg-card text-left shadow-float print:hidden ${
+            beside ? "bubble-in" : "pop-in -translate-x-1/2"
+          }`}
+          style={
+            {
+              ...chatPlace,
+              "--kind": kind,
+              // `translate`, not `transform`: the card's entrance animation
+              // holds `transform`. Under the region the card is centered.
+              ...(moved.x || moved.y
+                ? { translate: beside ? `${moved.x}px ${moved.y}px` : `calc(-50% + ${moved.x}px) ${moved.y}px` }
+                : {}),
+            } as React.CSSProperties
+          }
+        >
+          <div className="kind-card-head flex cursor-move items-center justify-between" style={{ touchAction: "none" }} onPointerDown={moveCard} data-original-chat-head>
+            <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.08em] uppercase" style={{ color: kind }}>
+              <SparkleIcon size={12} />
+              {t("reader.assistant")}
+            </span>
+            <span className="flex shrink-0 items-center gap-0.5">
+              {chat.turns.length > 0 && (
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setViewIn(cardRef.current?.closest("[data-reader-root]")?.parentElement ?? null)}
+                  data-track="original-chat-expand"
+                  className={CARD_ACTION}
+                  aria-label={t("reader.expandConversation")}
+                  data-tip={t("reader.expandConversationTitle")}
+                >
+                  <ExpandIcon size={13} />
+                </button>
+              )}
+              <button onClick={dismiss} data-track="original-close" className={`${CARD_ACTION} text-xs`} aria-label={t("common.close")} data-tip={t("common.close")}>
+                ✕
+              </button>
+            </span>
+          </div>
+          <div ref={turnsRef} className="relative flex max-h-[min(60vh,30rem)] min-h-0 flex-col gap-2 overflow-y-auto px-4 py-2">
+            {turns(chat, false)}
+          </div>
+          {canEdit && chat.live === null && !viewIn && foot(chat, "flex items-end gap-1.5 px-3 pb-3", "px-3 pb-1.5")}
+        </div>
+      )}
+      {/* The tools a highlighted answer offers: Ask about this, Side chat,
+          Comment, as on the assistant's card. */}
+      {chat !== null && canEdit && chat.live === null && (
+        <AnswerTools
+          canSideChat={chat.noteId != null && !chat.tool}
+          onSideChat={startSideChat}
+          onAsk={(text) => patch(chat.key, (c) => ({ ...c, quote: text }))}
+          onComment={(text) => setCommentQuote(text)}
+          clearRef={clearAnswerRef}
+        />
+      )}
+      {/* The conversation read whole, over the pane (SPEC.md §21). */}
+      {chat !== null &&
+        viewIn &&
+        createPortal(
+          <ConversationView
+            title={t("reader.assistant")}
+            icon={<SparkleIcon size={12} />}
+            messages={chat.turns}
+            turns={turns(chat, true)}
+            busy={asking}
+            foot={canEdit && chat.live === null ? foot(chat, "flex items-end gap-1.5", "pt-1.5") : undefined}
+            onClose={() => setViewIn(null)}
+          />,
+          viewIn,
+        )}
+      {pending && chat === null && (
+        <div
+          ref={cardRef}
+          data-selection-popover
+          data-original-card
+          className="pop-in absolute z-20 -translate-x-1/2 scroll-mb-4 rounded-2xl bg-card p-3 text-left shadow-float print:hidden"
+          style={{ left: `${cardLeft}%`, top: `${cardTop}%`, width: cardWidth }}
+        >
+          <div className="mb-2 flex items-center gap-1">
+            <span className="mr-auto text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase">{t("panes.circleAsk")}</span>
+            {sectionId && (
+              <button onClick={() => void addToNotes()} data-track="original-add-to-notes" disabled={busy !== null} className={quietButtonClass}>
+                {t("panes.addToNotes")}
+              </button>
+            )}
+            <button
+              onClick={dismiss}
+              data-track="original-close"
+              disabled={busy === "save"}
+              aria-label={t("common.close")}
+              data-tip={t("common.close")}
+              className="rounded-full px-1.5 text-sand-500 hover:text-clay-800 disabled:opacity-40"
+            >
+              ✕
+            </button>
+          </div>
+          <textarea
+            autoFocus={!image}
+            ref={image ? focusInPlace : undefined}
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            {...ime.props}
+            onKeyDown={(e) => {
+              if (!ime.isSendEnter(e)) return;
+              e.preventDefault();
+              if (typed) void send(typed);
+              else void explain();
+            }}
+            placeholder={t("panes.pageAskPlaceholder")}
+            rows={2}
+            className="field-sizing-content mb-2 max-h-40 min-h-[calc(2lh+1rem)] w-full resize-none rounded-xl bg-sand-100 px-3 py-2 text-[13px] outline-none placeholder:text-sand-500"
+          />
+          {error && <p className="mb-2 text-[12px] text-red-600">{error}</p>}
+          <div className="flex items-center gap-1.5">
+            <button onClick={() => void send(typed)} data-track="original-ask" disabled={busy !== null || !typed} className={buttonClass}>
+              {t("panes.pageAsk")}
+            </button>
+            <button onClick={() => void explain()} data-track="original-explain" disabled={busy !== null} className={quietButtonClass}>
+              {t("panes.pageExplain")}
+            </button>
+            <button onClick={() => void annotate({ comment: typed })} data-track="original-comment" disabled={busy !== null || !typed} className={quietButtonClass}>
+              {t("panes.pageComment")}
+            </button>
+            <VoiceTypingButton track="original-voice-typing" />
+            <span className="ml-auto flex items-center gap-1.5" data-tip={t("panes.pageHighlightTitle")}>
+              {HIGHLIGHT_HUES.map((color) => (
+                <button
+                  key={color}
+                  onClick={() => void annotate({ color, ...(typed ? { comment: typed } : {}) })}
+                  data-track={`original-highlight:${color}`}
+                  disabled={busy !== null}
+                  aria-label={t(HUE_KEY[color])}
+                  className="size-4 rounded-full transition-transform hover:scale-110 disabled:opacity-40"
+                  style={{ background: HUE_DOT[color] }}
+                />
+              ))}
+            </span>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <>
       <div
@@ -1225,6 +1438,10 @@ export function OriginalLayer({
         data-original-tool={current ?? undefined}
         data-painting={painting || undefined}
         onPointerDown={onDown}
+        // Over an image the layer is inside the text: a press must not hand
+        // the focus to the text, or the card's box loses it and the next
+        // key lands on the selected image.
+        onMouseDown={image ? (e) => e.preventDefault() : undefined}
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={() => setDraw(null)}
@@ -1305,152 +1522,7 @@ export function OriginalLayer({
         </g>
       </svg>
 
-      {pending && chat !== null && (
-        <div
-          ref={cardRef}
-          data-selection-popover
-          data-original-card
-          data-original-chat
-          data-original-dock={dock}
-          className={`kind-card kind-card-flush absolute z-20 flex scroll-my-4 flex-col overflow-hidden rounded-[20px] border bg-card text-left shadow-float print:hidden ${
-            beside ? "bubble-in" : "pop-in -translate-x-1/2"
-          }`}
-          style={
-            {
-              ...chatPlace,
-              "--kind": kind,
-              // `translate`, not `transform`: the card's entrance animation
-              // holds `transform`. Under the region the card is centered.
-              ...(moved.x || moved.y
-                ? { translate: beside ? `${moved.x}px ${moved.y}px` : `calc(-50% + ${moved.x}px) ${moved.y}px` }
-                : {}),
-            } as React.CSSProperties
-          }
-        >
-          <div className="kind-card-head flex cursor-move items-center justify-between" style={{ touchAction: "none" }} onPointerDown={moveCard} data-original-chat-head>
-            <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.08em] uppercase" style={{ color: kind }}>
-              <SparkleIcon size={12} />
-              {t("reader.assistant")}
-            </span>
-            <span className="flex shrink-0 items-center gap-0.5">
-              {chat.turns.length > 0 && (
-                <button
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setViewIn(cardRef.current?.closest("[data-reader-root]")?.parentElement ?? null)}
-                  data-track="original-chat-expand"
-                  className={CARD_ACTION}
-                  aria-label={t("reader.expandConversation")}
-                  data-tip={t("reader.expandConversationTitle")}
-                >
-                  <ExpandIcon size={13} />
-                </button>
-              )}
-              <button onClick={close} data-track="original-close" className={`${CARD_ACTION} text-xs`} aria-label={t("common.close")} data-tip={t("common.close")}>
-                ✕
-              </button>
-            </span>
-          </div>
-          <div ref={turnsRef} className="relative flex max-h-[min(60vh,30rem)] min-h-0 flex-col gap-2 overflow-y-auto px-4 py-2">
-            {turns(chat, false)}
-          </div>
-          {canEdit && chat.live === null && !viewIn && foot(chat, "flex items-end gap-1.5 px-3 pb-3", "px-3 pb-1.5")}
-        </div>
-      )}
-      {/* The tools a highlighted answer offers: Ask about this, Side chat,
-          Comment, as on the assistant's card. */}
-      {chat !== null && canEdit && chat.live === null && (
-        <AnswerTools
-          canSideChat={chat.noteId != null && !chat.tool}
-          onSideChat={startSideChat}
-          onAsk={(text) => patch(chat.key, (c) => ({ ...c, quote: text }))}
-          onComment={(text) => setCommentQuote(text)}
-          clearRef={clearAnswerRef}
-        />
-      )}
-      {/* The conversation read whole, over the pane (SPEC.md §21). */}
-      {chat !== null &&
-        viewIn &&
-        createPortal(
-          <ConversationView
-            title={t("reader.assistant")}
-            icon={<SparkleIcon size={12} />}
-            messages={chat.turns}
-            turns={turns(chat, true)}
-            busy={asking}
-            foot={canEdit && chat.live === null ? foot(chat, "flex items-end gap-1.5", "pt-1.5") : undefined}
-            onClose={() => setViewIn(null)}
-          />,
-          viewIn,
-        )}
-      {pending && chat === null && (
-        <div
-          ref={cardRef}
-          data-selection-popover
-          data-original-card
-          className="pop-in absolute z-20 -translate-x-1/2 scroll-mb-4 rounded-2xl bg-card p-3 text-left shadow-float print:hidden"
-          style={{ left: `${cardLeft}%`, top: `${cardTop}%`, width: cardWidth }}
-        >
-          <div className="mb-2 flex items-center gap-1">
-            <span className="mr-auto text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase">{t("panes.circleAsk")}</span>
-            {sectionId && (
-              <button onClick={() => void addToNotes()} data-track="original-add-to-notes" disabled={busy !== null} className={quietButtonClass}>
-                {t("panes.addToNotes")}
-              </button>
-            )}
-            <button
-              onClick={close}
-              data-track="original-close"
-              disabled={busy === "save"}
-              aria-label={t("common.close")}
-              data-tip={t("common.close")}
-              className="rounded-full px-1.5 text-sand-500 hover:text-clay-800 disabled:opacity-40"
-            >
-              ✕
-            </button>
-          </div>
-          <textarea
-            autoFocus
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            {...ime.props}
-            onKeyDown={(e) => {
-              if (!ime.isSendEnter(e)) return;
-              e.preventDefault();
-              if (typed) void send(typed);
-              else void explain();
-            }}
-            placeholder={t("panes.pageAskPlaceholder")}
-            rows={2}
-            className="field-sizing-content mb-2 max-h-40 min-h-[calc(2lh+1rem)] w-full resize-none rounded-xl bg-sand-100 px-3 py-2 text-[13px] outline-none placeholder:text-sand-500"
-          />
-          {error && <p className="mb-2 text-[12px] text-red-600">{error}</p>}
-          <div className="flex items-center gap-1.5">
-            <button onClick={() => void send(typed)} data-track="original-ask" disabled={busy !== null || !typed} className={buttonClass}>
-              {t("panes.pageAsk")}
-            </button>
-            <button onClick={() => void explain()} data-track="original-explain" disabled={busy !== null} className={quietButtonClass}>
-              {t("panes.pageExplain")}
-            </button>
-            <button onClick={() => void annotate({ comment: typed })} data-track="original-comment" disabled={busy !== null || !typed} className={quietButtonClass}>
-              {t("panes.pageComment")}
-            </button>
-            <VoiceTypingButton track="original-voice-typing" />
-            <span className="ml-auto flex items-center gap-1.5" data-tip={t("panes.pageHighlightTitle")}>
-              {HIGHLIGHT_HUES.map((color) => (
-                <button
-                  key={color}
-                  onClick={() => void annotate({ color, ...(typed ? { comment: typed } : {}) })}
-                  data-track={`original-highlight:${color}`}
-                  disabled={busy !== null}
-                  aria-label={t(HUE_KEY[color])}
-                  className="size-4 rounded-full transition-transform hover:scale-110 disabled:opacity-40"
-                  style={{ background: HUE_DOT[color] }}
-                />
-              ))}
-            </span>
-          </div>
-        </div>
-      )}
+      {image ? createPortal(cards, image.cardsIn) : cards}
     </>
   );
 }
