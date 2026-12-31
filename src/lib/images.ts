@@ -6,6 +6,7 @@
 import { IMAGE_EXTENSIONS, isImageFile } from "@/lib/handwritten/image";
 import { DEFAULT_LANG, isLang, LANG_COOKIE } from "@/lib/i18n/config";
 import { translate } from "@/lib/i18n/dictionaries";
+import { smallerImage } from "@/lib/image-jpeg";
 // From limits, not video/types: that module carries zod, and this one is on
 // every page (the Feedback button).
 import { UPLOAD_CHUNK_BYTES } from "@/lib/video/limits";
@@ -72,14 +73,20 @@ export function imageFigureHtml(src: string, alt: string): string {
   return `<figure><img src="${escape(src)}" alt="${escape(alt)}" /></figure>`;
 }
 
+/** The chunks of one image that go up at the same time. */
+const CHUNKS_AT_ONCE = 4;
+
 /** Store one dropped image and get its URL back: in one request up to
-    4 MB, in chunks above (the request cap). Throws with the server's plain
+    4 MB, in chunks above (the request cap), four chunks at a time. A large
+    PNG, BMP, or JPEG goes up as a much smaller WebP of the same picture
+    (smallerImage), so the upload is short. Throws with the server's plain
     reason — too large, not an image, or Unitos Premium — or, when the
     server gave none (a server error, no network, the host's own refusal),
     the one failure line "Not saved. Try again." (offline: "Not saved. Try
     again when you are online."); the status and the error go to the
     console. */
-export async function uploadImage(file: File): Promise<{ id: string; url: string }> {
+export async function uploadImage(picked: File): Promise<{ id: string; url: string }> {
+  const file = await smallerImage(picked);
   if (file.size <= ONE_REQUEST_BYTES) {
     const res = await send("/api/images", {
       method: "POST",
@@ -90,13 +97,18 @@ export async function uploadImage(file: File): Promise<{ id: string; url: string
   }
   const uploadId = crypto.randomUUID();
   const chunks = Math.ceil(file.size / UPLOAD_CHUNK_BYTES);
-  for (let index = 0; index < chunks; index++) {
-    const start = index * UPLOAD_CHUNK_BYTES;
-    await send(`/api/uploads?uploadId=${uploadId}&index=${index}`, {
-      method: "POST",
-      body: file.slice(start, start + UPLOAD_CHUNK_BYTES),
-    });
-  }
+  let next = 0;
+  const worker = async () => {
+    while (next < chunks) {
+      const index = next++;
+      const start = index * UPLOAD_CHUNK_BYTES;
+      await send(`/api/uploads?uploadId=${uploadId}&index=${index}`, {
+        method: "POST",
+        body: file.slice(start, start + UPLOAD_CHUNK_BYTES),
+      });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CHUNKS_AT_ONCE, chunks) }, worker));
   const res = await send("/api/images/complete", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

@@ -52,3 +52,14 @@ export async function POST(req: Request) {
   });
   return NextResponse.json({ ok: true });
 }
+
+// A split's staged chunks, cleared once its slices are added (SPEC.md §15):
+// each slice's add left them staged for the others. Chunks nobody clears
+// sweep out after a day, as an abandoned upload's do.
+export async function DELETE(req: Request) {
+  const t = await serverT();
+  const uploadId = z.string().regex(/^[a-zA-Z0-9-]{8,64}$/).safeParse(new URL(req.url).searchParams.get("uploadId"));
+  if (!uploadId.success) return NextResponse.json({ error: t("api.validationFailed") }, { status: 400 });
+  await db.uploadChunk.deleteMany({ where: { uploadId: uploadId.data } });
+  return NextResponse.json({ ok: true });
+}

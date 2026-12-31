@@ -97,3 +97,42 @@ export async function jpegsWhereNeeded(
     unread: files.find((_, i) => made[i] === null) ?? null,
   };
 }
+
+// An image that uploads fast (page editor, notes, every uploadImage call):
+// the wait on a new image is its bytes going up, and a screenshot is a PNG
+// of 1 to 10 MB. The same picture as a WebP is about a tenth of that.
+const SMALLER_TYPES = new Set(["image/png", "image/bmp", "image/jpeg"]);
+/** A PNG or BMP over this size goes up as a WebP. */
+const SMALLER_OVER_BYTES = 300 * 1024;
+/** A JPEG is small already: only a large one goes up as a WebP. */
+const SMALLER_JPEG_OVER_BYTES = 1500 * 1024;
+const SMALLER_QUALITY = 0.92;
+/** The WebP takes the file's place only when it is this much smaller. */
+const SMALLER_RATIO = 0.75;
+
+/** `file` as a WebP of the same picture when that is much smaller, else
+    `file` itself: the same sides up to 4096 px, the clear parts kept clear.
+    A GIF, a WebP, a small file, and a browser that writes no WebP (Safari)
+    keep the file as it is. Never throws. */
+export async function smallerImage(file: File): Promise<File> {
+  const type = file.type.toLowerCase();
+  if (!SMALLER_TYPES.has(type)) return file;
+  if (file.size <= (type === "image/jpeg" ? SMALLER_JPEG_OVER_BYTES : SMALLER_OVER_BYTES)) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", SMALLER_QUALITY));
+    if (!blob || blob.type !== "image/webp" || blob.size > file.size * SMALLER_RATIO) return file;
+    const base = file.name.replace(/\.[a-z0-9]+$/i, "") || "image";
+    return new File([blob], `${base}.webp`, { type: "image/webp", lastModified: file.lastModified });
+  } catch {
+    return file;
+  }
+}
