@@ -38,6 +38,7 @@ import { PageBanner, PageCanvas, PageRuler } from "@/components/docs/areas/page"
 import { StatusPopup } from "@/components/docs/page/status-popup";
 import { scrollParent } from "@/components/docs/page/geometry";
 import { OriginalPages, OriginalSwitch, useOriginal } from "@/components/docs/page/original";
+import { ImageRegions } from "@/components/docs/page/image-regions";
 import { OriginalTools } from "@/components/docs/page/original-select";
 import { PAGE_EVENT, drawnSetup, pageStore, useOutlineRoom, useSaveState } from "@/components/docs/page/store";
 import { TypingLayer } from "@/components/docs/areas/typing";
@@ -1155,6 +1156,7 @@ export function DocsEditor({
           {pages}
         </div>
       </PageBanner.Provider>
+      {editor && !original && <ImageRegions editor={editor} documentId={documentId} notebookId={notebookId} canEdit={canEdit} refreshKey={highlightsByBlock} />}
       {pdfImport && original && imported && (
         <OriginalPages documentId={documentId} notebookId={notebookId} canEdit={canEdit} refreshKey={highlightsByBlock} pages={imported.pages} pdfPages={imported.pdfPages ?? null} setup={pageSetup} />
       )}

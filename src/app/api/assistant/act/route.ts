@@ -1,4 +1,5 @@
 import { isStepCount, type ModelMessage } from "ai";
+import { imageAnchor, imageAnchorBytes } from "@/lib/original/image-anchor";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolvedThinking, thinkingEffort, thinkingSchema } from "@/lib/assistant/thinking";
@@ -368,7 +369,7 @@ async function handle(req: Request, t: TFunc) {
   // it, so words read from it can go under it (figureBlockId).
   let figureBlockId: string | null = null;
   // The page and the row a region resolves to.
-  let pageSpot: { blockId: string; number: number; original: boolean; region: Region } | null = null;
+  let pageSpot: { blockId: string; number: number; original: boolean; region: Region; quotedText?: string } | null = null;
   const selectFigure = async (blockId: string): Promise<boolean> => {
     const block = await db.block.findFirst({
       where: { id: blockId, documentId: document.id },
@@ -424,16 +425,32 @@ async function handle(req: Request, t: TFunc) {
         pageSpot = { blockId: row.id, number: row.page, original: false, region: pageSource.region };
       }
     }
+    // A region on an image of the document (lib/original/image-anchor.ts):
+    // the highlighted part and the whole image go to the model.
+    const imageSpot = !pageSpot && pageSource.page === null ? await imageAnchor(document.id, pageSource.blockId ?? undefined) : null;
+    const image = imageSpot ? await imageAnchorBytes(imageSpot, document.sourceUrl) : null;
+    if (imageSpot && image) {
+      pageSpot = { blockId: imageSpot.blockId, number: 0, original: false, region: pageSource.region, quotedText: imageSpot.quotedText };
+    }
     const spot = pageSpot;
-    const file = spot ? await db.document.findUnique({ where: { id: document.id }, select: { fileData: true } }) : null;
-    if (!spot || !file?.fileData) {
+    const file = spot && !image ? await db.document.findUnique({ where: { id: document.id }, select: { fileData: true } }) : null;
+    if (!spot || (!image && !file?.fileData)) {
       return NextResponse.json({ error: t("api.anchorNotResolvedInDocument") }, { status: 400 });
     }
-    const pageImage = await renderPdfPage(new Uint8Array(file.fileData), spot.number);
+    const pageImage = image ? image.bytes : await renderPdfPage(new Uint8Array(file!.fileData!), spot.number);
+    const wholeType = image ? image.mediaType : "image/png";
     const crop = await cropPageRegion(pageImage, spot.region);
-    attachedImage = { bytes: crop ?? pageImage, mediaType: "image/png" };
-    if (crop) extraImages.push({ bytes: pageImage, mediaType: "image/png" });
-    selectionBlock = [
+    attachedImage = crop ? { bytes: crop, mediaType: "image/png" } : { bytes: pageImage, mediaType: wholeType };
+    if (crop) extraImages.push({ bytes: pageImage, mediaType: wholeType });
+    selectionBlock = image
+      ? [
+          `The reader highlighted a spot on an image of this document (block ${spot.blockId}).`,
+          crop
+            ? "The first attached image is the highlighted part, enlarged. The second is the whole image."
+            : "The attached image is the whole image; find the highlighted spot on it.",
+          "The command applies to this spot unless it says otherwise. Never state anything about the image you cannot actually see.",
+        ].join("\n")
+      : [
       spot.original
         ? `The reader marked a spot on page ${spot.number} of this document's PDF.`
         : `The reader highlighted a spot on page ${spot.number} ("${pageBlockText(spot.number)}", block ${spot.blockId}) of this handwritten document.`,
@@ -938,7 +955,7 @@ async function handle(req: Request, t: TFunc) {
     // A conversation on a region of a page persists like one on words: one
     // note in the hidden Annotations section, the region its source, so the
     // spot stays marked on the page and a press on it opens the conversation.
-    const spot: { blockId: string; number: number; original: boolean; region: Region } = pageSpot;
+    const spot: { blockId: string; number: number; original: boolean; region: Region; quotedText?: string } = pageSpot;
     if (conversationNoteId) {
       if (await appendExchange(conversationNoteId, data.notebookId, turns.slice(-2))) {
         await bumpNotebook(data.notebookId);
@@ -963,7 +980,7 @@ async function handle(req: Request, t: TFunc) {
               blockId: spot.blockId,
               startOffset: 0,
               endOffset: 0,
-              quotedText: pageBlockText(spot.number),
+              quotedText: spot.quotedText ?? pageBlockText(spot.number),
               prefix: "",
               suffix: "",
               region: spot.region as object,

@@ -189,7 +189,10 @@ export async function resolveDocumentSources(
     }
     if (source.region !== null) {
       let blockId = source.blockId;
-      let orphaned = blockById.get(source.blockId)?.type !== "PAGE";
+      // A region on an image (lib/original/image-anchor.ts) stands on the
+      // image's row: orphaned only when the image left the document.
+      const stoodOn = blockById.get(source.blockId)?.type;
+      let orphaned = stoodOn !== "PAGE" && stoodOn !== "FIGURE";
       if (orphaned) {
         const match = blocks.find((b) => b.type === "PAGE" && b.text === source.quotedText);
         if (match) {
