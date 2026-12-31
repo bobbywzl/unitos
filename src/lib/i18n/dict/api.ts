@@ -330,6 +330,7 @@ export const en = {
   contentsNeedsKey: "The model has no API key set. The contents need it.",
   chaptersNeedKey: "TYPESAFE_API_KEY is not set. The chapters need it.",
   contentsFailed: "The contents could not be built",
+  contentsUntitled: "Part",
   // The grammar check (SPEC.md §29)
   grammarNeedsKey: "No model is configured for the grammar check.",
   grammarNeedsPremium: "Grammar suggestions need Unitos Premium.",

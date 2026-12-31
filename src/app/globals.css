@@ -4657,3 +4657,14 @@ button.kind-box-name:hover {
 .note-title + .long-body {
   margin-top: 6px;
 }
+
+/* Contents (SPEC.md §26): Part waits for the reader's click in the text.
+   The block under the pointer is ringed in clay, the innermost one alone. */
+body[data-contents-pick] [data-reader-root] [data-block-id] {
+  cursor: copy;
+}
+body[data-contents-pick] [data-reader-root] [data-block-id]:hover:not(:has([data-block-id]:hover)) {
+  border-radius: 4px;
+  outline: 2px solid var(--color-clay);
+  outline-offset: 4px;
+}

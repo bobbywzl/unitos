@@ -4,7 +4,7 @@ import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { useEffect, useMemo, useState } from "react";
 import { useCollab } from "@/components/collab/collab-context";
-import { SparkleIcon, SpinnerIcon } from "@/components/icons";
+import { PlusIcon, SparkleIcon, SpinnerIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { OutlineIcon } from "@/components/docs/icons";
 import { importedOf } from "@/components/docs/insert/figure";
@@ -13,22 +13,29 @@ import { flashInPage } from "@/components/docs/layer/events";
 import { scrollParent } from "@/components/docs/page/geometry";
 import { usePageRect } from "@/components/docs/page/ruler";
 import { OUTLINE_MAX, OUTLINE_MIN, useDrawnSetup, usePageState, type PageStore } from "@/components/docs/page/store";
-import { useContents } from "@/components/reader/contents-menu";
+import { PartTitleField, PickHint, RemoveMark, useContents } from "@/components/reader/contents-menu";
 import { StopPill } from "@/components/thinking";
 import type { ContentsEntry } from "@/lib/contents";
 
 // The outline panel (SPEC.md §29), Google Docs' left panel: the
-// document's one tab ("Tab 1") and under it the document's headings — the
-// Title and Heading 1–6, never the Subtitle — each nested under the heading
-// above it. The heading that owns the top of the view is marked blue as the
-// page scrolls; a press on an item scrolls to its heading and puts the caret
-// there. On an import, the contents (SPEC.md §26) stand under the headings:
-// the stored parts, each a jump that flashes where the part starts, or the
-// ask to generate them; parts that are the headings again are not listed. While the panel is closed, a small button at the
-// canvas's top left opens it. In a pane under 600 px (a phone) the panel
-// lies over the page, and a jump closes it.
+// document's headings — the Title and Heading 1–6, never the Subtitle —
+// each nested under the heading above it, and among them, where they
+// start, the stored parts of the contents (SPEC.md §26) that are not
+// headings: one list, in the document's order. The item that owns the top
+// of the view is marked as the page scrolls; a press on an item scrolls
+// to it and puts the caret there, and a part flashes where it starts. An
+// editor's pointer on an item shows an X: the item leaves the list (the
+// document's text does not change), and Undo at the panel's foot puts it
+// back. The foot holds Part — the next click in the text is where the
+// reader's own part starts, and its title opens for typing — and, on an
+// import with no AI-written parts, Generate contents. While the panel is
+// closed, a small button at the canvas's top left opens it. In a pane
+// under 600 px (a phone) the panel lies over the page, and a jump closes it.
 
-type OutlineItem = { pos: number; level: number; depth: number; text: string };
+// blockId: the item's paragraph, which the X and a new title name the item
+// by (a heading typed since the last save has none yet). part: the item is
+// a stored part of the contents, not a heading of the text.
+type OutlineItem = { pos: number; level: number; depth: number; text: string; blockId?: string; part?: ContentsEntry };
 
 /** The document's outline: the Title (level 0) and the headings, each nested
     under the nearest item above it with a lower level. Empty headings are
@@ -44,7 +51,8 @@ function outlineOf(doc: PMNode): OutlineItem[] {
       const text = node.textContent.replace(/\s+/g, " ").trim();
       if (text) {
         while (open.length > 0 && open[open.length - 1] >= level) open.pop();
-        items.push({ pos, level, depth: open.length, text });
+        const blockId: unknown = node.attrs.blockId;
+        items.push({ pos, level, depth: open.length, text, blockId: typeof blockId === "string" ? blockId : undefined });
         open.push(level);
       }
       return false;
@@ -76,7 +84,7 @@ function partsOf(doc: PMNode, parts: ContentsEntry[]): OutlineItem[] {
     .map(({ pos, part }) => {
       const depth = part.level === 2 && top ? 1 : 0;
       if (depth === 0) top = true;
-      return { pos, level: part.level, depth, text: part.title };
+      return { pos, level: part.level, depth, text: part.title, blockId: part.blockId, part };
     });
 }
 
@@ -148,116 +156,69 @@ function goTo(editor: Editor, item: OutlineItem, viewTop: number): HTMLElement |
 }
 
 /** The items as the panel lists them: nested by depth, the current one
-    marked. */
+    marked. onRemove: an editor's X on an item. named: the block of the
+    part whose title is a field. */
 function OutlineList({
   items,
   current,
   onPick,
+  onRemove,
+  named,
+  onName,
+  onNamed,
 }: {
   items: OutlineItem[];
   current: number;
   onPick: (item: OutlineItem) => void;
+  onRemove?: (item: OutlineItem) => void;
+  named: string | null;
+  onName?: (item: OutlineItem) => void;
+  onNamed: (item: OutlineItem, title: string | null) => void;
 }) {
   const t = useT();
   return (
     <ol className="docs-outline-list">
       {items.map((item, i) => (
-        <li key={`${item.pos}-${i}`}>
-          <button
-            type="button"
-            className={`docs-outline-item${item.depth === 0 ? " docs-outline-top" : ""}${i === current ? " docs-outline-current" : ""}`}
-            style={{ paddingLeft: 21 + 12 * item.depth }}
-            aria-label={t("docsPage.outlineLevel", { text: item.text, n: item.depth + 1 })}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => onPick(item)}
-          >
-            <span className="docs-outline-text">{item.text}</span>
-          </button>
+        <li key={`${item.pos}-${i}`} className="docs-outline-row">
+          {item.part && named === item.blockId ? (
+            <PartTitleField
+              title={item.text}
+              className="docs-outline-field"
+              onDone={(title) => onNamed(item, title)}
+            />
+          ) : (
+            <button
+              type="button"
+              className={`docs-outline-item${item.depth === 0 ? " docs-outline-top" : ""}${i === current ? " docs-outline-current" : ""}`}
+              style={{ paddingLeft: 21 + 12 * item.depth }}
+              aria-label={t("docsPage.outlineLevel", { text: item.text, n: item.depth + 1 })}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                // A double-click names a part: its first click does not jump.
+                if (e.detail > 1 && item.part && onName) return;
+                onPick(item);
+              }}
+              onDoubleClick={() => item.part && onName?.(item)}
+            >
+              <span className="docs-outline-text">{item.text}</span>
+            </button>
+          )}
+          {onRemove && item.blockId && !(item.part && named === item.blockId) && (
+            <button
+              type="button"
+              className="docs-outline-remove"
+              aria-label={t("reader.contentsRemove")}
+              data-tip={t("reader.contentsRemove")}
+              data-track="contents-part-remove"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onRemove(item)}
+            >
+              <RemoveMark />
+            </button>
+          )}
         </li>
       ))}
     </ol>
-  );
-}
-
-/** An import's contents under the headings: the stored parts, each a jump
-    that flashes where the part starts; with none stored, the ask and
-    Generate contents (an editor), as the Contents menu has them. Parts that
-    each start at one of the headings list nothing the headings do not: the
-    panel shows the headings alone. */
-function OutlineContents({
-  editor,
-  doc,
-  documentId,
-  viewTop,
-  headings,
-  onJumped,
-}: {
-  editor: Editor;
-  doc: PMNode;
-  documentId: string;
-  viewTop: number;
-  /** Where the headings listed above stand. */
-  headings: ReadonlySet<number>;
-  /** A jump landed (a narrow pane closes the panel). */
-  onJumped?: () => void;
-}) {
-  const t = useT();
-  const { canEdit } = useCollab();
-  const { state, reading, readError, generating, generateError, generate } = useContents(documentId, true);
-  const parts = state?.generated ? state.parts : null;
-  const items = useMemo(() => (parts ? partsOf(doc, parts) : []), [doc, parts]);
-  const current = useCurrent(editor, items, viewTop);
-  if (items.length > 0 && items.every((item) => headings.has(item.pos))) return null;
-  return (
-    // The panel is Contents: its parts follow the headings under a line,
-    // with no second "Contents" over them.
-    <section className="docs-outline-parts">
-      {reading && <p className="docs-outline-note">{t("common.loading")}</p>}
-      {readError && <p className="docs-outline-note docs-outline-error">{readError}</p>}
-      {parts &&
-        (parts.length === 0 ? (
-          <p className="docs-outline-note">{t("reader.contentsEmpty")}</p>
-        ) : (
-          <>
-            <p className="docs-outline-note">{t("reader.contentsDisclaimer")}</p>
-            <OutlineList
-              items={items}
-              current={current}
-              onPick={(item) => {
-                const dom = goTo(editor, item, viewTop);
-                if (dom) flashInPage(dom);
-                onJumped?.();
-              }}
-            />
-          </>
-        ))}
-      {state && !state.generated &&
-        (canEdit ? (
-          <>
-            <p className="docs-outline-note">{t("reader.contentsAsk")}</p>
-            <div className="docs-outline-action">
-              <button
-                type="button"
-                className="docs-button-primary"
-                data-tip={t(generating ? "reader.contentsStopTitle" : "reader.contentsGenerateTitle")}
-                data-track={generating ? "contents-stop" : "contents-generate"}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => void generate()}
-              >
-                {generating ? <SpinnerIcon size={14} className="animate-spin" /> : <SparkleIcon size={14} />}
-                {t(generating ? "reader.contentsBuilding" : "reader.contentsGenerate")}
-                {generating && <StopPill />}
-              </button>
-            </div>
-            {generateError && (
-              <p className="docs-outline-note docs-outline-error">{t("reader.contentsFailed", { reason: generateError })}</p>
-            )}
-            <p className="docs-outline-note">{t("reader.contentsDisclaimer")}</p>
-          </>
-        ) : (
-          <p className="docs-outline-note">{t("reader.contentsViewer")}</p>
-        ))}
-    </section>
   );
 }
 
@@ -292,6 +253,7 @@ export function OutlineButton({ editor, store, ruler }: { editor: Editor; store:
 export function OutlinePanel({
   editor,
   store,
+  documentId,
   left,
   height,
   viewTop,
@@ -299,6 +261,7 @@ export function OutlinePanel({
 }: {
   editor: Editor;
   store: PageStore;
+  documentId: string;
   left: number;
   height: number;
   /** The view's top below the header, client px. */
@@ -309,10 +272,26 @@ export function OutlinePanel({
   const t = useT();
   const width = usePageState(store, (s) => s.outlineWidth);
   const doc = useDoc(editor);
-  const items = useMemo(() => outlineOf(doc), [doc]);
-  const headingPlaces = useMemo(() => new Set(items.map((item) => item.pos)), [items]);
+  const { canEdit } = useCollab();
+  const contents = useContents(documentId, true);
+  const { state, generating, generateError, editError, removedPart, freshPart, picking } = contents;
+  // One list: the headings, less the ones the reader removed, and the
+  // stored parts that start anywhere else, in the document's order.
+  const items = useMemo(() => {
+    const removed = new Set(state?.removed ?? []);
+    const headings = outlineOf(doc).filter((item) => !item.blockId || !removed.has(item.blockId));
+    const places = new Set(headings.map((item) => item.pos));
+    // A part nests like a heading: under the Title when the document has one.
+    const under = headings.some((item) => item.level === 0) ? 1 : 0;
+    const parts = partsOf(doc, state?.parts ?? [])
+      .filter((item) => !places.has(item.pos))
+      .map((item) => ({ ...item, depth: item.depth + under }));
+    return [...headings, ...parts].sort((a, b) => a.pos - b.pos);
+  }, [doc, state]);
   const current = useCurrent(editor, items, viewTop);
   const imported = importedOf(editor);
+  const [naming, setNaming] = useState<string | null>(null);
+  const named = naming ?? freshPart;
   const [draftWidth, setDraftWidth] = useState<number | null>(null);
 
   const startResize = (e: React.PointerEvent) => {
@@ -369,23 +348,75 @@ export function OutlinePanel({
           <OutlineList
             items={items}
             current={current}
+            named={named}
+            onName={canEdit ? (item) => setNaming(item.blockId ?? null) : undefined}
+            onNamed={(item, title) => {
+              setNaming(null);
+              if (item.part) void contents.rename(item.part, title ?? item.part.title);
+            }}
+            onRemove={
+              canEdit
+                ? (item) => {
+                    if (!item.blockId) return;
+                    void contents.remove(
+                      item.part ?? { title: item.text.slice(0, 200), blockId: item.blockId, level: item.depth === 0 ? 1 : 2 },
+                    );
+                  }
+                : undefined
+            }
             onPick={(item) => {
-              goTo(editor, item, viewTop);
+              const dom = goTo(editor, item, viewTop);
+              if (dom && item.part) flashInPage(dom);
               if (over) store.set({ outlineOpen: false });
             }}
           />
         )}
-        {imported && (
-          <OutlineContents
-            editor={editor}
-            doc={doc}
-            documentId={imported.documentId}
-            viewTop={viewTop}
-            headings={headingPlaces}
-            onJumped={over ? () => store.set({ outlineOpen: false }) : undefined}
-          />
+        {canEdit && (
+          <div className="docs-outline-foot">
+            {removedPart && (
+              <p className="docs-outline-undo">
+                <span>{t("reader.contentsRemoved", { title: removedPart.title })}</span>
+                <button type="button" data-track="contents-part-undo" onMouseDown={(e) => e.preventDefault()} onClick={() => void contents.undoRemove()}>
+                  {t("reader.undo")}
+                </button>
+              </p>
+            )}
+            <div className="docs-outline-actions">
+              <button
+                type="button"
+                className="docs-outline-act"
+                data-tip={t("reader.contentsAddTitle")}
+                data-track="contents-part-add"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void contents.add()}
+              >
+                <PlusIcon size={14} />
+                {t("reader.contentsAdd")}
+              </button>
+              {imported && state && !state.generated && (
+                <button
+                  type="button"
+                  className="docs-outline-act"
+                  data-tip={t(generating ? "reader.contentsStopTitle" : "reader.contentsGenerateTitle")}
+                  data-track={generating ? "contents-stop" : "contents-generate"}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void contents.generate()}
+                >
+                  {generating ? <SpinnerIcon size={14} className="animate-spin" /> : <SparkleIcon size={14} />}
+                  {t(generating ? "reader.contentsBuilding" : "reader.contentsGenerate")}
+                  {generating && <StopPill />}
+                </button>
+              )}
+            </div>
+            {(generateError || editError) && (
+              <p className="docs-outline-note docs-outline-error">
+                {generateError ? t("reader.contentsFailed", { reason: generateError }) : editError}
+              </p>
+            )}
+          </div>
         )}
       </div>
+      {picking && <PickHint onCancel={() => void contents.add()} />}
       <div
         className="docs-outline-resize"
         role="separator"
