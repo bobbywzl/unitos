@@ -2,7 +2,8 @@ import { featureConfigured } from "@/lib/feature-models";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { documentAccess } from "@/lib/collab";
-import { buildContents, contentsEntries, headingContents } from "@/lib/contents";
+import { bumpDocument } from "@/lib/collab";
+import { buildContents, contentsGenerated, contentsList, editContents, partTitleFrom } from "@/lib/contents";
 import { db } from "@/lib/db";
 import { serverT } from "@/lib/i18n/server";
 import { jevEnabled } from "@/lib/jev";
@@ -43,11 +44,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ documentId: st
     },
   });
   if (!document) return NextResponse.json({ error: t("api.documentNotFound") }, { status: 404 });
-  const stored = contentsEntries(document.contents);
-  if (stored.length > 0) return NextResponse.json({ ok: true, parts: stored, fallback: false });
-  const headings = headingContents(document.blocks, document.title);
-  if (!data.generate || access.role === "viewer") {
-    return NextResponse.json({ ok: true, parts: headings, fallback: true });
+  // What the list shows: the stored parts, else the headings with the
+  // reader's own parts, less what the reader removed (contentsList).
+  const listed = contentsList(document.contents, document.blocks, document.title);
+  if (contentsGenerated(document.contents) || !data.generate || access.role === "viewer") {
+    return NextResponse.json({ ok: true, ...listed });
   }
   // A media document's contents are its chapters (SPEC.md §26): built on
   // Jev from the transcript, not by the contents prompt.
@@ -55,7 +56,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ documentId: st
     if (!jevEnabled()) return NextResponse.json({ error: t("api.chaptersNeedKey") }, { status: 503 });
     try {
       const parts = await buildChapters(documentId, access.user.id, req.signal);
-      return NextResponse.json({ ok: true, parts, fallback: false });
+      return NextResponse.json({ ok: true, parts, fallback: false, removed: [] });
     } catch (err) {
       console.error("Chapters failed:", err);
       return NextResponse.json({ error: t("api.contentsFailed") }, { status: 422 });
@@ -66,9 +67,64 @@ export async function POST(req: Request, ctx: { params: Promise<{ documentId: st
   }
   try {
     const parts = await buildContents(documentId, access.user.id, req.signal);
-    return NextResponse.json({ ok: true, parts, fallback: false });
+    return NextResponse.json({ ok: true, parts, fallback: false, removed: listed.removed });
   } catch (err) {
     console.error("Contents failed:", err);
     return NextResponse.json({ error: t("api.contentsFailed") }, { status: 422 });
   }
+}
+
+// The reader's edit of the list (SPEC.md §26, editor): remove takes the
+// part at a block out of the list (the X on its row); set puts the
+// reader's own part at a block — a new part, a new title for a part, or a
+// removed part put back by Undo. With no title the part is named by the
+// block's first words. Nothing of the document's text changes, and a
+// removed row is kept as a row, so Undo and a re-parse still find it.
+const editSchema = z.union([
+  z.object({ remove: z.string().min(1) }),
+  z.object({
+    set: z.object({
+      blockId: z.string().min(1),
+      title: z.string().trim().max(200).optional(),
+      level: z.union([z.literal(1), z.literal(2)]).optional(),
+    }),
+  }),
+]);
+
+export async function PATCH(req: Request, ctx: { params: Promise<{ documentId: string }> }) {
+  const t = await serverT();
+  const { documentId } = await ctx.params;
+  const { data, error } = await parseBody(req, editSchema);
+  if (error) return error;
+  const access = await documentAccess(documentId, "editor");
+  if (access instanceof NextResponse) return access;
+  const document = await db.document.findUnique({
+    where: { id: documentId },
+    select: {
+      title: true,
+      contents: true,
+      blocks: {
+        orderBy: { order: "asc" },
+        select: { id: true, type: true, text: true, order: true, html: true },
+      },
+    },
+  });
+  if (!document) return NextResponse.json({ error: t("api.documentNotFound") }, { status: 404 });
+  const blockId = "remove" in data ? data.remove : data.set.blockId;
+  const block = document.blocks.find((b) => b.id === blockId);
+  // A part starts at a block of this document.
+  if (!block) return NextResponse.json({ error: t("api.blockNotFound") }, { status: 404 });
+  const rows =
+    "remove" in data
+      ? editContents(document.contents, { remove: blockId })
+      : editContents(document.contents, {
+          set: {
+            blockId,
+            title: data.set.title || partTitleFrom(block.text) || t("api.contentsUntitled"),
+            level: data.set.level ?? 1,
+          },
+        });
+  await db.document.update({ where: { id: documentId }, data: { contents: rows } });
+  await bumpDocument(documentId);
+  return NextResponse.json({ ok: true, ...contentsList(rows, document.blocks, document.title) });
 }

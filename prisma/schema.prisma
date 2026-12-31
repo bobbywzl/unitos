@@ -615,8 +615,9 @@ model Document {
   linksTo       DocLink[]          @relation("DocLinkTo")
   glossary      Json? // Phase 7: [{term, definition, blockIds[], lang, definitions: {en?, zh?}}] — one definition per reader language
   // The contents (SPEC.md §26): the document's parts, each with the block it
-  // starts at — [{title, blockId, level, lang}]. Built when the reader first
-  // opens Contents, never at ingest.
+  // starts at — [{title, blockId, level, own?, removed?}]. own: the reader's
+  // row; removed: the reader took the part out of the list, the row kept.
+  // AI-written parts are built when the reader asks, never at ingest.
   contents      Json?
   // The skeleton (SPEC.md §22): the document collapsed for Stitch — a gist,
   // one summary per part of the contents, one line per block, each line

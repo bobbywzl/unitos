@@ -105,20 +105,23 @@ export const en = {
   figureChipTitle: "Read image",
   figureSuggestionOffered: "The words are under the figure as a suggestion. Accept or reject it there.",
   // Contents (SPEC.md §26): the article's parts, each a jump to where it
-  // starts. Two clicks make them: Contents opens the list, Generate
-  // contents runs the model call.
+  // starts. The headings list first; Generate contents runs the model
+  // call; Part adds the reader's own part; the X on a row removes one.
   contents: "Contents",
   contentsTitle: "Contents",
-  contentsAsk: "Generate the contents? AI reads the article and writes its parts, each a jump to where it starts.",
   contentsGenerate: "Generate contents",
   contentsGenerateTitle: "Write contents",
   contentsStopTitle: "Stop",
-  contentsDisclaimer: "Written by AI: a part's title or its start may be off. Check against the article.",
-  contentsViewer: "No contents yet. An editor can generate them.",
+  contentsNone: "No contents yet.",
+  contentsAdd: "Part",
+  contentsAddTitle: "Add part",
+  contentsPick: "Click where the part starts",
+  contentsRemove: "Remove",
+  contentsRemoved: "Removed “{title}”",
+  contentsPartName: "Part title",
   contentsBuilding: "Reading the article…",
   contentsEmpty: "The article is too short to have parts.",
   contentsFailed: "The contents could not be built. {reason}",
-  contentsPartTitle: "Jump to {title}",
   coreEquation: "Equation",
   coreCode: "Code",
   coreSlide: "Slide",
