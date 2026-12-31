@@ -406,6 +406,46 @@ export function OriginalLayer({
     setError(null);
     setQuestion("");
   }, [stash]);
+  // A click away from the region and its card puts both away. Words typed
+  // on a new region stay with the region: it stays on the page, and a click
+  // on it opens the card again with the words.
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const dismiss = useCallback(() => {
+    const region = pendingRef.current;
+    if (!region || busyRef.current !== null) return;
+    const words = questionRef.current;
+    if (!openKeyRef.current && words.trim()) {
+      const key = chatKey();
+      setChats((all) => ({ ...all, [key]: { key, region, noteId: null, tool: false, turns: [], ...NEW_CHAT, draft: words } }));
+    }
+    close();
+  }, [close]);
+  // Outside the page's layer, which reads its own clicks (clickAt): a click
+  // that starts and ends off the card, and off whatever the card opens.
+  const cardShown = pending !== null && !viewIn;
+  useEffect(() => {
+    if (!cardShown) return;
+    const KEPT = "[data-selection-popover], [data-answer-toolbar], [role='dialog']";
+    const away = (target: EventTarget | null) =>
+      target instanceof Element && !overlayRef.current?.contains(target) && !target.closest(KEPT);
+    let downAway = false;
+    const onDown = (e: PointerEvent) => {
+      downAway = away(e.target);
+    };
+    const onClick = (e: MouseEvent) => {
+      if (downAway && away(e.target)) dismiss();
+      downAway = false;
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("click", onClick, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("click", onClick, true);
+    };
+  }, [cardShown, dismiss]);
   // A region on another page, or another tool, puts this page's region away.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -532,6 +572,30 @@ export function OriginalLayer({
     );
   }
 
+  const inPending = ([x, y]: Point) => {
+    if (!pending) return false;
+    const b = regionBounds(pending, aspect);
+    return x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2;
+  };
+  // A click on the page: on the card's own region it changes nothing, on a
+  // mark it opens the mark, and anywhere else it puts the region and its
+  // card away.
+  function clickAt(p: Point | undefined) {
+    if (!p || inPending(p)) return;
+    const mark = markAt(p);
+    const talk = mark !== null && (mark.kind === "assistant" || mark.kind === "explain") && !!mark.turns;
+    if (pending && busy === null) {
+      if (!talk) dismiss();
+      // The typed words stay with their region while the mark's card shows.
+      else if (!openKey && question.trim()) {
+        const key = chatKey();
+        const region = pending;
+        setChats((all) => ({ ...all, [key]: { key, region, noteId: null, tool: false, turns: [], ...NEW_CHAT, draft: question } }));
+      }
+    }
+    openAt(p);
+  }
+
   // A new region opens the card; a highlighter stroke while the card shows
   // the question adds to the haze.
   function land(region: Region) {
@@ -557,12 +621,12 @@ export function OriginalLayer({
     if (done.tool === "box") {
       const [x1, y1] = done.from;
       const [x2, y2] = done.to;
-      if (Math.abs(x2 - x1) < 1 || Math.abs(y2 - y1) < 1) return openAt(done.to);
+      if (Math.abs(x2 - x1) < 1 || Math.abs(y2 - y1) < 1) return clickAt(done.to);
       const [l, r, top, bottom] = [Math.min(x1, x2), Math.max(x1, x2), Math.min(y1, y2), Math.max(y1, y2)];
       return land({ kind: "path", points: ([[l, top], [r, top], [r, bottom], [l, bottom]] as Point[]).map(round) });
     }
     // A click is not a region: it opens the mark under it.
-    if (!isRegion(done.points)) return openAt(done.points[done.points.length - 1]);
+    if (!isRegion(done.points)) return clickAt(done.points[done.points.length - 1]);
     if (done.tool === "lasso") return land({ kind: "path", points: capped(done.points) });
     land({ kind: "stroke", width: STROKE_WIDTH, strokes: [capped(done.points)] });
   }
@@ -576,6 +640,9 @@ export function OriginalLayer({
     // The second click stops the highlighter.
     if (draw?.tool === "highlighter" && !draw.held) return finish(draw);
     if (current === "highlighter") {
+      // While a card shows, a click away from its region is a click, not
+      // the start of a stroke.
+      if (pending && e.pointerType === "mouse" && !inPending(p)) return clickAt(p);
       const held = e.pointerType !== "mouse";
       if (held) e.currentTarget.setPointerCapture(e.pointerId);
       onActive();
@@ -1230,7 +1297,7 @@ export function OriginalLayer({
         onPointerCancel={() => setDraw(null)}
         onPointerEnter={trackTip}
         onPointerLeave={() => setHover(false)}
-        onClick={current === null ? (e) => openAt(percentAt(e) ?? undefined) : undefined}
+        onClick={current === null ? (e) => clickAt(percentAt(e) ?? undefined) : undefined}
       />
       {step && (
         <span ref={tipRef} className="docs-original-step" role="status" data-step={step}>
