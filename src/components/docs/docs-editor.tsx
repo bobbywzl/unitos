@@ -1092,6 +1092,13 @@ export function DocsEditor({
       data-reflow={reflowing ? (reflowed ? "pageless" : "pages") : undefined}
       data-full-screen={fullScreen || undefined}
       data-original={pdfImport ? (original ? "on" : "off") : undefined}
+      // A pageless page's text area in px, between its margins: full reading
+      // marks it on the strip under the header (globals.css).
+      style={
+        shownSetup.pageless
+          ? ({ "--docs-margin-span": `${Math.round(((shownSetup.width - shownSetup.margins.left - shownSetup.margins.right) * 96) / 72)}px` } as React.CSSProperties)
+          : undefined
+      }
     >
       <div className="docs-header" data-edit-control data-away={away || undefined}>
         {/* The header's own box: in full reading (globals.css) the header

@@ -4746,6 +4746,27 @@ button.kind-box-name:hover {
     box-shadow: var(--elev-md);
     opacity: 1;
   }
+  /* The margin strip: under the page editor's header while the bars show,
+     as a ruler marks margins. The lighter part is the page's text area
+     between its margins, centered; a tick stands at each margin. The text
+     itself fills the pane. Pageless only (docs-editor.tsx sets the span). */
+  [data-full-reading][data-full-bars] .docs-shell[data-docs-mode="viewing"]:not([data-original="on"]) > .docs-header::after {
+    content: "";
+    position: absolute;
+    top: var(--full-docs-h, 0px);
+    right: 0;
+    left: 0;
+    height: 10px;
+    background:
+      linear-gradient(var(--clay-500), var(--clay-500)) calc(50% - var(--docs-margin-span) / 2) 0 / 2px 100% no-repeat,
+      linear-gradient(var(--clay-500), var(--clay-500)) calc(50% + var(--docs-margin-span) / 2) 0 / 2px 100% no-repeat,
+      linear-gradient(var(--docs-canvas), var(--docs-canvas)) center / var(--docs-margin-span) 100% no-repeat,
+      color-mix(in srgb, var(--ink) 14%, var(--docs-canvas));
+    pointer-events: none;
+  }
+  .docs-shell:not([style*="--docs-margin-span"]) > .docs-header::after {
+    display: none;
+  }
   [data-full-reading][data-full-bars] .docs-shell[data-original="on"] > .docs-header {
     top: 68px;
   }

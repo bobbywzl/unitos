@@ -35,6 +35,8 @@
 }
 /* The header's own box (full reading draws it over the page: globals.css). */
 .docs-header-in {
+  /* The Unitos tools' row hangs under it (css/toolbar.css). */
+  position: relative;
   padding: 8px 12px 6px;
 }
 
