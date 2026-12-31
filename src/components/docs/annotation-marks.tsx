@@ -95,7 +95,7 @@ function chipWidget({ kind, highlight: h }: Chip, t: TFunc) {
 }
 
 /** The kinds the layer paints; formatting, terms, and web links are the editor's. */
-export const PAINTED = new Set<Highlight["kind"]>(["anchor", "pending-link", "salience", "simplify", "extract", "link"]);
+export const PAINTED = new Set<Highlight["kind"]>(["anchor", "pending-link", "selection", "salience", "simplify", "extract", "link"]);
 
 /** The smaller of two anchors; of two alike, an annotation's before a plain
     note's, then the lower source id, so the pick never turns on row order. */
@@ -126,8 +126,13 @@ function segmentAttrs(covering: Highlight[], blockId: string, t: TFunc, editing:
   const simplify = covering.find((h) => h.kind === "simplify");
   const extract = covering.find((h) => h.kind === "extract");
   // The page draws its own selection (SPEC.md §29, The caret): only a link
-  // waiting for its other end is painted here.
-  const selectionClass = covering.some((h) => h.kind === "pending-link") ? " link-pending-mark" : "";
+  // waiting for its other end is painted here, and the segments of a selection
+  // that do not touch (lib/anchors/join.ts), which one selection cannot hold.
+  const selectionClass = covering.some((h) => h.kind === "pending-link")
+    ? " link-pending-mark"
+    : covering.some((h) => h.kind === "selection")
+      ? " selection-mark"
+      : "";
   // Every Unitos mark says so: print leaves them out (css/page.css).
   const attrs: Record<string, string> = { "data-unitos-mark": "" };
   // A new mark sweeps in once; the flash plugin's view reports the end.
