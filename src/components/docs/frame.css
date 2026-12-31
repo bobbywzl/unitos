@@ -32,6 +32,9 @@
   top: 0;
   z-index: 25;
   background: var(--docs-canvas);
+}
+/* The header's own box (full reading draws it over the page: globals.css). */
+.docs-header-in {
   padding: 8px 12px 6px;
 }
 

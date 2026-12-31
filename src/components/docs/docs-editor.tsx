@@ -1094,6 +1094,9 @@ export function DocsEditor({
       data-original={pdfImport ? (original ? "on" : "off") : undefined}
     >
       <div className="docs-header" data-edit-control data-away={away || undefined}>
+        {/* The header's own box: in full reading (globals.css) the header
+            keeps no height and this box is drawn over the page. */}
+        <div className="docs-header-in">
         {/* A pane of a split view: the pane header (reader-interactions.tsx)
             stands over this slot, in the title row's place and height, so a
             view switch moves neither the pane nor the toolbar. */}
@@ -1117,6 +1120,7 @@ export function DocsEditor({
         )}
         {/* Hidden, not taken away, in full screen: the toolbar's keys still answer. */}
         <div style={{ display: fullScreen ? "none" : "contents" }}>{chrome}</div>
+        </div>
       </div>
       <PageBanner.Provider
         value={

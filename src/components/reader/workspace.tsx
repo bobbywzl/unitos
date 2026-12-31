@@ -4,6 +4,7 @@ import { NoteSelectionLink } from "@/components/links/note-link-start";
 import Link, { useLinkStatus } from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { FullReading } from "@/components/reader/full-reading";
 import { useUnderDocsHeader } from "@/components/reader/under-docs-header";
 import type {
   CorpusDistillationView,
@@ -521,6 +522,27 @@ export function Workspace({
     }
   }
   const [graphOpen, setGraphOpen] = useState(false);
+  // Full reading (SPEC.md §6): one document open in Normal view, the graph
+  // closed, and the document read, not written. A document written in
+  // Unitos opens in Editing, so it starts as written; the page editor's mode
+  // says the rest once it stands (full-reading.tsx).
+  const [writingSeen, setWritingSeen] = useState<{ id: string; writing: boolean } | null>(null);
+  const activeKind = documents.find((d) => d.id === activeDocumentId)?.kind;
+  const writing =
+    writingSeen && writingSeen.id === activeDocumentId ? writingSeen.writing : activeKind === "blank" || activeKind === "generated";
+  // The QA scripts written before full reading press the rail where it
+  // stood: this browser key keeps the bars as they were (scripts/qa).
+  const [fullKept, setFullKept] = useState(false);
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (localStorage.getItem("unitos-full-reading") === "0") setFullKept(true);
+    } catch {
+      // storage unavailable: full reading as usual
+    }
+  }, []);
+  const fullOn = Boolean(activeDocumentId) && drawnView === "normal" && !graphOpen && !fullKept;
+  const fullReading = fullOn && !writing;
   // The graph across a full page load (lib/open-cards.ts): a Stitch answer
   // that draws links or writes a page refreshes the page, and a new deploy
   // turns that refresh into a full page load, which closed the graph.
@@ -1037,6 +1059,13 @@ export function Workspace({
     {/* The onboarding funnel (lib/funnel.ts): the reader step. */}
     <FunnelStepMark step="reader" />
     <div
+      data-workspace
+      // Full reading (globals.css, full-reading.tsx): one document open in
+      // Normal view, the graph closed. The bars are away until the pointer
+      // is at the window's top edge.
+      data-full-reading={fullReading ? "" : undefined}
+      data-tray-folded={collapsed ? "" : undefined}
+      style={{ "--full-tray-w": `${trayWidth}px` } as React.CSSProperties}
       // A note floats over the article: the article column moves left (globals.css, .reader-column).
       data-note-floating={actions.floating.length > 0 ? "" : undefined}
       // The sheet is open (below md): the Reader view button moves to the
@@ -1058,8 +1087,10 @@ export function Workspace({
           the phone menu. Closed it has no height and clips what stands in
           its row; a dialog it holds is fixed to the window, so it still
           shows. */}
+      <FullReading on={fullOn} documentId={activeDocumentId} onWriting={setWritingSeen} />
       <header
         data-track-surface="topbar"
+        data-full-bar="top"
         className={`flex min-w-0 items-center gap-2 border-b border-line px-3 max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:z-[45] max-md:bg-paper sm:gap-3.5 sm:px-5 print:hidden ${
           phoneMenu === "closed"
             ? "max-md:h-0 max-md:overflow-hidden max-md:border-b-0"
@@ -1368,6 +1399,7 @@ export function Workspace({
 
         <nav
           data-track-surface="sidebar"
+          data-full-bar="rail"
           data-nudge="rail"
           aria-label={t("panes.workspace")}
           onPointerEnter={peekEnter}
