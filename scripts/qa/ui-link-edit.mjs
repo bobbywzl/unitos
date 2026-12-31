@@ -47,7 +47,7 @@ await graph();
 await page.locator('[data-track="graph-recommended-links"]').click();
 let row = page.locator(`[data-link-row="${seed.linkId}"]`);
 await row.locator('[data-track="graph-link-expand"]').click();
-let box = row.locator("[data-link-description]");
+let box = row.locator("[data-link-title]");
 check("list: a recommended link has a description box", (await box.count()) === 1);
 check("list: the box holds the AI's description", (await box.inputValue()) === "Both passages balance users with advertisers.");
 await box.fill("Google puts users first, then advertisers.");
@@ -68,7 +68,7 @@ await graph();
 await page.locator(`[data-graph-node="${seed.pageDocumentId}"]`).first().click();
 row = page.locator(`[data-link-panel] [data-link-row="${seed.pageLinkId}"]`);
 await row.locator('[data-track="graph-link-expand"]').click();
-box = row.locator("[data-link-description]");
+box = row.locator("[data-link-title]");
 check("panel: a recommended link has a description box", (await box.count()) === 1);
 await box.fill("Control stays with the user in both.");
 await shot("2-panel-description-edited");
@@ -79,7 +79,7 @@ await page.waitForFunction(
   { timeout: 30_000 },
 );
 row = page.locator(`[data-link-panel] [data-link-row="${seed.pageLinkId}"]`);
-check("panel: the accepted link carries the typed description", (await row.locator("[data-link-description]").inputValue()) === "Control stays with the user in both.");
+check("panel: the accepted link carries the typed description", (await row.locator("[data-link-title]").inputValue()) === "Control stays with the user in both.");
 await shot("3-panel-accepted");
 
 // 3. The block reader: a click on the link's words opens the link card.

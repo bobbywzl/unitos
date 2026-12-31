@@ -896,7 +896,23 @@ function splitAt(items: Item[], graphics: Placed[], page: number, pageWidth: num
     const [l, r] = [b.left.items.map((i) => i.y), b.right.items.map((i) => i.y)];
     return Math.min(Math.max(...l), Math.max(...r)) >= Math.max(Math.min(...l), Math.min(...r));
   };
-  const blocks = twoSided.find((b) => isBlocks(b, page) && !(banded && (overCaption(bands, b) || !wordy(b.left) || !wordy(b.right) || !abreast(b))));
+  // A line of amounts alone on a label's baseline is a table's row, and
+  // the band no pair of blocks. Heavy set finding: Microsoft's 10-Q for Q1
+  // 2023, p. 17: the rule over the inventories' "Total" parted the row from
+  // its table, the row stood in a band with the next note's centered
+  // heading and first words, and the page read "Total", "Nuance
+  // Communications, Inc.", "NOTE 7 — BUSINESS COMBINATIONS", "$ 2,980 $
+  // 3,742".
+  // So is a line of three cells or more on a label's baseline: a head's
+  // column names beside "(In millions)" (the same filing's p. 16 read the
+  // running head "PART I Item 1" after the note's first sentence, a block
+  // beside it).
+  const amounts = (l: Line) => (/\d/.test(l.text) && !/\p{L}/u.test(l.text)) || l.cells.length >= 3;
+  const amountRow = (b: Band) => {
+    const [l, r] = [buildLines(b.left.items, page), buildLines(b.right.items, page)];
+    return r.some((m) => amounts(m) && l.some((n) => Math.abs(n.y - m.y) <= 0.5 && !amounts(n)));
+  };
+  const blocks = twoSided.find((b) => isBlocks(b, page) && !(banded && (overCaption(bands, b) || !wordy(b.left) || !wordy(b.right) || !abreast(b) || amountRow(b))));
   return blocks ? { bands: stacked(blocks, items, graphics, "blocks", page) } : null;
 }
 

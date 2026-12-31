@@ -49,6 +49,8 @@ export const en = {
   originalHighlighterMove: "Move",
   originalHighlighterStop: "Click to stop",
   originalPage: "Page {page}",
+  // The words of a note made from a region on an image with nothing typed.
+  imageSpot: "Image",
   textWidthNarrow: "Text width: Narrow",
   textWidthMedium: "Text width: Medium",
   textWidthWide: "Text width: Wide",

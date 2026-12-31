@@ -1,5 +1,6 @@
 "use client";
 
+import { RegionSpot } from "@/components/region-spot";
 import { TOUCH_HIT } from "@/components/outline/touch-hit";
 import { useRouter } from "next/navigation";
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -749,6 +750,18 @@ const NoteCardBody = memo(function NoteCardBody({
     );
   }
 
+  // The highlighted part of an image or a page a source of the note is a
+  // region on: the picture, and a press jumps to the region.
+  const spotSources = note.sources.filter((s) => s.spot);
+  const spots =
+    spotSources.length > 0 ? (
+      <div className="mt-1.5 flex shrink-0 flex-wrap gap-1.5" data-no-drag>
+        {spotSources.map((s) => (
+          <RegionSpot key={s.id} src={s.spot!} onJump={s.orphaned || !s.documentId ? undefined : () => jumpTo(s)} />
+        ))}
+      </div>
+    ) : null;
+
   // Draggable mode: the board's listeners on the whole card, so a hold
   // anywhere picks the note up — while editing, a hold on the header row,
   // since the editor's fields, its bar, and its buttons keep their press.
@@ -1116,6 +1129,7 @@ const NoteCardBody = memo(function NoteCardBody({
         </div>
         {/* The author and the replies stay under the open note: the editor
             is the open note for an editor. */}
+        {spots}
         <NoteLinks links={note.links} className="mt-2 shrink-0" />
         {opensInEditor && (
           <div data-no-drag className="mt-1.5 shrink-0">
@@ -1284,6 +1298,7 @@ const NoteCardBody = memo(function NoteCardBody({
             </Markdown>
             </LongBody>
           )}
+          {spots}
           <NoteLinks links={note.links} className="mt-1.5" />
           {author && (
             <div className="mt-1.5">

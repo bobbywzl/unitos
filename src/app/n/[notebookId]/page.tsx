@@ -1,4 +1,5 @@
 import { Logo } from "@/components/logo";
+import { spotOf } from "@/lib/spot";
 import { notFound, redirect } from "next/navigation";
 import { annotationKind } from "@/lib/annotations/kind";
 import { byPlace, NO_PLACE, type Place } from "@/lib/annotations/order";
@@ -20,7 +21,8 @@ import { wholeBlockSource } from "@/lib/anchors/passage";
 import { resolveDocumentSources } from "@/lib/anchors/resolve";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { awayChanges } from "@/lib/history/away";
+import { awayChanges, awayLinks } from "@/lib/history/away";
+import { readSharedShape } from "@/lib/graph/shared-shape";
 import { historyPage } from "@/lib/history/list";
 import { stampVisit } from "@/lib/visit";
 import { documentsGraph, listGenerated } from "@/lib/graph/view";
@@ -530,6 +532,8 @@ export default async function NotebookPage(props: {
         if (r.orphaned || !noteById.has(r.noteId)) continue;
         const block = blockById.get(r.blockId);
         if (!block || !NONTEXT_TYPES.has(block.type)) continue;
+        // A region on an image paints on the image, with no label.
+        if (sourceById.get(r.id)?.region != null) continue;
         const list = byBlock.get(r.blockId) ?? [];
         list.push(r);
         byBlock.set(r.blockId, list);
@@ -552,7 +556,9 @@ export default async function NotebookPage(props: {
       // So are the regions drawn on an import's Original pages (§30).
       if (
         sourceById.get(r.id)?.region != null &&
-        (blockById.get(r.blockId)?.type === "PAGE" || sourceById.get(r.id)?.page != null)
+        (blockById.get(r.blockId)?.type === "PAGE" ||
+          blockById.get(r.blockId)?.type === "FIGURE" ||
+          sourceById.get(r.id)?.page != null)
       )
         continue;
       const list = anchorHighlights[r.blockId] ?? [];
@@ -703,6 +709,7 @@ export default async function NotebookPage(props: {
           replies: toReplyViews(n.replies),
           conversation: conversationTurns(n),
           video: source.startTime !== null ? { startTime: source.startTime, endTime: source.endTime ?? source.startTime + 4 } : null,
+          ...(spotOf(source) ? { spot: spotOf(source) } : {}),
         };
       })
       .filter((a): a is AnnotationItem => a !== null);
@@ -1303,6 +1310,7 @@ export default async function NotebookPage(props: {
     generated,
     positionRows,
     away,
+    graphShape,
   ] =
     await Promise.all([
       activeId ? paneData(activeId) : null,
@@ -1353,8 +1361,14 @@ export default async function NotebookPage(props: {
       // document while the account was away. A project shared with nobody
       // has no collaborator's change to mark.
       authEnabled() && notebook.collaborators.length > 0
-        ? stampVisit(notebookId, user.id).then((window) => (activeId ? awayChanges(activeId, user.id, window) : []))
-        : [],
+        ? stampVisit(notebookId, user.id).then(async (window) => ({
+            changes: activeId ? await awayChanges(activeId, user.id, window) : [],
+            // The graph's marks (SPEC.md §13): the links they changed.
+            links: await awayLinks(attachedIdList, user.id, window),
+          }))
+        : { changes: [], links: {} as Record<string, string> },
+      // The graph's shape the project's people share (SPEC.md §13).
+      readSharedShape(notebookId),
     ]);
   const paneTwo = paneTwoId === null ? null : paneTwoId === activeId ? paneOne : paneTwoOwn;
   // A media document's article (SPEC.md §11) is its own document: its reader
@@ -1396,6 +1410,7 @@ export default async function NotebookPage(props: {
         documentTitle: src.document?.title ?? "",
         quotedText: src.quotedText,
         orphaned: resolutionById.get(src.id)?.orphaned ?? src.orphaned,
+        ...(spotOf(src) ? { spot: spotOf(src) } : {}),
       })),
       replies: toReplyViews(n.replies),
       ...(noteLinks.has(n.id) ? { links: noteLinks.get(n.id) } : {}),
@@ -1485,7 +1500,9 @@ export default async function NotebookPage(props: {
     if (entry.userId) authorIds.add(entry.userId);
     for (const r of entry.edit?.replies ?? []) authorIds.add(r.userId);
   }
-  for (const change of away) authorIds.add(change.userId);
+  for (const change of away.changes) authorIds.add(change.userId);
+  for (const id of Object.values(away.links)) authorIds.add(id);
+  if (graphShape?.userId) authorIds.add(graphShape.userId);
   for (const link of recommendedLinks) {
     if (link.createdById) authorIds.add(link.createdById);
     for (const r of link.replies) authorIds.add(r.userId);
@@ -1667,10 +1684,12 @@ export default async function NotebookPage(props: {
         recommended: recommendedLinks,
         generated,
         linkScansLeft: linkScansLeft,
+        shape: graphShape,
+        awayLinks: away.links,
       }}
       history={history}
       documentHistory={documentHistory}
-      awayChanges={away}
+      awayChanges={away.changes}
       liveBlockIds={paneOne?.document.blocks.map((b) => b.id) ?? []}
       corpusDistillations={corpusDistillations}
       assistant={
