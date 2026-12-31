@@ -170,6 +170,10 @@ export async function parsePdf(data: Uint8Array, opts: PdfParseOptions = {}): Pr
       })),
       drawing.glyphs,
     );
+    textItems.forEach((raw, i) => {
+      const str = marksOfSpacedGlyphs(raw.str, glyphRuns[i]);
+      if (str !== null) raw.str = str;
+    });
     const runOf = new Map(textItems.map((raw, i) => [raw, glyphRuns[i]]));
     // A space item stands where the page draws a space, unless TeX set the
     // page: TeX draws none (columns.ts markSpaces).
@@ -434,7 +438,7 @@ export async function parsePdf(data: Uint8Array, opts: PdfParseOptions = {}): Pr
     const text = items.filter((i) => !tableItems.has(i));
     const inTable = (b: Box) => tables.some((t) => b.x1 >= t.box.x1 - 2 && b.x2 <= t.box.x2 + 2 && b.y1 >= t.box.y1 - 2 && b.y2 <= t.box.y2 + 2);
     // A graphic's labels and caption leave the text before lines are built.
-    const found = pageGraphics({ ...drawing, paths: drawing.paths.filter((b) => !inTable(b)) }, text, viewport.width, viewport.height);
+    const found = pageGraphics({ ...drawing, paths: drawing.paths.filter((b) => !inTable(b)) }, text, viewport.width, viewport.height).filter((graphic) => !isShadedRows(graphic, drawing.paths));
     const inGraphics = new Set(found.flatMap((graphic) => [...graphic.labels, ...graphic.caption]));
     // A kept page's lines count their page among the kept pages; a page read
     // for the furniture's evidence alone counts none.
@@ -829,6 +833,65 @@ export async function parsePdf(data: Uint8Array, opts: PdfParseOptions = {}): Pr
 }
 
 type PdfParse = Pick<ParsedDocument, "title" | "blocks" | "pageSize" | "pageLabels" | "layerChars" | "bodyFont" | "titleFont" | "titleAlign" | "titleLines" | "titlePage">;
+
+// A text item's words where a font's ToUnicode map reads a mark's glyph as
+// a space and the mark (" ." for the period), and pdf.js keeps the space
+// alone: the mark goes back in the space's place, and the glyph reads as
+// the mark. Null where no glyph reads so, or the item's words do not
+// follow its glyphs one by one. Heavy set finding: OPM's performance
+// reports (InDesign, Source Sans Pro) read "94.34%" as "94 34%" and
+// "Strategic Objective 2.3" as "2 3" on every page.
+function marksOfSpacedGlyphs(str: string, glyphs: Glyph[] | undefined): string | null {
+  const SPACED_MARK_RE = /^\s+([.,;:!?%'’”)\]-])$/u;
+  if (!glyphs || !glyphs.some((g) => SPACED_MARK_RE.test(g.unicode))) return null;
+  let out = "";
+  let p = 0;
+  for (const [k, g] of glyphs.entries()) {
+    const mark = SPACED_MARK_RE.exec(g.unicode)?.[1];
+    // A space pdf.js set where the line leaves a gap, before the glyph.
+    while (p < str.length && str[p] === " " && !g.unicode.startsWith(" ") && !str.startsWith(g.unicode, p)) out += str[p++];
+    if (mark !== undefined && (str[p] === " " || p >= str.length)) {
+      // The one space pdf.js kept stood for the mark and the space after
+      // it: a letter after a sentence's mark keeps its space ("agency. By").
+      const next = glyphs[k + 1]?.unicode ?? "";
+      out += /^\p{L}/u.test(next) && /[.,;:!?]/.test(mark) ? `${mark} ` : mark;
+      p = Math.min(p + 1, str.length);
+    } else if (g.unicode.length > 0 && str.startsWith(g.unicode, p)) {
+      out += g.unicode;
+      p += g.unicode.length;
+    } else return null;
+  }
+  if (str.slice(p).trim() !== "") return null;
+  for (const g of glyphs) {
+    const mark = SPACED_MARK_RE.exec(g.unicode)?.[1];
+    if (mark !== undefined) g.unicode = mark;
+  }
+  return out + str.slice(p);
+}
+
+// A graphic that is a table's shaded rows: no picture, every path in it a
+// band no taller than two lines or a rule, and its words rows of a label
+// and amounts, two rows at the least. Its words stay in the text, where
+// the table finder reads them. Heavy set finding: Microsoft's 10-Q for Q1
+// 2023 shades its tables band by band; three rows at a page's top, cut
+// from their head by the running head, read as a drawing's labels, and
+// the share repurchases of both years were in no block (p. 25).
+function isShadedRows(graphic: Graphic, paths: Box[]): boolean {
+  if (graphic.pictures.length > 0 || graphic.labels.length < 4) return false;
+  const size = Math.max(...graphic.labels.map((i) => i.size));
+  const b = graphic.box;
+  const inside = paths.filter((q) => q.x1 >= b.x1 - 2 && q.x2 <= b.x2 + 2 && q.y1 >= b.y1 - 2 && q.y2 <= b.y2 + 2);
+  if (inside.length === 0 || inside.some((q) => q.y2 - q.y1 > size * 2.2)) return false;
+  const rows = new Map<number, Item[]>();
+  for (const item of graphic.labels) {
+    const key = [...rows.keys()].find((y) => Math.abs(y - item.y) < size * 0.4) ?? item.y;
+    rows.set(key, [...(rows.get(key) ?? []), item]);
+  }
+  const amount = (i: Item) => /^[$€£¥]$|^[-−–—]$|^\(?[-−–]?[\d.,]+\)?%?$/.test(i.str.trim());
+  const row = (items: Item[]) => items.some((i) => /\p{L}{2}/u.test(i.str)) && items.filter(amount).length >= 2 && items.filter(amount).length * 2 > items.length;
+  const all = [...rows.values()];
+  return all.length >= 2 && all.every(row);
+}
 
 // The drawn glyphs no item took that start at a text item's origin, in one
 // font on its baseline, while they spell the item's letters (spaces aside);

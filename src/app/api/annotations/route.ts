@@ -9,6 +9,7 @@ import { pageBlockText } from "@/lib/handwritten/pages";
 import { serverT } from "@/lib/i18n/server";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 import { regionSchema, timeRangeSchema } from "@/lib/video/types";
+import { imageAnchor } from "@/lib/original/image-anchor";
 import { videoAnchorFor } from "@/lib/video/anchor";
 import { recommendMentionLinks } from "@/lib/links/recommend";
 import { parseBody } from "@/lib/validate";
@@ -189,6 +190,10 @@ async function createPageAnnotation(
     });
     if (block && block.documentId === documentId && block.type === "PAGE" && block.page !== null) {
       anchor = { blockId: block.id, quotedText: pageBlockText(block.page), page: null };
+    } else {
+      // A region on an image of the document (lib/original/image-anchor.ts).
+      const image = await imageAnchor(documentId, page.blockId);
+      if (image) anchor = { blockId: image.blockId, quotedText: image.quotedText, page: null };
     }
   }
   if (!anchor) {

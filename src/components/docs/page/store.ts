@@ -140,7 +140,8 @@ function createStore(editor: Editor, documentId: string, setup: PageSetup): Page
     printLayout: readPref(PRINT_LAYOUT_KEY) !== "0",
     outlineOpen: outlinePref === "1",
     outlineWidth: Number.isFinite(outlineWidth) && outlineWidth >= OUTLINE_MIN && outlineWidth <= OUTLINE_MAX ? outlineWidth : 240,
-    textWidth: width === "medium" || width === "wide" || width === "full" ? width : "narrow",
+    // Full until the reader picks a width: the text fills the pane.
+    textWidth: width === "narrow" || width === "medium" || width === "wide" ? width : "full",
     dialog: null,
     editing: null,
     setupSave: "saved",

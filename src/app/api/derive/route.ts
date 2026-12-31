@@ -1,4 +1,5 @@
 import { isStepCount, streamText, type ModelMessage } from "ai";
+import { imageAnchor, imageAnchorBytes } from "@/lib/original/image-anchor";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { originalAnchor } from "@/lib/original/anchor";
@@ -946,8 +947,24 @@ async function handle(req: Request, t: TFunc) {
   // renders the page and the circled part from the stored PDF and attaches
   // both — the page carries the context, the crop carries the circled spot.
   let pageAnchor: { blockId: string; quotedText: string; region: unknown; page: number | null } | null = null;
-  const pageImages: Uint8Array[] = [];
-  if (data.type === "EXPLAIN" && data.page) {
+  const pageImages: { bytes: Uint8Array; mediaType: string }[] = [];
+  // A region on an image of the document (lib/original/image-anchor.ts): the
+  // image and the highlighted part go to the model, as a page's do.
+  const imageSpot =
+    data.type === "EXPLAIN" && data.page && data.page.page === undefined
+      ? await imageAnchor(documentId, data.page.blockId)
+      : null;
+  if (data.type === "EXPLAIN" && data.page && imageSpot) {
+    const image = await imageAnchorBytes(imageSpot, document.sourceUrl);
+    if (!image) {
+      return NextResponse.json({ error: t("api.blockNotInDocument") }, { status: 404 });
+    }
+    pageImages.push(image);
+    const crop = await cropPageRegion(image.bytes, data.page.region);
+    if (crop) pageImages.push({ bytes: crop, mediaType: "image/png" });
+    pageAnchor = { blockId: imageSpot.blockId, quotedText: imageSpot.quotedText, region: data.page.region, page: null };
+    ctx.page = { number: 0, image: true, hasCrop: crop !== null, question: data.page.question };
+  } else if (data.type === "EXPLAIN" && data.page) {
     // The page's number: a PAGE block's, or the Original view's own (§30).
     let on: { blockId: string; number: number; original: boolean } | null = null;
     if (data.page.page !== undefined) {
@@ -972,9 +989,9 @@ async function handle(req: Request, t: TFunc) {
       return NextResponse.json({ error: t("api.noStoredPdf") }, { status: 400 });
     }
     const pageImage = await renderPdfPage(new Uint8Array(stored.fileData), pageBlock.page);
-    pageImages.push(pageImage);
+    pageImages.push({ bytes: pageImage, mediaType: "image/png" });
     const crop = await cropPageRegion(pageImage, data.page.region);
-    if (crop) pageImages.push(crop);
+    if (crop) pageImages.push({ bytes: crop, mediaType: "image/png" });
     pageAnchor = {
       blockId: on.blockId,
       quotedText: pageBlockText(pageBlock.page),
@@ -1012,7 +1029,7 @@ async function handle(req: Request, t: TFunc) {
     ? [{ bytes: figureImage.bytes, mediaType: figureImage.mediaType }]
     : frameImage
       ? [{ bytes: frameImage, mediaType: "image/jpeg" }]
-      : pageImages.map((bytes) => ({ bytes, mediaType: "image/png" }));
+      : pageImages;
   // EXPLAIN on a text selection carries the figures near it (nearbyFigures):
   // a passage that says "the following diagram" is explained with that
   // diagram seen.

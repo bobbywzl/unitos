@@ -24,7 +24,7 @@ export const zh: Record<keyof typeof en, string> = {
   addToNotesMoreTitle: "更多",
   addCommentTitle: "添加评论",
   addNewNoteIn: "新建笔记到",
-  addToExistingNote: "加入笔记…",
+  addToExistingNote: "加入笔记",
   addToExistingNoteTitle: "加入笔记",
   addPickNote: "加入哪条笔记？",
   linkAcrossTexts: "跨文本链接",
