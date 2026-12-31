@@ -87,13 +87,11 @@ export const en = {
   // The three-dots menu on every annotation (annotation-menu.tsx)
   annotationMenu: "Annotation actions",
   annotationMenuTitle: "More",
-  annotationNewNote: "New note from this annotation",
-  annotationNewNoteTitle: "New note",
-  annotationAddToNote: "Add to a note…",
-  annotationAddToNoteTitle: "Add to note",
-  annotationPickSection: "Which section?",
-  annotationPickNote: "Which note?",
-  annotationNoNotes: "No notes match. Make a new note instead.",
+  annotationNewNote: "New note",
+  annotationAddToNote: "Add to note",
+  annotationLink: "Link",
+  annotationNewNoteIn: "New note in {section}",
+  annotationNoNotes: "No notes match.",
   annotationNoteMade: "New note {id} in {section}",
   annotationNoteAdded: "Added to note {id}",
   // The label on an annotation of a figure, table, or equation ("A1", "A2", …)

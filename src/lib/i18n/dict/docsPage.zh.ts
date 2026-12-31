@@ -39,6 +39,7 @@ export const zh: Record<keyof typeof en, string> = {
   originalHighlighterMove: "移动",
   originalHighlighterStop: "点一下结束",
   originalPage: "第 {page} 页",
+  imageSpot: "图片",
   textWidthNarrow: "文本宽度：窄",
   textWidthMedium: "文本宽度：中",
   textWidthWide: "文本宽度：宽",

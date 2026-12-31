@@ -1,4 +1,5 @@
 import { Logo } from "@/components/logo";
+import { spotOf } from "@/lib/spot";
 import { notFound, redirect } from "next/navigation";
 import { annotationKind } from "@/lib/annotations/kind";
 import { byPlace, NO_PLACE, type Place } from "@/lib/annotations/order";
@@ -530,6 +531,8 @@ export default async function NotebookPage(props: {
         if (r.orphaned || !noteById.has(r.noteId)) continue;
         const block = blockById.get(r.blockId);
         if (!block || !NONTEXT_TYPES.has(block.type)) continue;
+        // A region on an image paints on the image, with no label.
+        if (sourceById.get(r.id)?.region != null) continue;
         const list = byBlock.get(r.blockId) ?? [];
         list.push(r);
         byBlock.set(r.blockId, list);
@@ -552,7 +555,9 @@ export default async function NotebookPage(props: {
       // So are the regions drawn on an import's Original pages (§30).
       if (
         sourceById.get(r.id)?.region != null &&
-        (blockById.get(r.blockId)?.type === "PAGE" || sourceById.get(r.id)?.page != null)
+        (blockById.get(r.blockId)?.type === "PAGE" ||
+          blockById.get(r.blockId)?.type === "FIGURE" ||
+          sourceById.get(r.id)?.page != null)
       )
         continue;
       const list = anchorHighlights[r.blockId] ?? [];
@@ -703,6 +708,7 @@ export default async function NotebookPage(props: {
           replies: toReplyViews(n.replies),
           conversation: conversationTurns(n),
           video: source.startTime !== null ? { startTime: source.startTime, endTime: source.endTime ?? source.startTime + 4 } : null,
+          ...(spotOf(source) ? { spot: spotOf(source) } : {}),
         };
       })
       .filter((a): a is AnnotationItem => a !== null);
@@ -1396,6 +1402,7 @@ export default async function NotebookPage(props: {
         documentTitle: src.document?.title ?? "",
         quotedText: src.quotedText,
         orphaned: resolutionById.get(src.id)?.orphaned ?? src.orphaned,
+        ...(spotOf(src) ? { spot: spotOf(src) } : {}),
       })),
       replies: toReplyViews(n.replies),
       ...(noteLinks.has(n.id) ? { links: noteLinks.get(n.id) } : {}),

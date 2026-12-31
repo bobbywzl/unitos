@@ -7,7 +7,7 @@ import { setCommentResolved } from "@/lib/annotations/resolve";
 import { isImeKey } from "@/lib/ime";
 import type { AnnotationItem, NoteView, SectionView } from "@/lib/types";
 import { useCollab } from "@/components/collab/collab-context";
-import { ChevronLeftIcon, MoreIcon } from "@/components/icons";
+import { ChevronLeftIcon, MoreIcon, PlusIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { shortNoteId } from "@/components/outline/note-id";
 import { NOTE_ABSORBED_EVENT } from "@/components/outline/use-outline";
@@ -16,22 +16,23 @@ import { ANNOTATION_KIND_KEY } from "@/lib/annotations/kind";
 import { postUndoPill } from "@/lib/notes/undo-pill";
 import { refreshWhenOnline } from "@/lib/offline/queue";
 import { flatSections, menuRowClass as item, NotePicker } from "@/components/reader/note-picker";
-import { annotationReferenceOf, annotationSummary, jumpToAnnotation } from "@/components/panels/annotation-card";
+import { annotationReferenceOf, annotationSummary } from "@/components/panels/annotation-card";
 import { LinkHere } from "@/components/links/link-here";
 import { startLinkFromNote } from "@/lib/links/pending";
 
 // The menu on every annotation card (SPEC.md §6): the three dots at the
 // right of the header open it, collapsed or not. It puts the annotation into
-// notes without a drag — New note makes a note of it, in a section the
-// reader picks; Add to a note lands in a note the reader picks what a hold
-// of the card dropped on it lands, with the Undo pill —
-// and carries Jump, Delete, and a resolved comment's Reopen, so a collapsed
-// card has every action in reach. Either way the annotation stays where it
+// notes without a drag — Add to note opens one list: New note makes a note
+// of it, in a section the reader picks, and the Notes tab opens on that
+// note; a note of the list takes what a hold of the card dropped on it
+// lands, with the Undo pill —
+// and carries Link, Delete, and a resolved comment's Reopen. A double-click
+// on the card jumps to its mark (annotation-card.tsx). Either way the annotation stays where it
 // is, still painted in the article: a note gets its own copy of the text
 // and the anchors. The notes list is the NotePicker (reader/note-picker.tsx),
 // the same list the reader's Add to notes draws.
 
-type Mode = "menu" | "sections" | "notes";
+type Mode = "menu" | "notes";
 
 export function AnnotationMenu({
   annotation,
@@ -57,8 +58,6 @@ export function AnnotationMenu({
   const [error, setError] = useState<string | null>(null);
   // What the last action did, shown under the header for a moment.
   const [done, setDone] = useState<string | null>(null);
-  // A resolved comment has no mark to jump to (SPEC.md §29).
-  const canJump = Boolean(annotation.sourceId) && !annotation.orphaned && !annotation.resolved && documentId !== null;
   const flat = flatSections(sections);
 
   function close() {
@@ -106,10 +105,12 @@ export function AnnotationMenu({
     }
   }
 
-  /** New note: a note of the annotation's text and anchors, in this section. */
+  /** New note: a note of the annotation's text and anchors, in this section.
+      The Notes tab opens on it. */
   function newNote(sectionId: string, label: string) {
     void run(async () => {
       const note = await api<{ id?: string }>("/api/notes", "POST", { sectionId, fromAnnotationId: annotation.id });
+      if (note?.id) window.dispatchEvent(new CustomEvent("dissect:show-note", { detail: { noteId: note.id } }));
       return t("panels.annotationNoteMade", { id: note?.id ? shortNoteId(note.id) : "", section: label });
     });
   }
@@ -173,11 +174,6 @@ export function AnnotationMenu({
     });
   }
 
-  function jump() {
-    close();
-    if (annotation.sourceId && documentId) jumpToAnnotation(router, notebookId, documentId, annotation.sourceId);
-  }
-
   return (
     <div ref={rootRef} className="relative flex shrink-0 items-center gap-1.5">
       {/* While a link is pending, the annotation can be its other end (SPEC.md §13). */}
@@ -212,7 +208,7 @@ export function AnnotationMenu({
               className={`${item} text-[11px] font-bold tracking-[0.08em] text-sand-600 uppercase`}
             >
               <ChevronLeftIcon size={12} />
-              {mode === "sections" ? t("panels.annotationPickSection") : t("panels.annotationPickNote")}
+              {t("panels.annotationAddToNote")}
             </button>
           )}
           {error && <p className="px-2.5 py-1 text-[11px] text-red-500">{error}</p>}
@@ -236,27 +232,9 @@ export function AnnotationMenu({
                 <button
                   type="button"
                   role="menuitem"
-                  disabled={flat.length === 0 || working}
-                  onClick={() => {
-                    // One section: no choice to make.
-                    if (flat.length === 1) newNote(flat[0].id, flat[0].label);
-                    else setMode("sections");
-                  }}
-                  data-track="annotation-new-note"
-                  data-tip={t("panels.annotationNewNoteTitle")}
-                  className={item}
-                >
-                  {t("panels.annotationNewNote")}
-                </button>
-              )}
-              {canEdit && (
-                <button
-                  type="button"
-                  role="menuitem"
                   disabled={working}
                   onClick={() => setMode("notes")}
                   data-track="annotation-add-to-note"
-                  data-tip={t("panels.annotationAddToNoteTitle")}
                   className={item}
                 >
                   {t("panels.annotationAddToNote")}
@@ -280,12 +258,7 @@ export function AnnotationMenu({
                   data-track="annotation-link"
                   className={item}
                 >
-                  {t("reader.linkAcrossTexts")}
-                </button>
-              )}
-              {canJump && (
-                <button type="button" role="menuitem" onClick={jump} data-track="annotation-jump" className={item}>
-                  {t("panels.jumpToAnchor")}
+                  {t("panels.annotationLink")}
                 </button>
               )}
               {canEdit && (
@@ -298,7 +271,6 @@ export function AnnotationMenu({
                     void onDelete(annotation.id);
                   }}
                   data-track="annotation-delete"
-                  data-tip={t("panels.deleteAnnotationTitle")}
                   className={`${item} text-red-500 hover:text-red-700`}
                 >
                   {t("common.delete")}
@@ -307,8 +279,9 @@ export function AnnotationMenu({
             </>
           )}
 
-          {mode === "sections" && (
-            <div className="max-h-64 overflow-y-auto">
+          {/* One list: a new note first, one row per section, then the notes. */}
+          {mode === "notes" && flat.length > 0 && (
+            <div className="mb-1 flex max-h-32 flex-col overflow-y-auto border-b border-line pb-1">
               {flat.map((s) => (
                 <button
                   key={s.id}
@@ -316,16 +289,17 @@ export function AnnotationMenu({
                   role="menuitem"
                   disabled={working}
                   onClick={() => newNote(s.id, s.label)}
-                  data-track="annotation-new-note-section"
+                  data-track="annotation-new-note"
                   className={item}
                 >
-                  <span className="min-w-0 flex-1 truncate">{s.label}</span>
-                  <span className="text-[11px] text-sand-500">{s.notes.length || ""}</span>
+                  <PlusIcon size={12} />
+                  <span className="min-w-0 flex-1 truncate">
+                    {flat.length === 1 ? t("panels.annotationNewNote") : t("panels.annotationNewNoteIn", { section: s.label })}
+                  </span>
                 </button>
               ))}
             </div>
           )}
-
           {mode === "notes" && (
             <NotePicker
               sections={sections}

@@ -36,10 +36,20 @@ function collapseSpacedStr(str: string): string {
 // A gap a quarter of the size past the letters' own spacing is a word space:
 // small capitals set one glyph per item, their letters touching, ran their
 // words together ("FRACTIONSANDROOTS", synth-math-html).
+// Right-to-left letters join inside a word, so a gap of an eighth of the
+// size between two of them is a word space; and a mark set beside them is
+// no letter of the word. Heavy set finding: a trial protocol from Egypt
+// (NCT06152952) sets its Arabic title one letter per item, its words 0.24
+// of the size apart: the title read as one word of 80 letters, and "العربية:"
+// read with its colon before its last letter.
+const rtlPair = (a: Item, b: Item) => RTL_RE.test(a.str) && RTL_RE.test(b.str);
+
 function mergeSpacedItems(items: Item[]): Item[] {
   const singles = items.filter((i) => charCount(i.str) === 1).length;
   if (singles < 6 || singles < items.length * 0.6) return items;
-  const letterGap = median(items.slice(1).map((item, k) => item.x - (items[k].x + items[k].w)).filter((g) => g >= 0));
+  // A gap a rounding error under zero is a gap of zero: left out, the median
+  // of a line of joined letters was its word space.
+  const letterGap = median(items.slice(1).map((item, k) => item.x - (items[k].x + items[k].w)).filter((g) => g >= -0.05).map((g) => Math.max(0, g)));
   const out: Item[] = [];
   for (const item of items) {
     const last = out[out.length - 1];
@@ -50,7 +60,10 @@ function mergeSpacedItems(items: Item[]): Item[] {
       charCount(item.str) === 1 &&
       gap >= 0 &&
       gap < item.size * 0.45 &&
-      (gap < letterGap + item.size * 0.25 || item.math || last.math) &&
+      (gap < letterGap + item.size * (rtlPair(last, item) ? 0.12 : 0.25) || item.math || last.math) &&
+      // A mark beside a right-to-left letter stays its own item: the
+      // line's reading order places it (readingOrder).
+      RTL_RE.test(last.str) === RTL_RE.test(item.str) &&
       sameFlags(last, item)
     ) {
       // Right-to-left letters, one per item, read from the right: the
