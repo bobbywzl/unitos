@@ -13082,6 +13082,32 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             </button>
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {/* The link's title, as a note's: the first row, typed over. */}
+            <textarea
+              // A card a click opened leaves the focus where it is: the
+              // click may have placed the caret in the page.
+              ref={linkCard.opened ? undefined : focusQuietly}
+              value={linkCard.draft}
+              onChange={(e) => setLinkCard((c) => (c ? { ...c, draft: e.target.value } : c))}
+              {...ime.props}
+              onKeyDown={(e) => {
+                if (ime.isImeEnter(e) || isImeKey(e)) return;
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void saveLinkCard();
+                }
+                if (e.key === "Escape") {
+                  // This card closes, and only this card (SPEC.md §6).
+                  e.stopPropagation();
+                  closeLinkCard();
+                }
+              }}
+              placeholder={t("reader.linkAboutPlaceholder")}
+              rows={1}
+              aria-label={t("reader.linkAboutPlaceholder")}
+              data-link-title
+              className="link-title-field field-sizing-content mb-2 min-h-0 shrink-0"
+            />
             {(["from", "to"] as const).map((end) => {
               const here = linkCard.opened?.end === end;
               return (
@@ -13138,29 +13164,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                 </div>
               );
             })}
-            <textarea
-              // A card a click opened leaves the focus where it is: the
-              // click may have placed the caret in the page.
-              ref={linkCard.opened ? undefined : focusQuietly}
-              value={linkCard.draft}
-              onChange={(e) => setLinkCard((c) => (c ? { ...c, draft: e.target.value } : c))}
-              {...ime.props}
-              onKeyDown={(e) => {
-                if (ime.isImeEnter(e) || isImeKey(e)) return;
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void saveLinkCard();
-                }
-                if (e.key === "Escape") {
-                  // This card closes, and only this card (SPEC.md §6).
-                  e.stopPropagation();
-                  closeLinkCard();
-                }
-              }}
-              placeholder={t("reader.linkAboutPlaceholder")}
-              rows={2}
-              className="field-sizing-content mt-2.5 min-h-0 w-full resize-none rounded-xl bg-sand-100 px-2.5 py-2 text-[13px] outline-none placeholder:text-sand-500"
-            />
           </div>
           {/* ✕ and Escape keep the link as it is: no Skip beside them. */}
           <div className="mt-2 flex items-center justify-end">

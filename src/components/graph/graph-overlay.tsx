@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
 import { AuthorChip } from "@/components/collab/person-badge";
 import { ReplyThread } from "@/components/collab/reply-thread";
-import { ArrowLeftIcon, EyeIcon, EyeOffIcon, PageIcon, UnlinkIcon } from "@/components/icons";
+import { ArrowLeftIcon, ChevronDownIcon, EyeIcon, EyeOffIcon, PageIcon, UnlinkIcon } from "@/components/icons";
 import { setRecommendedShown, useRecommendedShown } from "@/lib/graph/recommended-shown";
 import {
   markSimilarLinksSeen,
@@ -20,7 +20,7 @@ import { useT } from "@/components/lang-provider";
 import { Presence } from "@/components/presence";
 import { clipWords } from "@/lib/markdown-preview";
 import { GeneratedList } from "@/components/graph/generated-list";
-import { LinkDetail } from "@/components/graph/link-detail";
+import { LinkDetail, LinkTitleField } from "@/components/graph/link-detail";
 import { acceptBody, useReasonDrafts } from "@/lib/links/reason-drafts";
 import { AllLinksActions } from "@/components/graph/all-links";
 import { GraphUndoPill, useLinkUndo } from "@/components/graph/graph-undo";
@@ -511,16 +511,34 @@ export function RecommendedLinkList({
         const open = openId === l.id;
         return (
         <div key={l.id} data-link-row={l.id} className="scroll-mt-1 rounded-[18px] bg-card p-3.5 shadow-soft">
+          {/* An editor's open link shows its title as a field to type in:
+              a draft until Accept. */}
+          {open && canEdit && (
+            <div className="mb-1 flex items-start gap-1.5">
+              <button
+                onClick={() => setOpenId(null)}
+                data-track="graph-link-expand"
+                aria-expanded
+                aria-label={t("common.close")}
+                className="mt-[2px] flex size-4 shrink-0 items-center justify-center rounded text-sand-500 hover:text-clay-800"
+              >
+                <ChevronDownIcon size={12} />
+              </button>
+              <LinkTitleField
+                base={l.reason ?? l.title ?? ""}
+                draft={drafts[l.id]}
+                onDraft={(typed) => setDraft(l.id, typed.trim() === (l.reason ?? l.title ?? "") ? null : typed)}
+              />
+            </div>
+          )}
+          {!(open && canEdit) && (
           <button
             onClick={() => setOpenId(open ? null : l.id)}
             data-track="graph-link-expand"
             aria-expanded={open}
             className="block w-full rounded-lg text-left hover:bg-clay-100/60"
           >
-            {/* An editor's open link shows its description in the box under it. */}
-            {!(open && canEdit && (drafts[l.id]?.trim() || l.reason)) && (
-              <p className="text-[12.5px] leading-normal font-semibold">{(drafts[l.id]?.trim() || l.reason) ?? l.title ?? clipWords(l.quotedText, 80)}</p>
-            )}
+            <p className="text-[15px] leading-[1.35] font-semibold">{drafts[l.id]?.trim() || (l.reason ?? l.title ?? clipWords(l.quotedText, 80))}</p>
             {!open && l.reason && (
               <p className="mt-1.5 line-clamp-2 border-l-2 border-clay-300 pl-2 text-xs text-sand-600">
                 {l.quotedText}
@@ -532,20 +550,12 @@ export function RecommendedLinkList({
               </p>
             )}
           </button>
+          )}
           {open && (
             <div className="mt-2">
               <LinkDetail
                 link={l}
                 onOpen={(documentId, blockId) => openDocument(documentId, l.id, blockId)}
-                edit={
-                  canEdit
-                    ? {
-                        busy: busyId !== null,
-                        draft: drafts[l.id],
-                        onDraft: (reason) => setDraft(l.id, reason.trim() === (l.reason ?? "") ? null : reason),
-                      }
-                    : undefined
-                }
               />
             </div>
           )}

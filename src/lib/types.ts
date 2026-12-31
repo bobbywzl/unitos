@@ -550,6 +550,8 @@ export type GraphEdgeLink = {
   /** An AI link: a recommended link a reader accepted (`DocLink.acceptedAt`).
       False on a link a reader made, and on a link accepted before the field. */
   ai: boolean;
+  /** The replies under the link, oldest first. */
+  replies: ReplyView[];
 };
 
 /** One undirected pair of documents. Its links draw a solid curve, thicker

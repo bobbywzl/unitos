@@ -6,11 +6,12 @@ import type { GraphEdge, GraphEdgeLink, GraphNode, LinkEndChoice, LinkNote } fro
 import { api } from "@/lib/api";
 import { askSimilarLinks } from "@/lib/links/similar-ask";
 import { useCollab } from "@/components/collab/collab-context";
+import { ReplyThread } from "@/components/collab/reply-thread";
 import { ChevronDownIcon, PlusIcon } from "@/components/icons";
 import { useT } from "@/components/lang-provider";
 import { clipWords } from "@/lib/markdown-preview";
 import { graphNavigate } from "@/components/graph/graph-history";
-import { LinkDetail, LinkEndLabel, linkEndColor, linkEndSource, type LinkEndName } from "@/components/graph/link-detail";
+import { LinkDetail, LinkEndLabel, LinkTitleField, linkEndColor, linkEndSource, type LinkEndName } from "@/components/graph/link-detail";
 import { groupByDocument } from "@/lib/graph/link-parts";
 import { storeLinkPick } from "@/lib/links/pick";
 import { acceptBody, useReasonDrafts } from "@/lib/links/reason-drafts";
@@ -21,11 +22,12 @@ import { undoIdOf } from "@/lib/graph/undo";
 // The links panel (SPEC.md §13): the box at the right of the graph that a
 // click on a node or on a curve opens. It holds two flat lists and nothing
 // else: Links, then Recommended, each under a head with the line the graph
-// draws for it. A closed row is the link's title alone: its description,
-// else its link title, which AI writes once for a link with none
+// draws for it. A closed row is the link's title alone: the title a reader
+// typed, else its link title, which AI writes once for a link with none
 // (lib/links/link-title.ts). A document's rows stand by the document at the
-// other end, the most links first. A click opens a row: the description,
-// the passage at each end, and for an editor Remove, or Accept and Dismiss.
+// other end, the most links first. A click opens a row, which reads like a
+// note: the title, which an editor types over, the passage at each end, for
+// an editor Remove, or Accept and Dismiss, and the replies under them.
 // A closed row whose end is an annotation or a note says so under its
 // title: the two ends' labels. An editor adds a link here: from the document
 // or one of its annotations and notes, to another document or one of that
@@ -247,13 +249,17 @@ export function LinkPanel({
 
   function row(l: GraphEdgeLink) {
     const isOpen = openId === l.id;
-    // The link's title: its description, else its link title, else its
-    // quote's first words until the title is written.
+    // The link's title: the one a reader typed, else its link title, else
+    // its quote's first words until the title is written.
     const draft = l.recommended ? drafts[l.id]?.trim() : undefined;
-    const title =
-      (draft || l.reason) ?? l.title ?? written[l.id] ?? clipWords(l.fromWhole ? (l.toQuotedText ?? l.toTitle) : l.quotedText, 80);
-    // An editor's open link shows its description in the box under it.
-    const boxed = isOpen && canEdit && Boolean(draft || l.reason);
+    const base = l.reason ?? l.title ?? written[l.id] ?? "";
+    const title = draft || base || clipWords(l.fromWhole ? (l.toQuotedText ?? l.toTitle) : l.quotedText, 80);
+    // An editor's open link shows its title as a field to type in.
+    const field = isOpen && canEdit;
+    const toggle = () => {
+      setOpenId(isOpen ? null : l.id);
+      setConfirmId(null);
+    };
     // An end that is an annotation or a note: the closed row names both ends.
     const noteEnded = linkEndSource(l.fromNotes) !== "document" || linkEndSource(l.toNotes) !== "document";
     // Who made the link, by the curve's color: slate a reader, clay AI.
@@ -261,56 +267,61 @@ export function LinkPanel({
       <span
         data-link-made={l.ai ? "ai" : "reader"}
         data-tip={t(l.ai ? "panes.graphKeyAi" : "panes.graphKeyLink")}
-        className="mr-1.5 inline-block h-[8px] w-[8px] rounded-full align-[1px]"
+        className="mt-[6px] block size-[8px] shrink-0 rounded-full"
         style={{ background: l.ai ? "var(--clay-600)" : "var(--kind-link)" }}
       />
     );
     return (
       <div key={l.id} data-link-row={l.id} className="scroll-mt-1 rounded-[18px] bg-card p-3 shadow-soft">
-        <button
-          onClick={() => {
-            setOpenId(isOpen ? null : l.id);
-            setConfirmId(null);
-          }}
-          data-track="graph-link-expand"
-          aria-expanded={isOpen}
-          className="block w-full text-left hover:text-clay-800"
-        >
-          {!boxed && (
-            <span className={`block text-[13px] leading-snug font-semibold break-words${isOpen ? "" : " line-clamp-2"}`}>
-              {made}
-              {title}
+        {/* The head, as a note's: the chevron, then the title. */}
+        <div className="flex items-start gap-1.5">
+          <button
+            onClick={toggle}
+            data-track="graph-link-expand"
+            aria-expanded={isOpen}
+            aria-label={title}
+            className="mt-[2px] flex size-4 shrink-0 items-center justify-center rounded text-sand-500 hover:text-clay-800"
+          >
+            <span className={isOpen ? "" : "-rotate-90"}>
+              <ChevronDownIcon size={12} />
             </span>
-          )}
-          {boxed && made}
-          {!isOpen && noteEnded && (
-            <span data-link-row-ends className="mt-1.5 flex items-center gap-1.5">
-              {endLabel(l.fromNotes)}
-              <span aria-hidden className="text-[11px] text-sand-500">
-                ↔
+          </button>
+          {made}
+          {field ? (
+            <LinkTitleField
+              key={base}
+              base={base}
+              draft={l.recommended ? drafts[l.id] : undefined}
+              onSave={l.recommended ? undefined : (reason) => void run(() => api(`/api/links/${l.id}`, "PATCH", { reason }))}
+              onDraft={l.recommended ? (typed) => setDraft(l.id, typed.trim() === base ? null : typed) : undefined}
+            />
+          ) : (
+            <button onClick={toggle} tabIndex={-1} className="min-w-0 flex-1 text-left hover:text-clay-800">
+              <span className={`block text-[15px] leading-[1.35] font-semibold break-words${isOpen ? "" : " line-clamp-2"}`}>
+                {title}
               </span>
-              {endLabel(l.toNotes)}
-            </span>
+              {!isOpen && noteEnded && (
+                <span data-link-row-ends className="mt-1.5 flex items-center gap-1.5">
+                  {endLabel(l.fromNotes)}
+                  <span aria-hidden className="text-[11px] text-sand-500">
+                    ↔
+                  </span>
+                  {endLabel(l.toNotes)}
+                </span>
+              )}
+            </button>
           )}
-        </button>
+        </div>
         {isOpen && (
           <div className="mt-2.5">
             <LinkDetail
               link={l}
               onOpen={(documentId, blockId) => open(documentId, l.id, blockId)}
               edit={
-                !canEdit
+                !canEdit || l.recommended
                   ? undefined
-                  : l.recommended
-                    ? // A recommended link: the description is a draft until Accept.
-                      {
+                  : {
                         busy,
-                        draft: drafts[l.id],
-                        onDraft: (reason) => setDraft(l.id, reason.trim() === (l.reason ?? "") ? null : reason),
-                      }
-                    : {
-                        busy,
-                        onReason: (reason) => void run(() => api(`/api/links/${l.id}`, "PATCH", { reason })),
                         onPick: (end) => pick(l, end),
                         onWhole: (end) =>
                           void run(() =>
@@ -385,6 +396,7 @@ export function LinkPanel({
             </button>
           </div>
         )}
+        {isOpen && <ReplyThread target={{ docLinkId: l.id }} replies={l.replies} />}
       </div>
     );
   }
