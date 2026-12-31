@@ -7,6 +7,8 @@ import { useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { api } from "@/lib/api";
+import { IMAGE_HIGHLIGHTER } from "@/components/docs/page/image-regions";
+import { ToolIcon } from "@/components/docs/page/original-select";
 import { useRouter } from "@/lib/held-router";
 import { askSimilarLinks } from "@/lib/links/similar-ask";
 import { formatKind, type BlockKind, type FormatKind } from "@/lib/block-kind";
@@ -10276,6 +10278,12 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     !(popover?.figure && !popover.anchor.quotedText && tool !== "assistant") &&
     !((pendingLink || pickHere) && tool === "link") &&
     (tool !== "define" || (popover !== null && offersDefine(popover)));
+  // The Highlighter row: on an image of the page editor.
+  const imageHighlighter =
+    canEdit &&
+    popover !== null &&
+    popover.figure === true &&
+    containerRef.current?.querySelector(`figure.docs-img[data-block-id="${CSS.escape(popover.anchor.blockId)}"] .docs-img-regions`) != null;
   // The definition under the Define row: the open popover's own.
   const shownDefinition = definition && definition.key === popoverAnchorKey ? definition : null;
   // A row's look: the predicted lead tool reads as recommended, like the
@@ -12320,6 +12328,23 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           )}
 
 
+          {/* An image in the page editor: the highlighter paints the part of
+              the image an annotation or a note is about (SPEC.md §30). */}
+          {imageHighlighter && (
+          <button
+            onClick={() => {
+              const blockId = popover.anchor.blockId;
+              setPopover(null);
+              setSubmenu(null);
+              window.dispatchEvent(new CustomEvent(IMAGE_HIGHLIGHTER, { detail: { blockId } }));
+            }}
+            data-track="image-highlighter"
+            className={`flex w-full items-center gap-1.5 rounded-full ${toolRow} text-left font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800`}
+          >
+            <ToolIcon tool="highlighter" />
+            {t("docsPage.originalHighlighter")}
+          </button>
+          )}
           {has("assistant") && (
           <button
             onClick={() =>
@@ -13196,6 +13221,32 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             </button>
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {/* The link's title, as a note's: the first row, typed over. */}
+            <textarea
+              // A card a click opened leaves the focus where it is: the
+              // click may have placed the caret in the page.
+              ref={linkCard.opened ? undefined : focusQuietly}
+              value={linkCard.draft}
+              onChange={(e) => setLinkCard((c) => (c ? { ...c, draft: e.target.value } : c))}
+              {...ime.props}
+              onKeyDown={(e) => {
+                if (ime.isImeEnter(e) || isImeKey(e)) return;
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void saveLinkCard();
+                }
+                if (e.key === "Escape") {
+                  // This card closes, and only this card (SPEC.md §6).
+                  e.stopPropagation();
+                  closeLinkCard();
+                }
+              }}
+              placeholder={t("reader.linkAboutPlaceholder")}
+              rows={1}
+              aria-label={t("reader.linkAboutPlaceholder")}
+              data-link-title
+              className="link-title-field field-sizing-content mb-2 min-h-0 shrink-0"
+            />
             {(["from", "to"] as const).map((end) => {
               const here = linkCard.opened?.end === end;
               return (
@@ -13252,29 +13303,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                 </div>
               );
             })}
-            <textarea
-              // A card a click opened leaves the focus where it is: the
-              // click may have placed the caret in the page.
-              ref={linkCard.opened ? undefined : focusQuietly}
-              value={linkCard.draft}
-              onChange={(e) => setLinkCard((c) => (c ? { ...c, draft: e.target.value } : c))}
-              {...ime.props}
-              onKeyDown={(e) => {
-                if (ime.isImeEnter(e) || isImeKey(e)) return;
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void saveLinkCard();
-                }
-                if (e.key === "Escape") {
-                  // This card closes, and only this card (SPEC.md §6).
-                  e.stopPropagation();
-                  closeLinkCard();
-                }
-              }}
-              placeholder={t("reader.linkAboutPlaceholder")}
-              rows={2}
-              className="field-sizing-content mt-2.5 min-h-0 w-full resize-none rounded-xl bg-sand-100 px-2.5 py-2 text-[13px] outline-none placeholder:text-sand-500"
-            />
           </div>
           {/* ✕ and Escape keep the link as it is: no Skip beside them. */}
           <div className="mt-2 flex items-center justify-end">

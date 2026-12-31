@@ -25,6 +25,7 @@ import { useT } from "@/components/lang-provider";
 import { Markdown } from "@/components/markdown";
 import { PinButton } from "@/components/pin-button";
 import { QuoteJump } from "@/components/quote-jump";
+import { RegionSpot } from "@/components/region-spot";
 import { setAnnotationPinned } from "@/lib/annotations/pins";
 import { refreshWhenOnline } from "@/lib/offline/queue";
 import { AnnotationGrip } from "@/components/outline/annotation-grip";
@@ -359,6 +360,13 @@ export function AnnotationCard({
           {menu}
         </span>
       </div>
+      {/* A collapsed card of a region shows the highlighted part: its words
+          alone ("Image") say nothing of what was highlighted. */}
+      {collapsed && annotation.spot && (
+        <div className="px-2.5 py-2">
+          <RegionSpot src={annotation.spot} small />
+        </div>
+      )}
       {!collapsed && <div className="kind-box-body">{children}</div>}
     </div>
   );
@@ -380,6 +388,8 @@ export function AnnotationBody({ annotation: a, search }: { annotation: Annotati
   const lead = summary.toLowerCase().startsWith(gist.toLowerCase()) ? "" : gist;
   return (
     <>
+      {/* The highlighted part of the image or the page the annotation is about. */}
+      {a.spot && <RegionSpot src={a.spot} className="mb-2" />}
       {lead && <p className="long-body-lead">{lead}</p>}
       <LongBody onLong={setLong}>
         <AnnotationText annotation={a} search={search} />
@@ -401,9 +411,13 @@ function AnnotationText({ annotation: a, search }: { annotation: AnnotationItem;
     case "highlight":
       return (
         <>
-          <p className="text-[13px]">
-            <Highlight text={a.content} needle={hit} />
-          </p>
+          {/* A highlight on a region with no comment holds no words of its
+              own: its picture, above, is what it holds. */}
+          {!(a.spot && a.content === a.quotedText) && (
+            <p className="text-[13px]">
+              <Highlight text={a.content} needle={hit} />
+            </p>
+          )}
           {lost}
         </>
       );

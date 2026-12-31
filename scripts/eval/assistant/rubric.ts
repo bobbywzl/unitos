@@ -100,5 +100,6 @@ export const FAMILY_RUBRIC: Record<Family, { what: string; criteria: Criterion[]
 /** The criteria every family shares. */
 export const SHARED: Criterion[] = [
   { key: "style", ask: "Is the answer direct and first, in short sentences and plain words, with no preamble, no filler, and no closing summary?" },
+  { key: "words", ask: "Is each idea in the wording that costs the reader the least effort: no harder word where an easier word says the same, no more words where fewer say the same, a term only where everyday words lose part of the meaning, and one name per thing?" },
   { key: "language", ask: "Is the answer, and every action description, in the reader's language?" },
 ];

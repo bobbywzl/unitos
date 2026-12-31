@@ -1675,3 +1675,44 @@ body.docs-img-moving .docs-img-toolbar {
     display: none !important;
   }
 }
+
+/* Regions on an image (page/image-regions.tsx): the layer the regions paint
+   in lies over the whole image inside the frame, so a crop cuts a region as
+   it cuts the image. It lets a press through to the image; the highlighter's
+   layer takes its own. Their cards stand outside the text, in the shell,
+   over the same box, so no key typed in a card reaches the text. */
+.docs-img-regions {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  pointer-events: none;
+}
+.docs-img-regions .docs-original-layer {
+  pointer-events: none;
+}
+.docs-img-regions .docs-original-layer[data-original-tool] {
+  pointer-events: auto;
+}
+.docs-img.is-cropping .docs-img-regions {
+  display: none;
+}
+.docs-img-card-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 4;
+}
+.docs-img-cards {
+  position: absolute;
+  pointer-events: none;
+}
+.docs-img-cards > * {
+  pointer-events: auto;
+}
+/* The image's own toolbar steps aside for the highlighter and its card. */
+body:has(.docs-img-regions [data-original-tool], .docs-img-cards [data-original-card]) .docs-img-toolbar {
+  display: none;
+}

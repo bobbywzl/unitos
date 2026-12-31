@@ -31,6 +31,7 @@ export function DocsFrame({ title, pageSetup, split = false }: { title: string; 
   return (
     <div className="docs-shell" aria-busy="true">
       <div className="docs-header">
+        <div className="docs-header-in">
         {split ? (
           <div className="docs-title-row" data-pane-header-slot aria-hidden="true" />
         ) : (
@@ -41,6 +42,7 @@ export function DocsFrame({ title, pageSetup, split = false }: { title: string; 
         )}
         <div className="docs-toolbar" />
         <div className="docs-ruler-row" />
+        </div>
       </div>
       <div className="docs-canvas">
         {page ? (

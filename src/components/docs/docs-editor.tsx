@@ -38,6 +38,7 @@ import { PageBanner, PageCanvas, PageRuler } from "@/components/docs/areas/page"
 import { StatusPopup } from "@/components/docs/page/status-popup";
 import { scrollParent } from "@/components/docs/page/geometry";
 import { OriginalPages, OriginalSwitch, useOriginal } from "@/components/docs/page/original";
+import { ImageRegions } from "@/components/docs/page/image-regions";
 import { OriginalTools } from "@/components/docs/page/original-select";
 import { PAGE_EVENT, drawnSetup, pageStore, useOutlineRoom, useSaveState } from "@/components/docs/page/store";
 import { TypingLayer } from "@/components/docs/areas/typing";
@@ -1092,8 +1093,18 @@ export function DocsEditor({
       data-reflow={reflowing ? (reflowed ? "pageless" : "pages") : undefined}
       data-full-screen={fullScreen || undefined}
       data-original={pdfImport ? (original ? "on" : "off") : undefined}
+      // A pageless page's text area in px, between its margins: full reading
+      // marks it on the strip under the header (globals.css).
+      style={
+        shownSetup.pageless
+          ? ({ "--docs-margin-span": `${Math.round(((shownSetup.width - shownSetup.margins.left - shownSetup.margins.right) * 96) / 72)}px` } as React.CSSProperties)
+          : undefined
+      }
     >
       <div className="docs-header" data-edit-control data-away={away || undefined}>
+        {/* The header's own box: in full reading (globals.css) the header
+            keeps no height and this box is drawn over the page. */}
+        <div className="docs-header-in">
         {/* A pane of a split view: the pane header (reader-interactions.tsx)
             stands over this slot, in the title row's place and height, so a
             view switch moves neither the pane nor the toolbar. */}
@@ -1117,6 +1128,7 @@ export function DocsEditor({
         )}
         {/* Hidden, not taken away, in full screen: the toolbar's keys still answer. */}
         <div style={{ display: fullScreen ? "none" : "contents" }}>{chrome}</div>
+        </div>
       </div>
       <PageBanner.Provider
         value={
@@ -1144,6 +1156,7 @@ export function DocsEditor({
           {pages}
         </div>
       </PageBanner.Provider>
+      {editor && !original && <ImageRegions editor={editor} documentId={documentId} notebookId={notebookId} canEdit={canEdit} refreshKey={highlightsByBlock} />}
       {pdfImport && original && imported && (
         <OriginalPages documentId={documentId} notebookId={notebookId} canEdit={canEdit} refreshKey={highlightsByBlock} pages={imported.pages} pdfPages={imported.pdfPages ?? null} setup={pageSetup} />
       )}

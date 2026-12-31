@@ -19,6 +19,9 @@ export type SourceChip = {
   documentTitle: string;
   quotedText: string;
   orphaned: boolean;
+  // Set when the source is a region drawn on an image or a page: the
+  // address of the highlighted part as a picture (lib/spot.ts).
+  spot?: string;
 };
 
 /** One link a note is an end of, as the note's card lists it (SPEC.md §13,
@@ -255,6 +258,9 @@ export type AnnotationItem = {
   // A video annotation (SPEC.md §11): the time range of the video or the
   // audio it is anchored to, seconds; null for every other annotation.
   video: { startTime: number; endTime: number } | null;
+  // Set when the annotation stands on a region drawn on an image or a page:
+  // the address of the highlighted part as a picture (lib/spot.ts).
+  spot?: string;
 };
 
 export type LinkOut = {
@@ -317,6 +323,11 @@ export type HistoryEntry = {
     | "TEXT_EDIT"
     | "LINK_ADD"
     | "LINK_REMOVE"
+    // A link's description or an end of it changed (SPEC.md §13).
+    | "LINK_EDIT"
+    // An editor moved the graph's nodes, pressed Arrange, or gave a structure:
+    // one entry per person per sitting (lib/graph/shared-shape.ts).
+    | "GRAPH_ARRANGE"
     | "BLOCK_ADD"
     | "BLOCK_REMOVE"
     | "BLOCK_MOVE"
@@ -544,6 +555,8 @@ export type GraphEdgeLink = {
   /** An AI link: a recommended link a reader accepted (`DocLink.acceptedAt`).
       False on a link a reader made, and on a link accepted before the field. */
   ai: boolean;
+  /** The replies under the link, oldest first. */
+  replies: ReplyView[];
 };
 
 /** One undirected pair of documents. Its links draw a solid curve, thicker

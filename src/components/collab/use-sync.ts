@@ -19,9 +19,16 @@ const SHARED_POLL_MS = 2_000;
 // Typing must never be clobbered: a refresh waits while an input, textarea, or
 // editable block has focus, or a text selection is open. The page editor
 // takes a refresh while typing: its save merges (components/docs/use-docs-save.ts).
+// So does the graph's assistant box while it is empty.
 function refreshSafe(): boolean {
   const el = document.activeElement as HTMLElement | null;
   if (el?.closest("[data-docs-body]")) return true;
+  // The graph's assistant box with no words typed: a collaborator's link or
+  // move lands in the graph while the box has the caret.
+  if (el instanceof HTMLTextAreaElement && el.dataset.refreshWhenEmpty !== undefined && el.value === "") {
+    const selection = window.getSelection();
+    return !selection || selection.isCollapsed;
+  }
   if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) {
     return false;
   }
