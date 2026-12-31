@@ -90,6 +90,9 @@ export type IngestOptions = {
   // The PDF's pages the reader chose in the add dialog (SPEC.md §15): the
   // add imports those pages alone. Absent: every page.
   pdfPages?: PageRange[];
+  // A slice of a split (SPEC.md §15): the name the PDF's outline gives it,
+  // which is the document's title in place of the parse's. PDF only.
+  title?: string;
   // A PDF fetched from a link keeps the link as its source: the add asks
   // before the same link adds again (lib/documents/duplicates.ts).
   sourceUrl?: string;
@@ -629,7 +632,7 @@ export async function ingestPdf(
     // and for their conversion before it opens (SPEC.md §15).
     onProgress?.("save", JSON.stringify({ pages: pages.length }));
     const document = await createHandwrittenDocument({
-      title: filename.replace(/\.pdf$/i, ""),
+      title: opts.title ?? filename.replace(/\.pdf$/i, ""),
       sourceUrl: opts.sourceUrl,
       fileHash,
       fileData: bytes,
@@ -660,7 +663,7 @@ export async function ingestPdf(
   const document =
     converted && converted !== "size"
       ? await createImportedDocument({
-          title,
+          title: opts.title ?? title,
           sourceUrl: opts.sourceUrl,
           fileHash,
           fileData: bytes,
@@ -670,7 +673,7 @@ export async function ingestPdf(
           userId,
         })
       : await createDocumentWithBlocks({
-          title,
+          title: opts.title ?? title,
           sourceUrl: opts.sourceUrl,
           fileHash,
           fileData: bytes,

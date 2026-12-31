@@ -2985,18 +2985,15 @@ RISKS.AI = async (theme) => {
     const tab = page.locator('[data-track="annotations"]').first();
     if (await tab.count()) {
       await tab.click();
-      // The analysis's row: its "…" menu holds Jump.
-      const row = page.locator('[data-track="annotation-menu"]').last();
-      await row.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
-      if (await row.count()) await row.click();
-      const jumpA = page.locator('[data-track="annotation-jump"]').first();
-      await jumpA.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+      // The analysis's card: a double-click on it jumps.
+      const jumpA = page.locator("[data-annotation-id] .kind-box-head").last();
+      await jumpA.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
       if (await jumpA.count()) {
-        await jumpA.click();
+        await jumpA.dblclick({ position: { x: 60, y: 6 } });
         const flashedFig = Boolean(await waitIn(page, (p) => window.__docsEditor.view.nodeDOM(p)?.classList.contains("anchor-flash"), fig.pos, 10_000));
         const shotC = await shot(page, `AI-annotations-jump-figure-${theme}`);
-        check("AI", flashedFig, `(${theme}) the Annotations tab's Jump flashes the analyzed figure`, shotC);
-      } else fail("AI", `(${theme}) the Annotations tab lists the analysis with Jump`, "no annotation-jump");
+        check("AI", flashedFig, `(${theme}) a double-click on the analysis's card flashes the analyzed figure`, shotC);
+      } else fail("AI", `(${theme}) the Annotations tab lists the analysis`, "no card");
     }
   } else fail("AI", `(${theme}) a click on a PDF figure opens Analyze`, "no Analyze");
   // A selection over a figure leaves the figure out, and the toolbar says so.
