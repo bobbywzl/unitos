@@ -62,7 +62,7 @@ export type PromptCtx = {
   // §16): Highlight & ask. The page image is attached; hasCrop: the highlighted part
   // is attached too, enlarged. question: what the reader typed; absent = explain.
   // original: a page of a PDF import's Original view (§30), not a handwritten page.
-  page?: { number: number; hasCrop: boolean; question?: string; original?: boolean };
+  page?: { number: number; hasCrop: boolean; question?: string; original?: boolean; words?: string };
   // Set when EXPLAIN targets a text selection with figures near it: the
   // lines that name each attached image (nearbyFigures, lib/derive/figure.ts).
   nearbyFigures?: string[];

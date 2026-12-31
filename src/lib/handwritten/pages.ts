@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { PDF_CMAPS } from "@/lib/pdf-runtime";
 import type { Region } from "@/lib/video/types";
 import { cropBox } from "@/lib/figure-crop";
+import type { SKRSContext2D } from "@napi-rs/canvas";
+import type { PageWord } from "@/lib/original/words";
 
 // Handwritten documents (SPEC.md §16): page rendering from the stored PDF
 // bytes. One place renders pages for the page image route, the classifier,
@@ -529,15 +531,64 @@ export async function renderPdfPagesJpeg(
   }
 }
 
+/** The region traced on a canvas: a loop, a box, and an ellipse filled and
+    lined `edge` px wide, a haze as its band, `haze` of its width. `at` turns a point in percent
+    of the page into the canvas's px, and `unit` is the px of one percent of
+    the page's width. */
+function paintRegion(
+  ctx: SKRSContext2D,
+  region: Region,
+  at: (x: number, y: number) => [number, number],
+  unit: number,
+  edge: number,
+  fill: boolean,
+  haze = 1,
+): void {
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  if (region.kind === "stroke") {
+    ctx.lineWidth = region.width * unit * haze;
+    for (const stroke of region.strokes) {
+      const line = stroke.length === 1 ? [stroke[0], stroke[0]] : stroke;
+      ctx.beginPath();
+      line.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(...at(x, y)) : ctx.lineTo(...at(x, y))));
+      // A stroke of one point draws no line: a dot of the band's width.
+      if (stroke.length === 1) ctx.lineTo(at(stroke[0][0], stroke[0][1])[0] + 0.01, at(stroke[0][0], stroke[0][1])[1]);
+      ctx.stroke();
+    }
+    return;
+  }
+  ctx.beginPath();
+  if (region.kind === "ellipse") {
+    const [cx, cy] = at(region.cx, region.cy);
+    const [ex, ey] = at(region.cx + region.rx, region.cy + region.ry);
+    ctx.ellipse(cx, cy, Math.abs(ex - cx), Math.abs(ey - cy), 0, 0, Math.PI * 2);
+  } else {
+    region.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(...at(x, y)) : ctx.lineTo(...at(x, y))));
+    ctx.closePath();
+  }
+  ctx.lineWidth = edge;
+  if (fill) ctx.fill();
+  ctx.stroke();
+}
+
+// How much of the page outside the region a crop keeps: enough to read what
+// stands beside the spot, faint enough that the spot is what the model reads.
+const OUTSIDE_WASH = 0.8;
+
 /** The circled part of a page image, with a little context around (pad, in
     percent of the page), scaled up so small handwriting reaches the model at
     legible size unless scaleUp is off. A PDF figure's region crops tight and
-    keeps the render's own pixels. Null when the crop fails — the caller still
-    has the whole page. */
+    keeps the render's own pixels. With `mask`, what the crop holds outside
+    the region's own shape is washed toward white: a loop's corners and the
+    lines over and under a haze are in the crop's box and not in the region.
+    `haze` is the share of a haze's width that stays clear (1 when left out):
+    on a page of print the haze is wider than a line (HAZE_CORE).
+    Null when the crop fails — the caller still has the whole page. */
 export async function cropPageRegion(
   pageImage: Uint8Array,
   region: Region,
-  opts: { pad?: number; scaleUp?: boolean } = {},
+  opts: { pad?: number; scaleUp?: boolean; mask?: boolean; haze?: number } = {},
 ): Promise<Uint8Array | null> {
   try {
     const { createCanvas, loadImage } = await import("@napi-rs/canvas");
@@ -549,12 +600,108 @@ export async function cropPageRegion(
     const canvas = createCanvas(Math.round(sw * scale), Math.round(sh * scale));
     const ctx = canvas.getContext("2d");
     ctx.drawImage(img, x, y, sw, sh, 0, 0, canvas.width, canvas.height);
+    if (opts.mask) {
+      const wash = createCanvas(canvas.width, canvas.height);
+      const w = wash.getContext("2d");
+      w.fillStyle = `rgba(255, 255, 255, ${OUTSIDE_WASH})`;
+      w.fillRect(0, 0, wash.width, wash.height);
+      w.globalCompositeOperation = "destination-out";
+      w.fillStyle = "#000";
+      w.strokeStyle = "#000";
+      const unit = (img.width / 100) * scale;
+      // A loop is drawn by hand, close around the spot: its line's own
+      // width more on every side stays clear.
+      paintRegion(w, region, (px, py) => [((px / 100) * img.width - x) * scale, ((py / 100) * img.height - y) * scale], unit, unit * 1.2, true, opts.haze);
+      ctx.drawImage(wash, 0, 0);
+    }
     return new Uint8Array(canvas.toBuffer("image/png"));
   } catch (err) {
     console.warn("[handwritten] page crop failed:", err);
     return null;
   }
 }
+
+/** The page image with the region's line drawn on it in orange, so the
+    model finds the spot on the whole page. The page as it came when the
+    drawing fails. */
+export async function outlinePageRegion(pageImage: Uint8Array<ArrayBuffer>, region: Region): Promise<Uint8Array<ArrayBuffer>> {
+  try {
+    const { createCanvas, loadImage } = await import("@napi-rs/canvas");
+    const img = await loadImage(Buffer.from(pageImage));
+    const canvas = createCanvas(img.width, img.height);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    const unit = img.width / 100;
+    const at = (px: number, py: number): [number, number] => [(px / 100) * img.width, (py / 100) * img.height];
+    if (region.kind === "stroke") {
+      ctx.strokeStyle = "rgba(240, 120, 40, 0.3)";
+      paintRegion(ctx, region, at, unit, 0, false);
+    } else {
+      ctx.strokeStyle = "rgb(240, 120, 40)";
+      paintRegion(ctx, region, at, unit, Math.max(3, unit * 0.35), false);
+    }
+    return ownBytes(canvas.toBuffer("image/png"));
+  } catch (err) {
+    console.warn("[handwritten] page outline failed:", err);
+    return pageImage;
+  }
+}
+
+/** The words of one page of the document's stored PDF, from the PDF's own
+    text, each with its box in percent of the page, in the PDF's order; and
+    the page's height over its width. A run of the PDF's text is one string
+    with one box: each of its words takes its share of the box by its
+    letters. Words set at an angle keep the box of their start. Null when the
+    document has no stored file or holds no such page; no words for a page
+    that is a picture (a scan). */
+export async function storedPageWords(
+  documentId: string,
+  n: number,
+): Promise<{ words: PageWord[]; aspect: number } | null> {
+  return onStoredPdf(documentId, async (pdf) => {
+    if (n < 1 || n > pdf.numPages) return null;
+    const { Util } = await loadRenderer();
+    const page = await pdf.getPage(n);
+    try {
+      const view = page.getViewport({ scale: 1 });
+      const content = await page.getTextContent();
+      const words: PageWord[] = [];
+      let line = 0;
+      let base: number | null = null;
+      for (const item of content.items) {
+        if (!("str" in item)) continue;
+        const m = Util.transform(view.transform, item.transform) as number[];
+        const height = Math.hypot(m[2], m[3]) || item.height;
+        // A new baseline is a new line, with or without the PDF's own mark.
+        if (base !== null && Math.abs(m[5] - base) > height * 0.5) line++;
+        base = m[5];
+        const runs = [...item.str.matchAll(/\S+/g)];
+        const length = Math.max(1, item.str.length);
+        for (const run of runs) {
+          // A run of CJK characters has no spaces: each character is a word.
+          const parts = CJK_RUN.test(run[0]) ? [...run[0]].map((ch, i) => ({ text: ch, from: run.index + i, size: ch.length })) : [{ text: run[0], from: run.index, size: run[0].length }];
+          let from = run.index;
+          for (const part of parts) {
+            words.push({
+              text: part.text,
+              x: ((m[4] + (from / length) * item.width) / view.width) * 100,
+              y: ((m[5] - height) / view.height) * 100,
+              width: (((part.size / length) * item.width) / view.width) * 100,
+              height: (height / view.height) * 100,
+              line,
+            });
+            from += part.size;
+          }
+        }
+      }
+      return { words, aspect: view.height / Math.max(1, view.width) };
+    } finally {
+      page.cleanup();
+    }
+  });
+}
+
+const CJK_RUN = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
 
 /** PAGE block text. Stored data stays English (SPEC.md §2); source chips and
     the digest read it. */

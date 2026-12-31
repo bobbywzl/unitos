@@ -97,8 +97,16 @@ export function explainPrompt(ctx: PromptCtx): string {
       `The reader highlighted a spot on page ${page.number} of the ${page.original ? "PDF" : "handwritten document"} "${ctx.documentTitle}". The document's ${page.original ? "text is" : "converted text, when it has any, is"} above.`,
       "",
       page.hasCrop
-        ? "The first attached image is the whole page. The second is the highlighted part, enlarged."
+        ? "The first attached image is the whole page, with the highlighted spot marked in orange. The second is the highlighted spot, enlarged: the highlighted spot is the part in full color, and the faded part around it is not highlighted."
         : "The attached image is the whole page; find the highlighted spot on it.",
+      ...(page.words
+        ? [
+            "",
+            "The words the PDF holds in the highlighted spot:",
+            `"""${page.words}"""`,
+            "The highlighted spot is these words and what the image shows with them (a figure, a formula). Words beside them are not highlighted.",
+          ]
+        : []),
       "",
       ...(page.question
         ? [

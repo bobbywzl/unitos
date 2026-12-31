@@ -181,7 +181,7 @@ async function createPageAnnotation(
 ) {
   let anchor: { blockId: string; quotedText: string; page: number | null } | null = null;
   if (page.page !== undefined) {
-    anchor = await originalAnchor(documentId, page.page);
+    anchor = await originalAnchor(documentId, page.page, page.region);
   } else {
     const block = await db.block.findUnique({
       where: { id: page.blockId },

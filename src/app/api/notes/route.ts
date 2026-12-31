@@ -159,9 +159,9 @@ export async function POST(req: Request) {
 
   let pageSource: { documentId: string; blockId: string; quotedText: string; page: number; region: Prisma.InputJsonValue } | null = null;
   if (data.page) {
-    const anchor = await originalAnchor(data.page.documentId, data.page.page);
+    const anchor = await originalAnchor(data.page.documentId, data.page.page, data.page.region);
     if (!anchor) return NextResponse.json({ error: t("api.blockNotInDocument") }, { status: 404 });
-    pageSource = { documentId: data.page.documentId, ...anchor, region: data.page.region };
+    pageSource = { documentId: data.page.documentId, blockId: anchor.blockId, quotedText: anchor.quotedText, page: anchor.page, region: data.page.region };
   }
 
   const ORIGIN_TYPE = {

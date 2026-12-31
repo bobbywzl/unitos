@@ -14,6 +14,7 @@ const page = await ctx.newPage();
 page.on("pageerror", (e) => console.log("pageerror", e.message));
 await page.addInitScript(([d]) => {
   sessionStorage.setItem(`unitos-docs-original:${d}`, "1");
+  localStorage.setItem("unitos-full-reading", "0");
   if (!localStorage.getItem("unitos-original-tool")) localStorage.setItem("unitos-original-tool", "box");
 }, [doc]);
 await page.goto(`${base}/n/${nb}?doc=${doc}`, { waitUntil: "networkidle" });

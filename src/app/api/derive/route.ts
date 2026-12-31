@@ -2,6 +2,7 @@ import { isStepCount, streamText, type ModelMessage } from "ai";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { originalAnchor } from "@/lib/original/anchor";
+import { HAZE_CORE } from "@/lib/original/words";
 import { z } from "zod";
 import { passageSources, resolvePassage, segmentsSchema } from "@/lib/anchors/passage";
 import { bumpNotebook, notebookAccess } from "@/lib/collab";
@@ -57,7 +58,7 @@ import {
   visualSchema,
 } from "@/lib/derive/visualize";
 import { visualizeCheckPrompt } from "@/lib/prompts/visualize-check";
-import { cropPageRegion, pageBlockText, renderPdfPage } from "@/lib/handwritten/pages";
+import { cropPageRegion, outlinePageRegion, pageBlockText, renderPdfPage } from "@/lib/handwritten/pages";
 import { parseRegion } from "@/lib/video/types";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 import { currentLang, serverT } from "@/lib/i18n/server";
@@ -949,17 +950,17 @@ async function handle(req: Request, t: TFunc) {
   const pageImages: Uint8Array[] = [];
   if (data.type === "EXPLAIN" && data.page) {
     // The page's number: a PAGE block's, or the Original view's own (§30).
-    let on: { blockId: string; number: number; original: boolean } | null = null;
+    let on: { blockId: string; number: number; original: boolean; quotedText: string; words: string } | null = null;
     if (data.page.page !== undefined) {
-      const anchor = await originalAnchor(documentId, data.page.page);
-      if (anchor) on = { blockId: anchor.blockId, number: anchor.page, original: true };
+      const anchor = await originalAnchor(documentId, data.page.page, data.page.region);
+      if (anchor) on = { blockId: anchor.blockId, number: anchor.page, original: true, quotedText: anchor.quotedText, words: anchor.words };
     } else {
       const row = await db.block.findUnique({
         where: { id: data.page.blockId },
         select: { id: true, documentId: true, type: true, page: true },
       });
       if (row && row.documentId === documentId && row.type === "PAGE" && row.page !== null) {
-        on = { blockId: row.id, number: row.page, original: false };
+        on = { blockId: row.id, number: row.page, original: false, quotedText: pageBlockText(row.page), words: "" };
       }
     }
     if (!on) {
@@ -972,12 +973,13 @@ async function handle(req: Request, t: TFunc) {
       return NextResponse.json({ error: t("api.noStoredPdf") }, { status: 400 });
     }
     const pageImage = await renderPdfPage(new Uint8Array(stored.fileData), pageBlock.page);
-    pageImages.push(pageImage);
-    const crop = await cropPageRegion(pageImage, data.page.region);
+    // The crop keeps the region's own shape, and the page shows where it is.
+    const crop = await cropPageRegion(pageImage, data.page.region, { mask: true, haze: on.original ? HAZE_CORE : 1 });
+    pageImages.push(crop ? await outlinePageRegion(pageImage, data.page.region) : pageImage);
     if (crop) pageImages.push(crop);
     pageAnchor = {
       blockId: on.blockId,
-      quotedText: pageBlockText(pageBlock.page),
+      quotedText: on.quotedText,
       region: data.page.region,
       page: on.original ? on.number : null,
     };
@@ -985,6 +987,7 @@ async function handle(req: Request, t: TFunc) {
       number: pageBlock.page,
       original: on.original,
       hasCrop: crop !== null,
+      words: on.words,
       question: data.page.question,
     };
   }
