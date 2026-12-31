@@ -323,6 +323,11 @@ export type HistoryEntry = {
     | "TEXT_EDIT"
     | "LINK_ADD"
     | "LINK_REMOVE"
+    // A link's description or an end of it changed (SPEC.md §13).
+    | "LINK_EDIT"
+    // An editor moved the graph's nodes, pressed Arrange, or gave a structure:
+    // one entry per person per sitting (lib/graph/shared-shape.ts).
+    | "GRAPH_ARRANGE"
     | "BLOCK_ADD"
     | "BLOCK_REMOVE"
     | "BLOCK_MOVE"

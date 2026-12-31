@@ -746,6 +746,8 @@ export function StitchBox({
           </button>
           <textarea
             ref={inputRef}
+            // Empty, the box takes a collaborator's change (use-sync.ts).
+            data-refresh-when-empty
             value={command}
             onChange={(e) => {
               setCommand(e.target.value);
@@ -989,6 +991,8 @@ export function StitchBox({
         >
           <textarea
             ref={inputRef}
+            // Empty, the box takes a collaborator's change (use-sync.ts).
+            data-refresh-when-empty
             value={command}
             onChange={(e) => setCommand(e.target.value)}
             {...ime.props}

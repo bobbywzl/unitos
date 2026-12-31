@@ -44,3 +44,42 @@ export async function awayChanges(documentId: string, myId: string, away: AwayWi
   }
   return [...byBlock.values()];
 }
+
+/** The links collaborators made, accepted, proposed, or edited while the
+    account was away, for the graph's marks (SPEC.md §13): the link's id and
+    the last collaborator to change it. A removed link leaves no mark. */
+export async function awayLinks(documentIds: string[], myId: string, away: AwayWindow | null): Promise<Record<string, string>> {
+  if (!away || documentIds.length === 0) return {};
+  const [made, edits] = await Promise.all([
+    db.docLink.findMany({
+      where: {
+        fromDocumentId: { in: documentIds },
+        toDocumentId: { in: documentIds },
+        createdById: { not: null },
+        NOT: { createdById: myId },
+        createdAt: { gt: away.from, lte: away.to },
+      },
+      take: AWAY_EDITS,
+      select: { id: true, createdById: true },
+    }),
+    db.blockEdit.findMany({
+      where: {
+        documentId: { in: documentIds },
+        kind: { in: ["LINK_ADD", "LINK_EDIT"] },
+        userId: { not: null },
+        NOT: { userId: myId },
+        createdAt: { gt: away.from, lte: away.to },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: AWAY_EDITS,
+      select: { userId: true, meta: true },
+    }),
+  ]);
+  const byLink: Record<string, string> = {};
+  for (const l of made) if (l.createdById) byLink[l.id] = l.createdById;
+  for (const e of edits) {
+    const linkId = (e.meta as { linkId?: unknown } | null)?.linkId;
+    if (typeof linkId === "string" && e.userId) byLink[linkId] = e.userId;
+  }
+  return byLink;
+}
