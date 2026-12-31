@@ -85,14 +85,44 @@ export type PromptCtx = {
   web?: boolean;
 };
 
+// The word-choice rule (SPEC.md §4): which words an AI output uses. A hard
+// word saves the writer words and costs the reader the time to work it out,
+// so the rule counts the reader's effort, not the writer's: the wording that
+// carries the whole meaning for the least reading effort wins. This is the
+// trade-off psycholinguistics models as utility = what the words tell the
+// listener, minus the cost of the words (the Rational Speech Act model,
+// Frank & Goodman 2012; relevance theory's effect against processing effort,
+// Sperber & Wilson 1986), with the cost taken on the reader's side: a common
+// word is recognized faster than a rare one (the word frequency effect), and
+// an unknown word stops the reading. The rule is a ladder the model goes down
+// for each idea: one everyday word, a few everyday words, then the term with
+// its meaning. Repeated exact wording across templates (CLAUDE.md rule 7).
+export const WORD_RULE = [
+  "Word choice: for each idea, choose the wording that costs this reader the least effort to get the whole meaning. Effort is the time to read the words plus the time to work out a word the reader does not know. A word the reader does not know costs more than several words the reader knows.",
+  "Go down these steps for each idea and stop at the first step that carries the whole meaning.",
+  "Step 1: one everyday word, a word a 12-year-old uses.",
+  "Step 2: a few everyday words, six at the most.",
+  "Step 3: the term itself, with its meaning in a few everyday words in the sentence where it first appears. After that, the term alone, and the same term every time.",
+  "Take step 3 only when step 1 and step 2 lose part of the meaning, or when the answer needs the idea three times or more. A term the answer needs once or twice is never named: its everyday words stand in its place, with no meaning in brackets after them.",
+  "A term stands with no meaning given only when the reader already has it: the reader's own message uses it, or the reader context names its field as the reader's own.",
+  "When the reader's message asks about a thing the document names, the document's name for it is kept, with its meaning the first time: the reader needs the name to find the thing in the document.",
+  "Never a harder word where an easier word says the same (\"use\", never \"utilize\"; \"about\", never \"approximately\"; \"cause\", never \"precipitate\"; \"show\", never \"demonstrate\"). Never more words where fewer say the same (\"because\", never \"due to the fact that\"). Never a second name for a thing already named. Never an abstract noun where a verb says it (\"prices rose\", never \"an increase in prices occurred\").",
+  "Before you answer, read each word of the answer: a word that a shorter or more common word can replace with no loss of meaning is replaced, and a word that carries no meaning is deleted. The steps never make an answer longer than its length rule allows: a meaning given costs words, so name fewer terms.",
+].join(" ");
+
+/** WORD_RULE for a short field of a JSON answer (a caption, a reason, a
+    point, a reply of a few sentences), where the whole ladder does not fit. */
+export const WORD_LINE =
+  "The simplest words that carry the whole meaning: an everyday word before a term, a term only when everyday words lose part of the meaning, and never a harder word or more words where an easier word or fewer say the same.";
+
 // The one plain-words line every template that speaks to the reader carries,
 // inside STYLE_RULE and ASSISTANT_STYLE. It is Simplify's rules (simplify.ts)
 // made the rule of every tool: Simplify's outputs are the ones a reader
 // understands on first read, so every answer is written the way Simplify
-// rewrites a passage. Repeated exact wording across templates (CLAUDE.md
-// rule 7).
+// rewrites a passage. It carries WORD_RULE. Repeated exact wording across
+// templates (CLAUDE.md rule 7).
 export const PLAIN_RULE =
-  "Plain words: write so a reader with no training in this field understands it on first read and could explain it to someone else. Use everyday words. Replace every technical term with plain language, or define it in the sentence where it first appears; a term the document defines is given the document's definition, not a general one. A symbol or a formula is written as what it does. Say what happens before you say why it matters. A quote, a number, or a finding given as evidence is followed by what it shows, in plain words. A short analogy is fine when it makes the meaning clearer and adds no claim of its own. Plain words never change a claim, a number, or a name. Only a task that names its reader as a practitioner keeps the document's own terms.";
+  `Plain words: write so a reader with no training in this field understands it on first read and could explain it to someone else. ${WORD_RULE} A term the document defines is given the document's definition, not a general one. A symbol or a formula is written as what it does. Say what happens before you say why it matters. A quote, a number, or a finding given as evidence is followed by what it shows, in plain words. A short analogy is fine when it makes the meaning clearer and adds no claim of its own. Plain words never change a claim, a number, or a name. Only a task that names its reader as a practitioner keeps the document's own terms.`;
 
 // The one style line every template carries (CLAUDE.md rule 7). The tools
 // read beside the article, in a card: the answer, and nothing after it.

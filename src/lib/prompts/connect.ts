@@ -6,7 +6,7 @@
 // verbatim substring of its named block or the link is dropped.
 
 import type { Lang } from "@/lib/i18n/config";
-import { languageName, profileLines, type ReaderProfileCtx } from "@/lib/prompts/types";
+import { languageName, profileLines, WORD_LINE, type ReaderProfileCtx } from "@/lib/prompts/types";
 
 export type ConnectCtx = {
   lang: Lang;
@@ -54,7 +54,7 @@ export function connectPrompt(ctx: ConnectCtx): string {
     "2. Before you propose a link, check it against the whole of both documents: the passage on each side must carry the connection on its own, and nothing else in either document must contradict the reading.",
     "3. fromQuote is a verbatim substring of the named block in the new document. toQuote is a verbatim substring of the named block in the named other document. Copy exactly — no paraphrase, no ellipsis.",
     "4. Keep quotes short and pointed: the phrase that carries the connection, 8 to 200 characters.",
-    `5. reason: one plain sentence naming the specific thing both passages say, under 140 characters, in ${languageName(ctx.lang)}. Name the claim, number, method, entity, or event itself, never "both discuss" or "related to". No preamble.`,
+    `5. reason: one plain sentence naming the specific thing both passages say, under 140 characters, in ${languageName(ctx.lang)}. Name the claim, number, method, entity, or event itself, never "both discuss" or "related to". ${WORD_LINE} No preamble.`,
     "6. Use block and document ids exactly as given.",
     "",
     'Return ONLY JSON: {"links": [{"fromBlockId": string, "fromQuote": string, "toDocumentId": string, "toBlockId": string, "toQuote": string, "reason": string}]}',
@@ -101,7 +101,7 @@ export function connectVerifyPrompt(ctx: ConnectVerifyCtx): string {
     "",
     "Rules:",
     "1. For every proposed link, read the passage around each quote in its document. keep is true only when the link holds by the rules above and nothing else in either document contradicts it.",
-    `2. reason: for a kept link, one plain sentence naming the specific thing both passages say, under 140 characters, in ${languageName(ctx.lang)}. Rewrite the scan's reason when it is vague or wrong. For a dropped link, one short sentence saying why it does not hold.`,
+    `2. reason: for a kept link, one plain sentence naming the specific thing both passages say, under 140 characters, in ${languageName(ctx.lang)}. ${WORD_LINE} Rewrite the scan's reason when it is vague or wrong. For a dropped link, one short sentence saying why it does not hold.`,
     "3. Answer for every index once. Never add a link.",
     "",
     'Return ONLY JSON: {"links": [{"index": number, "keep": boolean, "reason": string}]}',
