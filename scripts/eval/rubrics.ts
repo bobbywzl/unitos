@@ -23,7 +23,7 @@ export const RUBRICS: Record<string, Rubric> = {
     criteria: [
       { key: "first_read", ask: "Would a reader with no training in this field understand the rewrite on the first read, with no term left undefined?" },
       { key: "fidelity", ask: "Does the rewrite keep every claim, number, named entity, and condition of the passage, and add no claim the passage does not make?" },
-      { key: "plain", ask: "Are the words everyday words, with each technical term replaced or defined where it first appears, and no filler?" },
+      { key: "plain", ask: "Are the words the simplest that carry the meaning: everyday words, a technical term only where everyday words lose part of the meaning and defined where it first appears, no harder word or longer wording where an easier word or fewer words say the same, and no filler?" },
       { key: "markers", ask: "Does every rewritten sentence end with one [[n]] marker naming the original sentences it restates, and is every original sentence restated?" },
       { key: "natural", ask: "Does it read as one passage in the passage's own language, saying what happens before why it matters, not as a list of definitions?" },
     ],
@@ -115,5 +115,6 @@ export const RUBRICS: Record<string, Rubric> = {
 // The criteria every assistant-voice tool shares, appended to its rubric.
 export const SHARED_CRITERIA: { key: string; ask: string }[] = [
   { key: "style", ask: "Is the answer direct and first, in short sentences and plain words, one point per sentence, with no idioms, no complex phrases, no preamble, no filler, and no closing summary?" },
+  { key: "words", ask: "Is each idea in the wording that costs the reader the least effort: no harder word where an easier word says the same, no more words where fewer say the same, a term only where everyday words lose part of the meaning, and one name per thing?" },
   { key: "language", ask: "Is the output in the language the prompt asked for (the reader's UI language for assistant-voice tools, the passage's language for Simplify)?" },
 ];

@@ -1,5 +1,5 @@
 import type { Lang } from "@/lib/i18n/config";
-import { languageName, profileLines, type ReaderProfileCtx } from "@/lib/prompts/types";
+import { languageName, profileLines, WORD_LINE, type ReaderProfileCtx } from "@/lib/prompts/types";
 
 // Similar links (SPEC.md §13): the reader just made a link. The documents
 // above are the project's other documents. The model finds the passages in
@@ -46,7 +46,7 @@ export function similarLinksPrompt(ctx: SimilarLinksCtx): string {
     `3. Propose at most ${ctx.max} similar links, the strongest first, at most one per document. Every similar link adds something the link and the other similar links do not say: another case, another cause, another number, the other side. No similar link is a valid answer: fewer is better than weak ones.`,
     "4. end: which passage of the link the new passage joins: \"from\" or \"to\". Pick the passage the new passage is closest to.",
     "5. blockId: the alias of the block above that holds the new passage, as tagged. quote: the passage copied verbatim from that block, 8 to 300 characters, never paraphrased.",
-    `6. reason: one plain sentence saying what the new passage and the link's passage have in common, under 140 characters, in ${languageName(ctx.lang)}. Name the claim, number, method, entity, or event itself, never "both discuss" or "related to".`,
+    `6. reason: one plain sentence saying what the new passage and the link's passage have in common, under 140 characters, in ${languageName(ctx.lang)}. Name the claim, number, method, entity, or event itself, never "both discuss" or "related to". ${WORD_LINE}`,
     "",
     'Return ONLY JSON: {"links": [{"end": "from" | "to", "blockId": string, "quote": string, "reason": string}]}',
   ].join("\n");
