@@ -142,7 +142,6 @@ import { ArticleErrors } from "@/components/reader/article-errors";
 import { Bibliography, referenceCard, setReferenceCards } from "@/components/reader/bibliography";
 import type { ConversionInfo } from "@/components/reader/conversion-strip";
 import { HIGHLIGHT_HUES, HUE_DOT, HUE_KEY } from "@/components/reader/hues";
-import { HueLabelBox, hueLabelWanted, type HueLabelAsk } from "@/components/panels/hue-label";
 import { useAnnotationSections } from "@/lib/annotations/sections-store";
 import type { PageMark } from "@/components/reader/page-block";
 import type { PageSize } from "@/lib/handwritten/pages";
@@ -2052,10 +2051,8 @@ export function ReaderInteractions({
   const [toast, setToast] = useState<string | null>(null);
   // The outputs Replace or Insert put in the text (SPEC.md §29), by card and output.
   const [placedOutputs, setPlacedOutputs] = useState<ReadonlySet<string>>(new Set());
-  // A highlight color's label, asked after the first highlight in the color
-  // and opened from a highlight's card (hue-label.tsx).
-  const [hueLabelAsk, setHueLabelAsk] = useState<HueLabelAsk | null>(null);
-  const closeHueLabel = useCallback(() => setHueLabelAsk(null), []);
+  // A highlight color's label, made before 2026-12-30: no surface asks for
+  // one now, and a stored one still shows in the color's tip.
   const annotationSections = useAnnotationSections();
   const hueLabelOf = (color: string | null) =>
     annotationSections.sections.find((s) => s.color === (color ?? "clay")) ?? null;
@@ -7446,18 +7443,6 @@ export function ReaderInteractions({
     const { anchor } = popover;
     setCommentError(null);
     setToolError(null);
-    // The first highlight in a color asks what the color means, under the
-    // highlighted words (hue-label.tsx).
-    if (input.color) {
-      const sel = window.getSelection();
-      const rect = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null;
-      const color = input.color;
-      if (rect && rect.width > 0) {
-        void hueLabelWanted(color).then((wanted) => {
-          if (wanted) setHueLabelAsk({ color, left: rect.left, top: rect.bottom + 8 });
-        });
-      }
-    }
     await flushLiveBlock(anchor.blockId);
     markFreshAnchor(anchor);
     // Every segment of the passage paints at once, a comment as a comment.
@@ -11613,7 +11598,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           })}
         </div>
       )}
-      {hueLabelAsk && <HueLabelBox key={`${hueLabelAsk.color}:${hueLabelAsk.left}:${hueLabelAsk.top}`} ask={hueLabelAsk} onClose={closeHueLabel} />}
       <Presence show={annotationCard !== null} exit="pop">
       {annotationCard && (
         <div
@@ -11651,28 +11635,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             >
               {annotationCard.kind === "highlight" ? t("reader.highlight") : t("reader.comment")}
             </span>
-            {/* The color's label: a press names it, or renames it. */}
-            {annotationCard.kind === "highlight" && (
-              <button
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  const box = e.currentTarget.getBoundingClientRect();
-                  const label = hueLabelOf(annotationCard.color);
-                  setHueLabelAsk({
-                    color: annotationCard.color ?? "clay",
-                    left: box.left,
-                    top: box.bottom + 6,
-                    title: label?.title ?? "",
-                  });
-                }}
-                data-track="highlight-color-label"
-                data-no-drag
-                data-tip={t("panels.colorLabelTitle")}
-                className="ml-1.5 max-w-28 truncate rounded-full bg-sand-100 px-2 py-0.5 text-[11px] font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800"
-              >
-                {hueLabelOf(annotationCard.color)?.title ?? t("panels.colorLabel")}
-              </button>
-            )}
             {/* One head for every card a mark opens (SPEC.md §6): the kind
                 and Delete, away from ✕; then Link across texts (a
                 highlight) and ✕. */}

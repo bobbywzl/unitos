@@ -22,6 +22,7 @@ import { keys } from "@/components/docs/keys";
 import { aroundPageStarts, FIGURE, findIndexed, posInBlock } from "@/components/docs/layer/anchor";
 import { PAGE_FLASH_EVENT } from "@/components/docs/layer/events";
 import { annotationKindColor, LINK_KIND_VAR } from "@/lib/annotations/kind";
+import { joinClass, underFill } from "@/lib/annotations/mark-fill";
 import { HOLD_TOLERANCE_PX } from "@/lib/hold-drag";
 import type { TFunc } from "@/lib/i18n/dictionaries";
 import { MARK_SWEPT_EVENT, type MarkSweptDetail } from "@/lib/mark-sweep";
@@ -110,7 +111,7 @@ function smaller(a: Highlight, b: Highlight): Highlight {
     An annotation's color paints over a plain note's clay. Words under two
     annotations or notes or more carry every one's source (data-stack-sources):
     a click opens the reader's chooser of them (SPEC.md §6). */
-function segmentAttrs(covering: Highlight[], blockId: string, t: TFunc, editing: boolean): Record<string, string> {
+function segmentAttrs(covering: Highlight[], blockId: string, t: TFunc, editing: boolean, join = ""): Record<string, string> {
   const link = covering.find((h) => h.kind === "link");
   const anchors = covering.filter((h) => h.kind === "anchor");
   const anchor = anchors.length > 1 ? anchors.reduce(smaller) : anchors[0];
@@ -135,6 +136,13 @@ function segmentAttrs(covering: Highlight[], blockId: string, t: TFunc, editing:
     attrs["data-sweep"] = `${blockId}:${h.start}:${h.end}`;
     if (h.freshDelay) attrs.style = `animation-delay: ${h.freshDelay}ms`;
     return " mark-sweep";
+  };
+  // Every other annotation on the words paints its fill under them.
+  const under = (named: Highlight | undefined) => {
+    const shadow = underFill(covering, named);
+    if (!shadow) return;
+    attrs["data-under-fill"] = "";
+    attrs.style = `${attrs.style ? `${attrs.style}; ` : ""}box-shadow: ${shadow}`;
   };
   if (anchor?.sourceId) attrs["data-source-id"] = anchor.sourceId;
   if (stacked.length > 1) attrs["data-stack-sources"] = stacked.join(" ");
@@ -169,7 +177,8 @@ function segmentAttrs(covering: Highlight[], blockId: string, t: TFunc, editing:
       .filter((s): s is string => Boolean(s))
       .join("\n");
     if (tip) attrs["data-tip"] = tip;
-    attrs.class = `link-mark${link.stitchLink ? " link-mark-stitch" : ""} rounded-[4px]${sweep(link)}${selectionClass}`;
+    attrs.class = `link-mark${link.stitchLink ? " link-mark-stitch" : ""} rounded-[4px]${join}${sweep(link)}${selectionClass}`;
+    under(undefined);
     return attrs;
   }
   const markClass = simplify
@@ -183,7 +192,8 @@ function segmentAttrs(covering: Highlight[], blockId: string, t: TFunc, editing:
         : salience
           ? "salience-mark"
           : "";
-  attrs.class = `${markClass}${selectionClass}${anchors.length > 1 ? " hl-stacked" : ""}${sweep(simplify ?? anchor ?? extract ?? salience)}${leaving ? " mark-out" : ""} rounded-[4px]${focusable || noteMark || extractMark ? " annotation-mark" : ""}`;
+  attrs.class = `${markClass}${selectionClass}${anchors.length > 1 ? " hl-stacked" : ""}${sweep(simplify ?? anchor ?? extract ?? salience)}${leaving ? " mark-out" : ""} rounded-[4px]${join}${focusable || noteMark || extractMark ? " annotation-mark" : ""}`;
+  under(simplify ? undefined : painted);
   return attrs;
 }
 
@@ -424,15 +434,17 @@ function build(doc: PMNode, highlights: Record<string, Highlight[]>, t: TFunc, e
     const painted = (id ? (highlights[id] ?? []) : []).filter((h) => h.end > h.start && PAINTED.has(h.kind));
     if (!id || painted.length === 0) return false;
     const points = [...new Set(painted.flatMap((h) => [h.start, h.end]))].sort((a, b) => a - b);
+    const over = (i: number) =>
+      i < 0 || i >= points.length - 1 ? [] : painted.filter((h) => h.start <= points[i] && h.end >= points[i + 1]);
     for (let i = 0; i < points.length - 1; i++) {
       const [start, end] = [points[i], points[i + 1]];
-      const covering = painted.filter((h) => h.start <= start && h.end >= end);
+      const covering = over(i);
       if (covering.length === 0) continue;
       const from = posInBlock(node, pos, start);
       const to = posInBlock(node, pos, end, true);
       if (to <= from) continue;
       // A mark paints the words on both sides of a page start, never the page start.
-      const attrs = segmentAttrs(covering, id, t, editing);
+      const attrs = segmentAttrs(covering, id, t, editing, joinClass(over(i - 1), covering, over(i + 1)));
       for (const [a, b] of aroundPageStarts(doc, from, to)) {
         decorations.push(Decoration.inline(a, b, attrs, { inclusiveStart: false, inclusiveEnd: false }));
       }

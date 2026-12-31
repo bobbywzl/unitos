@@ -245,6 +245,13 @@ export function AnnotationCard({
       data-annotation-id={annotation.id}
       data-annotation-source-id={sourceId ?? undefined}
       data-annotation-kind={annotation.kind}
+      // A double-click on the card jumps to its mark (SPEC.md §6), except
+      // on a control or in a field, where it is that control's own.
+      onDoubleClick={(e) => {
+        if (!notebookId || !sourceId || !canJumpTo(annotation, documentId)) return;
+        if ((e.target as HTMLElement).closest("button, a, input, textarea, select, [contenteditable='true'], [role='menu']")) return;
+        jumpToAnnotation(router, notebookId, documentId, sourceId);
+      }}
       className={`group/annotation ${card}`}
       style={{ "--kind": color } as React.CSSProperties}
     >
