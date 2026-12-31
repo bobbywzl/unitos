@@ -10,7 +10,8 @@ const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
 p.on("pageerror", e => console.log("PAGEERROR", e.message));
 await p.goto(`http://localhost:3111/n/${NB}?doc=${DOC}`, { waitUntil: "networkidle", timeout: 120000 }).catch(e=>console.log("goto", e.message));
 await p.waitForTimeout(2500);
-const open = async () => { if (!(await p.locator("nav[data-contents]").count())) { await p.click("button[data-contents]"); await p.waitForTimeout(1200); } };
+// Full reading (SPEC.md §6) keeps the Contents button away: the pointer at the window's top edge brings it.
+const open = async () => { if (!(await p.locator("nav[data-contents]").count())) { await p.mouse.move(700, 4); await p.waitForTimeout(600); await p.click("button[data-contents]"); await p.waitForTimeout(1200); } };
 const rows = async () => (await p.locator("nav[data-contents] li").allTextContents()).join(" | ");
 await open(); console.log("rows:", await rows());
 const row = p.locator("nav[data-contents] li", { hasText: "The monetization gap" });

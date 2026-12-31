@@ -71,6 +71,7 @@ for (const doc of DOCS.split(",").filter(Boolean)) {
     }, PARA);
     await page.waitForTimeout(400);
 
+    const rail = 'nav[data-nudge="rail"]';
     const steps = [];
     const step = async (name, act) => {
       await page.evaluate((l) => { window.__label = l; }, name);
@@ -80,12 +81,18 @@ for (const doc of DOCS.split(",").filter(Boolean)) {
       steps.push(name);
     };
     const press = async (selector) => {
+      // Full reading (SPEC.md §6): the rail of a folded tray is away until
+      // the pointer is at the window's top edge.
+      const away = await page.evaluate(() => (document.querySelector('nav[data-nudge="rail"]')?.getBoundingClientRect().left ?? 0) >= window.innerWidth);
+      if (away && selector.startsWith(rail)) {
+        await page.mouse.move(width / 3, 4);
+        await page.waitForTimeout(500);
+      }
       const b = await page.locator(selector).first().boundingBox();
       await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
       // Off the rail, so the folded tray does not peek.
       await page.mouse.move(width / 3, 600);
     };
-    const rail = 'nav[data-nudge="rail"]';
     const floating = page.locator("[data-floating-note]");
     const float = async () => {
       const b = await page.locator('aside[data-track-surface="tray"] [data-note-id]').first().boundingBox();

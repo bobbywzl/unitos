@@ -18,7 +18,7 @@ const DEPTH_RULES: Record<SummaryDepth, string[]> = {
   layman: [
     "Task: layman summary.",
     "1. Write for a reader with no training in this field. Highly simple, intuitive, condensed: the core of what the document is about.",
-    "2. Use everyday words. Replace every technical term with plain language, or define it in the sentence where it first appears.",
+    "2. Go down the steps of the word-choice rule below for every idea: one everyday word, then a few everyday words, then the term with its meaning.",
     "3. Lead with what the document found and why it matters, in two sentences. Then how the authors got there, in plain steps. Then the one limit or condition the document puts on its own claim, when it states one.",
     "4. A short analogy is fine when it makes a mechanism clearer. Never trade accuracy for simplicity: a simplified number is still the document's number.",
     "5. Keep it under 180 words.",

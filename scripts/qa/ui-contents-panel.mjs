@@ -9,9 +9,16 @@ const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
 p.on("pageerror", e => console.log("PAGEERROR", e.message));
 p.on("console", m => { if (m.type()==="error") console.log("console:", m.text().slice(0,200)); });
+// Full reading (SPEC.md §6) keeps the bars away: the pointer at the window's
+// top edge brings them, and a wide page has the panel's button in the toolbar.
+const openPanel = async () => {
+  await p.mouse.move(700, 4);
+  await p.waitForTimeout(600);
+  await p.locator('.docs-outline-open, [data-track$="outline-open"]').first().click();
+};
 await p.goto(`http://localhost:3111/n/${NB}?doc=${DOC}`, { waitUntil: "networkidle", timeout: 120000 }).catch(e=>console.log("goto", e.message));
 await p.waitForTimeout(2500);
-if (!(await p.locator(".docs-outline").count())) await p.click(".docs-outline-open");
+if (!(await p.locator(".docs-outline").count())) await openPanel();
 await p.waitForTimeout(1500);
 const rows = async () => (await p.locator(".docs-outline-row").allTextContents()).join(" | ");
 console.log("rows:", await rows());
@@ -41,7 +48,7 @@ await p.keyboard.type("Russia"); await p.keyboard.press("Enter"); await p.waitFo
 console.log("after add:", await rows());
 await p.screenshot({ path: `${out}/6-added.png` });
 await p.reload({ waitUntil: "networkidle" }); await p.waitForTimeout(3000);
-if (!(await p.locator(".docs-outline").count())) await p.click(".docs-outline-open");
+if (!(await p.locator(".docs-outline").count())) await openPanel();
 await p.waitForTimeout(1500);
 console.log("after reload:", await rows());
 // jump to the part

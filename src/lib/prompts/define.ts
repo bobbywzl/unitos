@@ -1,5 +1,5 @@
 import { defineWord } from "@/lib/define";
-import { answerLanguage, profileLines, type PromptCtx } from "@/lib/prompts/types";
+import { answerLanguage, profileLines, WORD_LINE, type PromptCtx } from "@/lib/prompts/types";
 
 // DEFINE: the Define tool, the first row of the text toolbar when the
 // selection is one word, never Chinese text (SPEC.md §6). The definition
@@ -27,7 +27,7 @@ export function definePrompt(ctx: PromptCtx): string {
     "",
     "Define the selected word for this reader.",
     "1. Before you write, read the sentence it sits in and work out what it means there. When the document defines it, use the document's definition, not a general one. Spell out an acronym or an abbreviation first. Define a symbol or a variable by what it stands for in this document. For a name — a person, a company, a place, a product — say who or what it is and its role in this document.",
-    "2. Write what it means in this sentence in one sentence, in plain words: no word harder than the one defined, and never the word itself.",
+    `2. Write what it means in this sentence in one sentence, in plain words: no word harder than the one defined, and never the word itself. ${WORD_LINE}`,
     "3. When its everyday meaning is different from its meaning here, add one sentence with the everyday meaning. Otherwise stop after the first sentence.",
     "4. Pitch it at the reader's background: a reader who knows the field gets the precise sense, a reader who does not gets everyday words.",
     'Keep it under 40 words. Plain text: no markdown, no heading, no list. Start with the meaning: no preamble, never repeat the word, never open with "In this context" or "Here".',

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_SEGMENTS } from "@/lib/anchors/passage-limit";
 import { db } from "@/lib/db";
+import { joinSegments } from "@/lib/anchors/join";
 import { resolveAnchor, type AnchorInput, type ResolvedAnchor } from "@/lib/anchors/resolve";
 
 // A passage (SPEC.md §5): one selection over one or more blocks, in reading
@@ -8,7 +9,9 @@ import { resolveAnchor, type AnchorInput, type ResolvedAnchor } from "@/lib/anch
 // selection crossed blocks, every block's anchor as `segments` — the first
 // segment is the anchor. Each segment resolves through the ladder on its own;
 // the segments that resolve are the passage, and every one becomes a source
-// of the note, so the note's marks cover the whole selection.
+// of the note, so the note's marks cover the whole selection. A selection
+// of segments that do not touch (lib/anchors/join.ts) travels the same way:
+// one segment per segment, several in one block where the segments share it.
 
 export const anchorInputSchema = z.object({
   blockId: z.string().min(1),
@@ -27,21 +30,28 @@ export { MAX_SEGMENTS };
 
 export const segmentsSchema = z.array(anchorInputSchema).min(1).max(MAX_SEGMENTS).optional();
 
-/** The passage's segments, resolved: every segment that resolves, one per
-    block, in the document's block order. Empty when none resolves. */
+/** The passage's segments, resolved: every segment that resolves, in the
+    document's block order, then by place in the block. A block holds
+    several segments when the reader joined segments that do not touch
+    (lib/anchors/join.ts); two of one block that overlap or touch are one. */
 export function resolvePassage(
   blocks: { id: string; text: string }[],
   anchor: AnchorInput,
   segments: AnchorInput[] | undefined,
 ): ResolvedAnchor[] {
   const order = new Map(blocks.map((b, i) => [b.id, i]));
-  const byBlock = new Map<string, ResolvedAnchor>();
+  const text = new Map(blocks.map((b) => [b.id, b.text]));
+  const resolved: ResolvedAnchor[] = [];
   for (const segment of segments && segments.length > 0 ? segments : [anchor]) {
     if (segment.endOffset <= segment.startOffset) continue;
-    const resolved = resolveAnchor(blocks, segment);
-    if (resolved && !byBlock.has(resolved.blockId)) byBlock.set(resolved.blockId, resolved);
+    const found = resolveAnchor(blocks, segment);
+    if (found) resolved.push(found);
   }
-  return [...byBlock.values()].sort((a, b) => (order.get(a.blockId) ?? 0) - (order.get(b.blockId) ?? 0));
+  return joinSegments(
+    resolved,
+    (id) => order.get(id) ?? 0,
+    (id) => text.get(id) ?? null,
+  );
 }
 
 /** The passage's text: the segments' quotes, one paragraph each. */

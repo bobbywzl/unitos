@@ -8,7 +8,7 @@ import { documentPrefix, pageNames } from "@/lib/derive/context";
 import { callForJson } from "@/lib/derive/json-call";
 import { isLang, type Lang } from "@/lib/i18n/config";
 import { currentLang } from "@/lib/i18n/server";
-import { languageName } from "@/lib/prompts/types";
+import { languageName, WORD_LINE } from "@/lib/prompts/types";
 import type { UsageMeta } from "@/lib/usage";
 
 // On-ingest glossary extraction: terms, acronyms, symbols (SPEC.md §8 Phase 7).
@@ -105,7 +105,7 @@ function glossaryPrompt(lang: Lang): string {
     "may need defined.",
     "1. Only include terms the document actually uses. 5 to 60 terms for a typical document.",
     "2. term: the term exactly as the document writes it. Never translate the term.",
-    `3. definition: one sentence, two at most, in plain words, grounded in how the document uses the term. Write every definition in ${languageName(lang)}.`,
+    `3. definition: one sentence, two at most, in plain words, grounded in how the document uses the term. ${WORD_LINE} No word harder than the term defined. Write every definition in ${languageName(lang)}.`,
     "4. blockIds: blocks where the term is defined or used centrally. Use ids exactly as",
     "   they appear in [block <id>] markers.",
     "",
