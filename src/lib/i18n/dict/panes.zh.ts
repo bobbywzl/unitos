@@ -479,6 +479,7 @@ export const zh: Record<keyof typeof en, string> = {
   graphDocsOne: "1 个文档",
   graphLinks: "{n} 条链接",
   graphLinksOne: "1 条链接",
+  linkSearch: "搜索链接",
   graphRecommended: "{n} 条推荐链接",
   graphRecommendedOne: "1 条推荐链接",
   graphKeyLink: "链接",
