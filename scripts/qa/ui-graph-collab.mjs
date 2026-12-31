@@ -145,6 +145,9 @@ await bobby.keyboard.press("Escape");
 await bobby.keyboard.press("Escape");
 await bobby.keyboard.press("Escape");
 await bobby.waitForTimeout(600);
+// Full reading (SPEC.md §6) keeps the bars away: the pointer at the window's top edge brings them.
+await bobby.mouse.move(700, 4);
+await bobby.waitForTimeout(600);
 await bobby.locator('[data-track="history"]').first().click();
 await bobby.waitForTimeout(1500);
 const history = (await bobby.locator("body").textContent()) ?? "";

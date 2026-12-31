@@ -37,7 +37,7 @@ export const en = {
   // and Add to a note…, which appends the quote and the comment to a note.
   addCommentTitle: "Add comment",
   addNewNoteIn: "New note in",
-  addToExistingNote: "Add to a note…",
+  addToExistingNote: "Add to note",
   addToExistingNoteTitle: "Add to note",
   addPickNote: "Which note?",
   linkAcrossTexts: "Link across texts",
@@ -330,7 +330,7 @@ export const en = {
   defaultSectionTitle: "Notes",
   // The link card: opens when a link closes
   linkCard: "Link",
-  linkAboutPlaceholder: "What is this link about?",
+  linkAboutPlaceholder: "Title",
   linkAboutSaveTitle: "Save",
   linkQuoteMore: "Add word",
   linkQuoteLess: "Drop word",

@@ -3,12 +3,12 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "@/lib/held-router";
-import type { GeneratedDocumentView, GraphEdge, GraphNode, RecommendedLinkView } from "@/lib/types";
+import type { GeneratedDocumentView, GraphEdge, GraphEdgeLink, GraphNode, RecommendedLinkView } from "@/lib/types";
 import { api } from "@/lib/api";
 import { useCollab } from "@/components/collab/collab-context";
 import { AuthorChip } from "@/components/collab/person-badge";
 import { ReplyThread } from "@/components/collab/reply-thread";
-import { ArrowLeftIcon, EyeIcon, EyeOffIcon, PageIcon, UnlinkIcon } from "@/components/icons";
+import { ArrowLeftIcon, ChevronDownIcon, EyeIcon, EyeOffIcon, PageIcon, UnlinkIcon } from "@/components/icons";
 import { setRecommendedShown, useRecommendedShown } from "@/lib/graph/recommended-shown";
 import {
   markSimilarLinksSeen,
@@ -22,11 +22,12 @@ import { clipWords } from "@/lib/markdown-preview";
 import { GeneratedList } from "@/components/graph/generated-list";
 import { AwayLinkBar, AwayLinksContext } from "@/components/graph/away-link";
 import type { SharedShape } from "@/lib/graph/shared-shape";
-import { LinkDetail } from "@/components/graph/link-detail";
+import { LinkDetail, LinkTitleField } from "@/components/graph/link-detail";
 import { acceptBody, useReasonDrafts } from "@/lib/links/reason-drafts";
 import { AllLinksActions } from "@/components/graph/all-links";
 import { GraphUndoPill, useLinkUndo } from "@/components/graph/graph-undo";
 import { undoIdOf } from "@/lib/graph/undo";
+import { LinkSearch } from "@/components/graph/link-search";
 import { createLink, LinkPanel, PANEL_BUTTON, PANEL_SHELL, PanelHead, type LinkSelection } from "@/components/graph/link-panel";
 import { readStitchPick, StitchBox, writeStitchPick } from "@/components/graph/stitch-box";
 import type { TFunc } from "@/lib/i18n/dictionaries";
@@ -183,6 +184,13 @@ export function GraphOverlay({
     setOpenLinkId(undefined);
     setSide(next);
   }, []);
+  // A search row's link opens in its pair's links panel.
+  const showLink = useCallback((link: GraphEdgeLink) => {
+    setAdding(false);
+    const [a, b] = [link.fromDocumentId, link.toDocumentId].sort();
+    setSide({ a, b });
+    setOpenLinkId(link.id);
+  }, []);
   // The documents picked for Stitch (SPEC.md §22): a ⇧-click on a node, or
   // any click while picking. Empty = every document. A node that leaves
   // the graph leaves the pick: the pick the canvas and the box read is the
@@ -274,6 +282,8 @@ export function GraphOverlay({
         <span className="mr-auto empty:hidden">
           <GraphUndoPill notebookId={notebookId} />
         </span>
+        {/* Link search (link-search.tsx): the links alone, never the documents' text. */}
+        {edges.length > 0 && <LinkSearch edges={edges} onOpen={showLink} />}
         <button
           onClick={() => setSide((v) => (v === "recommended" ? null : "recommended"))}
           data-track="graph-recommended-links"
@@ -388,12 +398,7 @@ export function GraphOverlay({
               onOpenDocument={onClose}
               edges={edges}
               onShowDocument={(id) => select({ nodeId: id })}
-              onShowLink={(link) => {
-                setAdding(false);
-                const [a, b] = [link.fromDocumentId, link.toDocumentId].sort();
-                setSide({ a, b });
-                setOpenLinkId(link.id);
-              }}
+              onShowLink={showLink}
             />
           )}
         </div>
@@ -521,16 +526,34 @@ export function RecommendedLinkList({
         return (
         <div key={l.id} data-link-row={l.id} className="relative scroll-mt-1 rounded-[18px] bg-card p-3.5 shadow-soft">
           <AwayLinkBar linkId={l.id} />
+          {/* An editor's open link shows its title as a field to type in:
+              a draft until Accept. */}
+          {open && canEdit && (
+            <div className="mb-1 flex items-start gap-1.5">
+              <button
+                onClick={() => setOpenId(null)}
+                data-track="graph-link-expand"
+                aria-expanded
+                aria-label={t("common.close")}
+                className="mt-[2px] flex size-4 shrink-0 items-center justify-center rounded text-sand-500 hover:text-clay-800"
+              >
+                <ChevronDownIcon size={12} />
+              </button>
+              <LinkTitleField
+                base={l.reason ?? l.title ?? ""}
+                draft={drafts[l.id]}
+                onDraft={(typed) => setDraft(l.id, typed.trim() === (l.reason ?? l.title ?? "") ? null : typed)}
+              />
+            </div>
+          )}
+          {!(open && canEdit) && (
           <button
             onClick={() => setOpenId(open ? null : l.id)}
             data-track="graph-link-expand"
             aria-expanded={open}
             className="block w-full rounded-lg text-left hover:bg-clay-100/60"
           >
-            {/* An editor's open link shows its description in the box under it. */}
-            {!(open && canEdit && (drafts[l.id]?.trim() || l.reason)) && (
-              <p className="text-[12.5px] leading-normal font-semibold">{(drafts[l.id]?.trim() || l.reason) ?? l.title ?? clipWords(l.quotedText, 80)}</p>
-            )}
+            <p className="text-[15px] leading-[1.35] font-semibold">{drafts[l.id]?.trim() || (l.reason ?? l.title ?? clipWords(l.quotedText, 80))}</p>
             {!open && l.reason && (
               <p className="mt-1.5 line-clamp-2 border-l-2 border-clay-300 pl-2 text-xs text-sand-600">
                 {l.quotedText}
@@ -542,20 +565,12 @@ export function RecommendedLinkList({
               </p>
             )}
           </button>
+          )}
           {open && (
             <div className="mt-2">
               <LinkDetail
                 link={l}
                 onOpen={(documentId, blockId) => openDocument(documentId, l.id, blockId)}
-                edit={
-                  canEdit
-                    ? {
-                        busy: busyId !== null,
-                        draft: drafts[l.id],
-                        onDraft: (reason) => setDraft(l.id, reason.trim() === (l.reason ?? "") ? null : reason),
-                      }
-                    : undefined
-                }
               />
             </div>
           )}

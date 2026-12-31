@@ -24,7 +24,7 @@ export const zh: Record<keyof typeof en, string> = {
   addToNotesMoreTitle: "更多",
   addCommentTitle: "添加评论",
   addNewNoteIn: "新建笔记到",
-  addToExistingNote: "加入笔记…",
+  addToExistingNote: "加入笔记",
   addToExistingNoteTitle: "加入笔记",
   addPickNote: "加入哪条笔记？",
   linkAcrossTexts: "跨文本链接",
@@ -305,7 +305,7 @@ export const zh: Record<keyof typeof en, string> = {
   defaultSectionTitle: "笔记",
   // The link card: opens when a link closes
   linkCard: "链接",
-  linkAboutPlaceholder: "这个链接是关于什么的？",
+  linkAboutPlaceholder: "标题",
   linkAboutSaveTitle: "保存",
   linkQuoteMore: "多一个词",
   linkQuoteLess: "少一个词",

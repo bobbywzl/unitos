@@ -266,6 +266,7 @@ export function AnswerToolbar({
       // The selection must survive the press: a mousedown that moves focus
       // clears it before the click lands.
       onMouseDown={(e) => e.preventDefault()}
+      data-answer-toolbar
       className="flex items-center gap-0.5 rounded-full bg-card p-1 whitespace-nowrap shadow-float"
     >
       <button
