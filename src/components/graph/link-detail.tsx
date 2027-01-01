@@ -29,6 +29,9 @@ export type LinkDetailLink = {
   toTitle: string;
   quotedText: string;
   toQuotedText: string | null;
+  /** The context line of each end. Absent or null: none. */
+  fromContext?: string | null;
+  toContext?: string | null;
   fromBlockText: string | null;
   toBlockText: string | null;
   fromWhole: boolean;
@@ -242,6 +245,7 @@ const END_BUTTON =
 function LinkEnd({
   title,
   quote,
+  context,
   blockText,
   notes,
   onOpen,
@@ -253,6 +257,8 @@ function LinkEnd({
   title: string;
   /** Null: the end is the document as a whole, or a note alone. */
   quote: string | null;
+  /** The context line: what the quote is about, under the quote. */
+  context?: string | null;
   blockText: string | null;
   notes: LinkNote[];
   onOpen: () => void;
@@ -294,7 +300,14 @@ function LinkEnd({
       )}
       {linked?.conversation && <Conversation conversation={linked.conversation} onOpenBlock={onOpenBlock} />}
       {quote ? (
-        <Passage quote={quote} blockText={blockText} />
+        <>
+          <Passage quote={quote} blockText={blockText} />
+          {context && (
+            <p data-link-context className="border-t border-sand-200 pt-1 text-[12px] leading-snug break-words text-sand-600">
+              {context}
+            </p>
+          )}
+        </>
       ) : (
         !linked && <p className="text-[12px] text-sand-500">{t("panes.linkEndWholeDocument")}</p>
       )}
@@ -393,6 +406,7 @@ export function LinkDetail({
       <LinkEnd
         title={link.fromTitle}
         quote={link.fromWhole ? null : link.quotedText}
+        context={link.fromContext}
         blockText={link.fromBlockText}
         notes={link.fromNotes}
         onOpen={() => onOpen(link.fromDocumentId)}
@@ -404,6 +418,7 @@ export function LinkDetail({
       <LinkEnd
         title={link.toTitle}
         quote={link.toQuotedText}
+        context={link.toContext}
         blockText={link.toBlockText}
         notes={link.toNotes}
         onOpen={() => onOpen(link.toDocumentId)}

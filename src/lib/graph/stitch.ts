@@ -33,6 +33,7 @@ import { rank } from "@/lib/graph/rank";
 import { linkPicker, partsOfBlocks, contextSpan } from "@/lib/graph/link-pick";
 import {
   STITCH_LINK_LIST_MAX,
+  STITCH_CONTEXT_MAX,
   STITCH_LINK_QUOTE_MAX,
   STITCH_SOURCES_PER_PART,
   STITCH_NOTE_LIST_MAX,
@@ -138,6 +139,10 @@ export const stitchOutputSchema = z.object({
         toBlockId: z.string().max(80).nullish(),
         toNoteId: z.string().max(40).nullish(),
         toQuote: quote,
+        // The context line of each end: one sentence for a quote that is not
+        // clear alone. Cut when long, never a reason to refuse the answer.
+        fromContext: z.string().nullish(),
+        toContext: z.string().nullish(),
         reason: z.string().min(1).max(900),
       }),
     )
@@ -1136,6 +1141,10 @@ export async function stitch(input: {
       data: {
         recommended: true,
         reason: link.reason.trim(),
+        // A context line stands under a quote the model chose: never under a
+        // whole document, and never under an annotation's or a note's anchor.
+        fromContext: from && !fromNote ? contextLine(link.fromContext) : null,
+        toContext: to && !toNote ? contextLine(link.toContext) : null,
         createdById: input.userId,
         fromDocumentId,
         fromBlockId: fromAnchor.blockId,
@@ -1291,6 +1300,12 @@ function noteEndOf(endByAlias: Map<string, LinkEndChoice>, ref: string | null | 
     note-end.ts), checked against the blocks read: the stored quote is the
     text at the stored offsets, or the end is the annotation or the note
     alone. */
+/** A context line as stored: trimmed, 240 characters at most, null when empty. */
+function contextLine(text: string | null | undefined): string | null {
+  const line = (text ?? "").trim();
+  return line ? clip(line, STITCH_CONTEXT_MAX) : null;
+}
+
 async function noteAnchor(end: LinkEndChoice, blockByRef: Map<string, DocBlock>): Promise<Resolved | null> {
   const anchor = (await noteEnd(end.id, end.documentId))?.anchor;
   const block = anchor ? blockByRef.get(anchor.blockId) : undefined;

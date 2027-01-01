@@ -799,6 +799,11 @@ model DocLink {
   id             String   @id @default(cuid())
   recommended    Boolean  @default(false)
   reason         String?
+  // The context line of each end (SPEC.md §22): one sentence the assistant
+  // writes for a quote that is not clear alone. Null: the quote needs none,
+  // a reader made the link, or the reader changed the quote since.
+  fromContext    String?
+  toContext      String?
   createdById    String? // account that made the link, or triggered the scan
   replies        Reply[]
   fromDocumentId String

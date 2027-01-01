@@ -531,6 +531,10 @@ export type GraphEdgeLink = {
   toTitle: string;
   quotedText: string; // the from end
   toQuotedText: string | null; // the to end; null = document-level
+  /** The context line of each end: what the quote is about, when the quote
+      alone is not clear. Null on most links. */
+  fromContext?: string | null;
+  toContext?: string | null;
   // The block each end's quote sits in, whole: the passage the expanded link
   // shows around the quote. Null when the block is gone or the end is
   // document-level.
@@ -582,6 +586,10 @@ export type RecommendedLinkView = {
   toTitle: string;
   quotedText: string; // the from end
   toQuotedText: string | null; // the to end; null = document-level
+  /** The context line of each end: what the quote is about, when the quote
+      alone is not clear. Null on most links. */
+  fromContext?: string | null;
+  toContext?: string | null;
   fromBlockText: string | null; // the block around each end's quote, as on GraphEdgeLink
   toBlockText: string | null;
   fromWhole: boolean;
