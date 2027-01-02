@@ -168,10 +168,10 @@ export async function POST(req: Request) {
     const anchor = image
       ? { blockId: image.blockId, quotedText: image.quotedText, page: null }
       : data.page.page !== undefined
-        ? await originalAnchor(data.page.documentId, data.page.page)
+        ? await originalAnchor(data.page.documentId, data.page.page, data.page.region)
         : null;
     if (!anchor) return NextResponse.json({ error: t("api.blockNotInDocument") }, { status: 404 });
-    pageSource = { documentId: data.page.documentId, ...anchor, region: data.page.region };
+    pageSource = { documentId: data.page.documentId, blockId: anchor.blockId, quotedText: anchor.quotedText, page: anchor.page, region: data.page.region };
   }
 
   const ORIGIN_TYPE = {
