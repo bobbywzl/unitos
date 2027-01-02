@@ -542,7 +542,7 @@ export function PageCanvas({
       >
         {vruler && <VerticalRuler editor={editor} store={store} editing={editing} top={view.top} height={view.height} />}
         {outlineOpen ? (
-          <OutlinePanel editor={editor} store={store} left={outlineLeft} height={view.height} viewTop={view.top} over={outlineOver} />
+          <OutlinePanel editor={editor} store={store} documentId={documentId} left={outlineLeft} height={view.height} viewTop={view.top} over={outlineOver} />
         ) : (
           // With no room beside the text column the button would stand
           // over the first letters of the lines: there it is in the

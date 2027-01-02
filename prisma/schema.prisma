@@ -180,6 +180,7 @@ model Notebook {
   collaborators NotebookCollaborator[]
   presence      NotebookPresence[]
   visits        NotebookVisit[]
+  graphShape    NotebookGraphShape?
   events        NotebookEvent[]
   linkScanRuns  LinkScanRun[]
   createdAt     DateTime               @default(now())
@@ -243,7 +244,7 @@ model NotebookEvent {
   notebookId String
   notebook   Notebook @relation(fields: [notebookId], references: [id], onDelete: Cascade)
   userId     String? // account that did it; null = before attribution existed
-  kind       String // "NOTE_REMOVE" | "SECTION_REMOVE" | "DOCUMENT_DETACH"
+  kind       String // "NOTE_REMOVE" | "SECTION_REMOVE" | "DOCUMENT_DETACH" | "GRAPH_ARRANGE"
   content    String // snapshot: the removed note's text, the section or document title
   meta       Json? // NOTE_REMOVE: { sectionTitle }; SECTION_REMOVE: { noteCount }
   createdAt  DateTime @default(now())
@@ -282,6 +283,22 @@ model NotebookVisit {
   awayFrom   DateTime?
 
   @@unique([notebookId, userId])
+}
+
+// The shape of a project's graph that its people share (SPEC.md §13,
+// lib/graph/shared-shape.ts): where the nodes stand and the structure they
+// were given. One row per project, written when an editor moves a node,
+// presses Arrange, or gives a structure; every open graph of the project
+// slides to it. No row = nobody shared a shape yet: each browser keeps its
+// own places, as before the table.
+model NotebookGraphShape {
+  id         String   @id @default(cuid())
+  notebookId String   @unique
+  notebook   Notebook @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+  places     Json? // { [documentId]: { x, y } }; null = the grid arranges itself
+  structure  Json? // GraphStructure (lib/graph/structure.ts); null = the grid
+  userId     String? // the account that gave the graph this shape
+  updatedAt  DateTime @default(now())
 }
 
 // Offline audio (SPEC.md §17): one row per account per document per month
@@ -598,8 +615,9 @@ model Document {
   linksTo       DocLink[]          @relation("DocLinkTo")
   glossary      Json? // Phase 7: [{term, definition, blockIds[], lang, definitions: {en?, zh?}}] — one definition per reader language
   // The contents (SPEC.md §26): the document's parts, each with the block it
-  // starts at — [{title, blockId, level, lang}]. Built when the reader first
-  // opens Contents, never at ingest.
+  // starts at — [{title, blockId, level, own?, removed?}]. own: the reader's
+  // row; removed: the reader took the part out of the list, the row kept.
+  // AI-written parts are built when the reader asks, never at ingest.
   contents      Json?
   // The skeleton (SPEC.md §22): the document collapsed for Stitch — a gist,
   // one summary per part of the contents, one line per block, each line
@@ -761,7 +779,7 @@ model BlockEdit {
   documentId String
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
   blockId    String?
-  kind       String // "TEXT_EDIT" | "LINK_ADD" | "LINK_REMOVE"
+  kind       String // "TEXT_EDIT" | "LINK_ADD" | "LINK_REMOVE" | "LINK_EDIT"
   before     String?
   after      String?
   meta       Json? // link events: { linkId, toDocumentId, toTitle, quotedText }
@@ -781,6 +799,11 @@ model DocLink {
   id             String   @id @default(cuid())
   recommended    Boolean  @default(false)
   reason         String?
+  // The context line of each end (SPEC.md §22): one sentence the assistant
+  // writes for a quote that is not clear alone. Null: the quote needs none,
+  // a reader made the link, or the reader changed the quote since.
+  fromContext    String?
+  toContext      String?
   createdById    String? // account that made the link, or triggered the scan
   replies        Reply[]
   fromDocumentId String

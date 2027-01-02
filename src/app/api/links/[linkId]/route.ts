@@ -69,7 +69,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ linkId: strin
   const access = await documentAccess(link.fromDocumentId, "editor");
   if (access instanceof NextResponse) return access;
   if (data.anchor !== undefined || data.toAnchor !== undefined) {
-    return moveEnds(link, data, t);
+    const answer = await moveEnds(link, data, t);
+    // An end moved to other words, or to its document as a whole.
+    if (answer.ok && !link.recommended) await linkEdited(link, access.user.id, {});
+    return answer;
   }
   if (data.resize) return resizeEnd(link, data.resize, t);
   if (data.reason !== undefined && !data.accept) {
@@ -78,6 +81,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ linkId: strin
       where: { id: linkId },
       data: { reason: reason ? reason : null },
     });
+    // A link's description changed: one row of the history (LINK_EDIT), so
+    // a collaborator sees who changed it. A recommended link is no history yet.
+    if (!link.recommended && (link.reason ?? "") !== reason) {
+      await linkEdited(link, access.user.id, { before: link.reason, after: reason || null });
+    }
     await bumpDocument(link.fromDocumentId);
     return NextResponse.json(updated);
   }
@@ -119,6 +127,29 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ linkId: strin
   ]);
   await bumpDocument(link.fromDocumentId);
   return NextResponse.json({ ...accepted, undoId: undo.id });
+}
+
+/** One LINK_EDIT row of the history: who changed a link, and its
+    description before and after when that is what changed. The row is
+    written beside the link; the link itself is not touched here. */
+async function linkEdited(
+  link: { id: string; fromDocumentId: string; fromBlockId: string; toDocumentId: string; quotedText: string; toDocument: { title: string } },
+  userId: string,
+  change: { before?: string | null; after?: string | null },
+) {
+  await db.blockEdit
+    .create({
+      data: {
+        documentId: link.fromDocumentId,
+        blockId: link.fromBlockId,
+        kind: "LINK_EDIT",
+        before: change.before ?? null,
+        after: change.after ?? null,
+        meta: { linkId: link.id, toDocumentId: link.toDocumentId, toTitle: link.toDocument.title, quotedText: link.quotedText },
+        userId,
+      },
+    })
+    .catch(() => {});
 }
 
 /** An end's quote grows or shrinks by one word at one side. The quote is
@@ -186,6 +217,7 @@ async function resizeEnd(
           startOffset: next.startOffset,
           endOffset: next.endOffset,
           quotedText: next.quotedText,
+          fromContext: null,
           prefix: next.prefix,
           suffix: next.suffix,
           fromOrphaned: false,
@@ -195,6 +227,7 @@ async function resizeEnd(
           toStartOffset: next.startOffset,
           toEndOffset: next.endOffset,
           toQuotedText: next.quotedText,
+          toContext: null,
           toPrefix: next.prefix,
           toSuffix: next.suffix,
           toOrphaned: false,
@@ -231,6 +264,7 @@ async function moveEnds(
       toStartOffset: null,
       toEndOffset: null,
       toQuotedText: null,
+      toContext: null,
       toPrefix: null,
       toSuffix: null,
       toOrphaned: false,
@@ -246,6 +280,7 @@ async function moveEnds(
       toStartOffset: to.startOffset,
       toEndOffset: to.endOffset,
       toQuotedText: to.quotedText,
+      toContext: null,
       toPrefix: to.prefix,
       toSuffix: to.suffix,
       toOrphaned: false,
@@ -266,6 +301,7 @@ async function moveEnds(
       startOffset: 0,
       endOffset: first.text.length,
       quotedText: first.text,
+      fromContext: null,
       prefix: "",
       suffix: "",
       fromOrphaned: false,
@@ -282,6 +318,7 @@ async function moveEnds(
       startOffset: from.startOffset,
       endOffset: from.endOffset,
       quotedText: from.quotedText,
+      fromContext: null,
       prefix: from.prefix,
       suffix: from.suffix,
       fromOrphaned: false,

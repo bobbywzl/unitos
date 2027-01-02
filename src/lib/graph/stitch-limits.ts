@@ -37,3 +37,6 @@ export const STITCH_NOTE_LIST_MAX = 60;
 /** The characters of an annotation's or a note's own words in its line.
     Long enough for a reader's whole note: a note cut short is misread. */
 export const STITCH_NOTE_TEXT_MAX = 600;
+/** The characters of a context line: the one sentence under a quote of a
+    link that says what the quote is about. */
+export const STITCH_CONTEXT_MAX = 240;

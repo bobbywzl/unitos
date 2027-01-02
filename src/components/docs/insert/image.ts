@@ -163,11 +163,18 @@ export function ensureMaskClips(): void {
   document.body.append(svg);
 }
 
+/** Sent to an image's regions layer at a press on the image: the layer
+    sets `taken` when a region is under the press and opens its card. */
+export const IMAGE_REGION_OPEN = "unitos:image-region-open";
+
 class ImageView implements NodeView {
   dom: HTMLElement;
   private box: HTMLElement;
   private frame: HTMLElement;
   private img: HTMLImageElement;
+  /** Where the regions drawn on the image paint (page/image-regions.tsx):
+      over the whole image, cut by the frame as the image is. */
+  private regions: HTMLElement;
   /** A masked image's border (drawEdge). */
   private edge: SVGSVGElement | null = null;
   private chrome: HTMLElement | null = null;
@@ -202,13 +209,18 @@ class ImageView implements NodeView {
     this.img = document.createElement("img");
     this.img.draggable = false;
     this.img.decoding = "async";
-    this.frame.append(this.img);
+    this.regions = document.createElement("span");
+    this.regions.className = "docs-img-regions";
+    this.regions.setAttribute("data-anchor-skip", "");
+    this.regions.contentEditable = "false";
+    this.frame.append(this.img, this.regions);
     this.box.append(this.frame);
     this.dom.append(this.box);
     imageViews.set(this.dom, this);
     this.img.addEventListener("load", () => this.selected && this.placeChrome());
+    const onRegions = (e: Event) => (e.target as Element | null)?.closest(".docs-img-regions") != null;
     this.frame.addEventListener("dblclick", (e) => {
-      if (!this.editor.isEditable) return;
+      if (!this.editor.isEditable || onRegions(e)) return;
       e.preventDefault();
       // A chart opens its data (insert/chart-dialog.tsx), a drawing its
       // shapes (insert/drawing-dialog.tsx); any other image crops.
@@ -223,7 +235,7 @@ class ImageView implements NodeView {
     // reader layer answers. A press that moves is a drag, not a click.
     let down: { x: number; y: number } | null = null;
     this.frame.addEventListener("mousedown", (e) => {
-      down = e.button === 0 && !this.crop ? { x: e.clientX, y: e.clientY } : null;
+      down = e.button === 0 && !this.crop && !onRegions(e) ? { x: e.clientX, y: e.clientY } : null;
     });
     this.frame.addEventListener("mouseup", (e) => {
       const start = down;
@@ -231,6 +243,10 @@ class ImageView implements NodeView {
       const blockId = this.node.attrs.blockId;
       if (!start || e.button !== 0 || this.crop || typeof blockId !== "string" || !blockId) return;
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) return;
+      // A region drawn on the image, under the press: its card opens.
+      const open = new CustomEvent(IMAGE_REGION_OPEN, { detail: { x: e.clientX, y: e.clientY, taken: false } });
+      this.regions.firstElementChild?.dispatchEvent(open);
+      if (open.detail.taken) return;
       fireDocs(this.editor, DOCS_EVENT.figureTools, { blockId, x: e.clientX, y: e.clientY });
     });
     this.render();
@@ -282,6 +298,12 @@ class ImageView implements NodeView {
       img.top = "";
       img.maxWidth = "";
     }
+    // The regions' layer lies over the whole image, cropped or not.
+    const host = this.regions.style;
+    host.width = cropped ? img.width : "";
+    host.height = cropped ? img.height : "";
+    host.left = cropped ? img.left : "";
+    host.top = cropped ? img.top : "";
     img.filter = filterOf(a);
     img.opacity = a.transparency ? String(1 - a.transparency / 100) : "";
     // Mask image: the image inside its shape, and the border along the shape.
@@ -347,6 +369,8 @@ class ImageView implements NodeView {
   stopEvent(event: Event): boolean {
     const target = event.target as Element | null;
     if (target?.closest(".docs-img-chrome")) return true;
+    // The regions' layer takes its own presses.
+    if (target?.closest(".docs-img-regions")) return true;
     if (event.type === "dblclick") return true;
     if (this.crop) return event.type.startsWith("mouse") || event.type.startsWith("drag");
     // A layout that floats over the text moves by its own drag.
@@ -508,7 +532,7 @@ class ImageView implements NodeView {
   private onBoxDown(e: MouseEvent) {
     if (e.button !== 0 || this.crop || !this.selected || !this.editor.isEditable) return;
     const target = e.target as Element;
-    if (target.closest(".docs-img-chrome")) return;
+    if (target.closest(".docs-img-chrome, .docs-img-regions")) return;
     const a = this.attrs;
     if (a.wrap !== "behind" && a.wrap !== "front") return;
     let off = { x: a.offsetX, y: a.offsetY };

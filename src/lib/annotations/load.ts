@@ -1,4 +1,5 @@
 import { annotationKind } from "@/lib/annotations/kind";
+import { spotOf } from "@/lib/spot";
 import { byPlace, NO_PLACE, type Place } from "@/lib/annotations/order";
 import { passageQuote } from "@/lib/annotations/passage";
 import { authEnabled } from "@/lib/auth";
@@ -198,6 +199,7 @@ export async function loadProjectAnnotations(notebookId: string, user: User): Pr
           pinned: n.pinned,
           replies: toReplyViews(n.replies),
           conversation: conversationTurns(n),
+          ...(spotOf(source) ? { spot: spotOf(source) } : {}),
           video: source.startTime !== null ? { startTime: source.startTime, endTime: source.endTime ?? source.startTime + 4 } : null,
         },
       });

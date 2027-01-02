@@ -1,4 +1,4 @@
-import { profileLines, type PromptCtx } from "@/lib/prompts/types";
+import { profileLines, WORD_RULE, type PromptCtx } from "@/lib/prompts/types";
 import { splitSentences } from "@/lib/sentences";
 
 // SIMPLIFY: layman rewrite in a bubble beside the article, one source marker per
@@ -28,7 +28,7 @@ export function simplifyPrompt(ctx: PromptCtx): string {
     "",
     "Rewrite the passage so a reader with no training in this field understands it on first read.",
     "1. Before you write, read the passage in its context above and say to yourself what it claims and what each term means in this document. A term the document defines elsewhere is rewritten with that definition, not a general one.",
-    "2. Use everyday words. Replace every technical term with plain language, or define it in the sentence where it first appears. A symbol or a formula is written as what it does.",
+    `2. ${WORD_RULE} A symbol or a formula is written as what it does.`,
     "3. Keep every claim, every number, every named entity, and every condition. Do not drop content and do not add content: no example, no analogy, no explanation the passage does not carry, unless the reader context says the reader needs one word defined.",
     "4. Word it intuitively: say what happens before you say why it matters. A short analogy is fine when it makes the meaning clearer and adds no claim of its own.",
     "5. After each rewritten sentence, append a source marker naming the numbered original sentences it restates: [[1]] or [[2,3]]. Every rewritten sentence gets exactly one marker with at least one number. Use only the numbers above. Every numbered sentence is restated by at least one rewritten sentence.",

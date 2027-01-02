@@ -17,7 +17,7 @@ import { tellNoteBack } from "@/lib/notes/undo-pill";
 import { ANNOTATION_KIND_KEY, LINK_KIND_VAR, annotationKindColor } from "@/lib/annotations/kind";
 import { editDiff } from "@/lib/history/diff";
 import { AnnotationKindIcon } from "@/components/annotation-kind-icon";
-import { ChevronDownIcon, ChevronRightIcon, CommentIcon, EditsIcon, FolderIcon, LinkIcon, NotesIcon, PageIcon } from "@/components/icons";
+import { ChevronDownIcon, ChevronRightIcon, CommentIcon, EditsIcon, FolderIcon, GraphIcon, LinkIcon, NotesIcon, PageIcon } from "@/components/icons";
 
 // One page of History rows (lib/history/list.ts HISTORY_PAGE): a first page
 // this long may have older rows under it.
@@ -38,6 +38,8 @@ const ACTION: Record<HistoryEntry["kind"], { key: TKey; tone: Tone }> = {
   SPEAKER: { key: "panes.historyDidSpeaker", tone: "plain" },
   LINK_ADD: { key: "panes.historyDidAdd", tone: "new" },
   LINK_REMOVE: { key: "panes.historyDidRemove", tone: "gone" },
+  LINK_EDIT: { key: "panes.historyDidEdit", tone: "plain" },
+  GRAPH_ARRANGE: { key: "panes.historyDidArrange", tone: "plain" },
   NOTE_REMOVE: { key: "panes.historyDidDelete", tone: "gone" },
   SECTION_REMOVE: { key: "panes.historyDidDelete", tone: "gone" },
   DOCUMENT_DETACH: { key: "panes.historyDidRemove", tone: "gone" },
@@ -426,6 +428,20 @@ export function HistoryPanel({
               {` → ${meta?.toTitle ?? t("panels.documentFallback")}`}
             </>
           );
+        case "LINK_EDIT":
+          return (
+            <>
+              <span className="history-quote">{meta?.quotedText ?? ""}</span>
+              {` → ${meta?.toTitle ?? t("panels.documentFallback")}`}
+              {(edit.before || edit.after) && (
+                <span className="block">
+                  {edit.before && <del className="history-del">{edit.before}</del>}
+                  {edit.before && edit.after ? " " : null}
+                  {edit.after && <ins className="history-ins">{edit.after}</ins>}
+                </span>
+              )}
+            </>
+          );
         case "REPARSE":
           return t("panels.reparseKeptText");
         default:
@@ -475,7 +491,10 @@ export function HistoryPanel({
         return { icon: <PageIcon size={12} />, name: t("panes.historyDocument") };
       case "LINK_ADD":
       case "LINK_REMOVE":
+      case "LINK_EDIT":
         return { icon: <LinkIcon size={12} />, name: t("panes.historyLink"), color: LINK_KIND_VAR };
+      case "GRAPH_ARRANGE":
+        return { icon: <GraphIcon size={12} />, name: t("panes.historyGraph") };
       case "LINE_JOIN":
         return { icon: <EditsIcon size={12} />, name: t("panes.historyLines") };
       default:

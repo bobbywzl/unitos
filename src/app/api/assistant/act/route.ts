@@ -1,4 +1,5 @@
 import { isStepCount, type ModelMessage } from "ai";
+import { imageAnchor, imageAnchorBytes } from "@/lib/original/image-anchor";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolvedThinking, thinkingEffort, thinkingSchema } from "@/lib/assistant/thinking";
@@ -425,18 +426,42 @@ async function handle(req: Request, t: TFunc) {
         pageSpot = { blockId: row.id, number: row.page, original: false, region: pageSource.region, quotedText: pageBlockText(row.page), words: "" };
       }
     }
+    // A region on an image of the document (lib/original/image-anchor.ts):
+    // the highlighted part and the whole image go to the model.
+    const imageSpot = !pageSpot && pageSource.page === null ? await imageAnchor(document.id, pageSource.blockId ?? undefined) : null;
+    const image = imageSpot ? await imageAnchorBytes(imageSpot, document.sourceUrl) : null;
+    if (imageSpot && image) {
+      pageSpot = { blockId: imageSpot.blockId, number: 0, original: false, region: pageSource.region, quotedText: imageSpot.quotedText, words: "" };
+    }
     const spot = pageSpot;
-    const file = spot ? await db.document.findUnique({ where: { id: document.id }, select: { fileData: true } }) : null;
-    if (!spot || !file?.fileData) {
+    const file = spot && !image ? await db.document.findUnique({ where: { id: document.id }, select: { fileData: true } }) : null;
+    if (!spot || (!image && !file?.fileData)) {
       return NextResponse.json({ error: t("api.anchorNotResolvedInDocument") }, { status: 400 });
     }
-    const pageImage = await renderPdfPage(new Uint8Array(file.fileData), spot.number);
-    // The crop keeps the region's own shape, and the page shows where it is.
-    const crop = await cropPageRegion(pageImage, spot.region, { mask: true, haze: spot.original ? HAZE_CORE : 1 });
-    attachedImage = { bytes: crop ?? pageImage, mediaType: "image/png" };
-    if (crop) extraImages.push({ bytes: await outlinePageRegion(pageImage, spot.region), mediaType: "image/png" });
+    const pageImage = image ? image.bytes : await renderPdfPage(new Uint8Array(file!.fileData!), spot.number);
+    const wholeType = image ? image.mediaType : "image/png";
+    // A page's crop keeps the region's own shape, and the page shows where it is.
+    const crop = image
+      ? await cropPageRegion(pageImage, spot.region)
+      : await cropPageRegion(pageImage, spot.region, { mask: true, haze: spot.original ? HAZE_CORE : 1 });
+    attachedImage = crop ? { bytes: crop, mediaType: "image/png" } : { bytes: pageImage, mediaType: wholeType };
+    if (crop) {
+      extraImages.push(
+        image
+          ? { bytes: pageImage, mediaType: wholeType }
+          : { bytes: await outlinePageRegion(pageImage as Uint8Array<ArrayBuffer>, spot.region), mediaType: "image/png" },
+      );
+    }
     const marked = spot.original ? "marked" : "highlighted";
-    selectionBlock = [
+    selectionBlock = image
+      ? [
+          `The reader highlighted a spot on an image of this document (block ${spot.blockId}).`,
+          crop
+            ? "The first attached image is the highlighted part, enlarged. The second is the whole image."
+            : "The attached image is the whole image; find the highlighted spot on it.",
+          "The command applies to this spot unless it says otherwise. Never state anything about the image you cannot actually see.",
+        ].join("\n")
+      : [
       spot.original
         ? `The reader marked a spot on page ${spot.number} of this document's PDF.`
         : `The reader highlighted a spot on page ${spot.number} ("${pageBlockText(spot.number)}", block ${spot.blockId}) of this handwritten document.`,

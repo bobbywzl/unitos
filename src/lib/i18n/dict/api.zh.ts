@@ -299,6 +299,7 @@ export const zh: Record<keyof typeof en, string> = {
   contentsNeedsKey: "模型没有设置 API 密钥。目录需要它。",
   chaptersNeedKey: "未设置 TYPESAFE_API_KEY。章节需要它。",
   contentsFailed: "目录无法生成",
+  contentsUntitled: "部分",
   grammarNeedsKey: "未配置语法检查所用的模型。",
   grammarNeedsPremium: "语法建议需要 Unitos Premium。",
   grammarFailed: "语法检查失败",

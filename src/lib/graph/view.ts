@@ -6,7 +6,7 @@ import { partAt, type LinkPart } from "@/lib/graph/link-parts";
 import { conversationTurns } from "@/lib/conversation";
 import { ownWords } from "@/lib/links/project-ends";
 import { isStitchLink } from "@/lib/links/stitch-link";
-import type { GeneratedDocumentView, GraphEdge, GraphNode, LinkConversation, LinkNote, RecommendedLinkView } from "@/lib/types";
+import type { GeneratedDocumentView, GraphEdge, GraphNode, LinkConversation, LinkNote, RecommendedLinkView, ReplyView } from "@/lib/types";
 
 // The graph's data (SPEC.md §13, §22): the nodes, the edges, the recommended
 // links, and the generated documents Stitch wrote for the project.
@@ -69,6 +69,9 @@ export async function documentsGraph(
         title: true,
         quotedText: true,
         toQuotedText: true,
+        fromContext: true,
+        toContext: true,
+        replies: { orderBy: { createdAt: "asc" } },
       },
     }),
     // The recommended links, and the links that may be Stitch links: those
@@ -137,6 +140,8 @@ export async function documentsGraph(
       toTitle: titleOf.get(link.toDocumentId) ?? "",
       quotedText: link.quotedText,
       toQuotedText: link.toQuotedText,
+      fromContext: link.fromContext,
+      toContext: link.toContext,
       fromBlockText: blockText.get(link.fromBlockId) ?? null,
       toBlockText: link.toBlockId ? (blockText.get(link.toBlockId) ?? null) : null,
       ...ends(link),
@@ -146,6 +151,7 @@ export async function documentsGraph(
       title: link.title,
       recommended,
       ai,
+      replies: link.replies.map(replyView),
     });
     edgeByPair.set(`${a}|${b}`, edge);
   }
@@ -157,6 +163,8 @@ export async function documentsGraph(
     toTitle: link.toDocument.title,
     quotedText: link.quotedText,
     toQuotedText: link.toQuotedText,
+    fromContext: link.fromContext,
+    toContext: link.toContext,
     fromBlockText: blockText.get(link.fromBlockId) ?? null,
     toBlockText: link.toBlockId ? (blockText.get(link.toBlockId) ?? null) : null,
     ...ends(link),
@@ -164,15 +172,19 @@ export async function documentsGraph(
     title: link.title,
     similarToId: link.similarToId,
     createdById: link.createdById,
-    replies: link.replies.map((r) => ({
-      id: r.id,
-      content: r.content,
-      userId: r.userId,
-      resolvedById: r.resolvedById,
-      createdAt: r.createdAt.toISOString(),
-    })),
+    replies: link.replies.map(replyView),
   }));
   return { nodes, edges: [...edgeByPair.values()], recommended };
+}
+
+function replyView(r: { id: string; content: string; userId: string; resolvedById: string | null; createdAt: Date }): ReplyView {
+  return {
+    id: r.id,
+    content: r.content,
+    userId: r.userId,
+    resolvedById: r.resolvedById,
+    createdAt: r.createdAt.toISOString(),
+  };
 }
 
 /** The part each link end's block sits in (SPEC.md §13): the document's

@@ -25,6 +25,16 @@ const MIN_BLOCKS = 6; // under this a document has no parts
 
 export type ContentsEntry = { title: string; blockId: string; level: 1 | 2 };
 
+// A stored row. own: the reader's row, not one Generate contents wrote — a
+// part the reader added, or a heading the reader removed. removed: the
+// reader took the part at this block out of the list (the X on its row):
+// no part and no heading lists there until the reader puts one back; the
+// row keeps its title and whether AI wrote it, so Undo puts back what was
+// there. A row without own is AI-written, also after the reader gave it a
+// new title or removed it. Rows stored before the flags existed carry none
+// and read as before.
+export type ContentsRow = ContentsEntry & { own?: true; removed?: true };
+
 const contentsSchema = z.object({
   parts: z
     .array(
@@ -39,17 +49,94 @@ const contentsSchema = z.object({
 
 type ContentsBlock = { id: string; type: string; text: string; order: number; html?: string | null };
 
-/** The stored contents as entries. A row without a title or block is skipped. */
-export function contentsEntries(value: unknown): ContentsEntry[] {
+/** Every stored row, the removed ones too. A row without a title or block
+    is skipped. */
+export function contentsRows(value: unknown): ContentsRow[] {
   if (!Array.isArray(value)) return [];
-  const entries: ContentsEntry[] = [];
+  const rows: ContentsRow[] = [];
   for (const raw of value) {
     if (!raw || typeof raw !== "object") continue;
     const row = raw as Record<string, unknown>;
     if (typeof row.title !== "string" || typeof row.blockId !== "string") continue;
-    entries.push({ title: row.title, blockId: row.blockId, level: row.level === 2 ? 2 : 1 });
+    rows.push({
+      title: row.title,
+      blockId: row.blockId,
+      level: row.level === 2 ? 2 : 1,
+      ...(row.own === true ? { own: true as const } : {}),
+      ...(row.removed === true ? { removed: true as const } : {}),
+    });
   }
-  return entries;
+  return rows;
+}
+
+/** The stored contents as entries: the parts, never a removed row. */
+export function contentsEntries(value: unknown): ContentsEntry[] {
+  return contentsRows(value)
+    .filter((row) => !row.removed)
+    .map(({ title, blockId, level }) => ({ title, blockId, level }));
+}
+
+/** Generate contents has written the stored parts: a row that is not the
+    reader's own, removed or not. Once it has, the headings no longer stand
+    in, whatever the reader removes. */
+export function contentsGenerated(value: unknown): boolean {
+  return contentsRows(value).some((row) => !row.own);
+}
+
+/** What the list shows (SPEC.md §26). With AI-written parts stored: the
+    stored parts. Without: the document's headings, less the removed ones,
+    with the reader's own parts among them. Always in reading order.
+    removed: the blocks the reader took out of the list, which the page
+    editor's panel hides its headings by. */
+export function contentsList(
+  contents: unknown,
+  blocks: (ContentsBlock & { html: string | null })[],
+  title?: string,
+): { parts: ContentsEntry[]; fallback: boolean; removed: string[] } {
+  const rows = contentsRows(contents);
+  const removed = rows.filter((row) => row.removed).map((row) => row.blockId);
+  const kept = rows.filter((row) => !row.removed);
+  const fallback = !contentsGenerated(contents);
+  const gone = new Set(removed);
+  const own = new Set(kept.map((row) => row.blockId));
+  const listed: ContentsEntry[] = fallback
+    ? [...headingContents(blocks, title).filter((h) => !gone.has(h.blockId) && !own.has(h.blockId)), ...kept]
+    : kept;
+  const orderOf = new Map(blocks.map((b) => [b.id, b.order]));
+  const at = (entry: ContentsEntry) => orderOf.get(entry.blockId) ?? Number.MAX_SAFE_INTEGER;
+  const parts = listed
+    .map((entry, i) => ({ entry, i }))
+    .sort((a, b) => at(a.entry) - at(b.entry) || a.i - b.i)
+    .map(({ entry }) => ({ title: entry.title, blockId: entry.blockId, level: entry.level }));
+  return { parts, fallback, removed };
+}
+
+/** The first words of a block, as the title of a part the reader adds
+    there without writing one. */
+export function partTitleFrom(text: string): string {
+  const words = text.replace(/\s+/g, " ").trim().split(" ");
+  const head = words.slice(0, 8).join(" ");
+  const cut = head.length > 60 ? `${head.slice(0, 60).trimEnd()}…` : head;
+  return words.length > 8 && !cut.endsWith("…") ? `${cut}…` : cut;
+}
+
+/** The reader's edit of the list (SPEC.md §26), as the rows to store.
+    remove: no part lists at the block. set: the reader's part at the
+    block, with this title; it takes the place of any row there. */
+export function editContents(
+  contents: unknown,
+  edit: { remove: string } | { set: ContentsEntry },
+): ContentsRow[] {
+  const blockId = "remove" in edit ? edit.remove : edit.set.blockId;
+  const rows = contentsRows(contents);
+  const at = rows.find((row) => row.blockId === blockId);
+  const rest = rows.filter((row) => row.blockId !== blockId);
+  // A block with no row is a heading that stood in, or a new part: the
+  // reader's own. A row keeps whether AI wrote it.
+  const own = at ? at.own : (true as const);
+  const flags = own ? { own } : {};
+  if ("remove" in edit) return [...rest, { title: at?.title ?? "", blockId, level: at?.level ?? 1, ...flags, removed: true }];
+  return [...rest, { title: edit.set.title.trim().slice(0, TITLE_MAX), blockId, level: edit.set.level, ...flags }];
 }
 
 /** A heading block's level from its html (h1 → 1); null when the html
@@ -181,10 +268,17 @@ export async function buildContents(
   if (!result.ok) throw new Error(result.error);
   if (signal?.aborted) throw new Error("The reader stopped the contents.");
 
-  const entries = resolveParts(result.data.parts, document.blocks, document.title);
-  await db.document.update({ where: { id: documentId }, data: { contents: entries } });
+  // The reader's own parts and the parts the reader removed stand: read
+  // again now, since the call took a while. An AI-written part never
+  // lands on a block that holds either.
+  const now = await db.document.findUnique({ where: { id: documentId }, select: { contents: true } });
+  const readers = contentsRows(now?.contents).filter((row) => row.own);
+  const taken = new Set(readers.map((row) => row.blockId));
+  const written = resolveParts(result.data.parts, document.blocks, document.title).filter((p) => !taken.has(p.blockId));
+  const rows: ContentsRow[] = [...written, ...readers];
+  await db.document.update({ where: { id: documentId }, data: { contents: rows } });
   await bumpDocument(documentId);
-  return entries;
+  return contentsList(rows, document.blocks, document.title).parts;
 }
 
 /** A block's text as the carry compares it: one space between words, no case. */
@@ -205,12 +299,18 @@ export function carryContents(
   contents: unknown,
   oldBlocks: { id: string; text: string }[],
   newBlocks: { id: string; text: string }[],
-): ContentsEntry[] {
-  const stored = contentsEntries(contents);
+): ContentsRow[] {
+  // In reading order of the old blocks: the reader's own parts and the
+  // removed rows are stored after the AI-written parts.
+  const oldAt = new Map(oldBlocks.map((b, i) => [b.id, i]));
+  const stored = contentsRows(contents)
+    .map((row, i) => ({ row, i }))
+    .sort((a, b) => (oldAt.get(a.row.blockId) ?? 0) - (oldAt.get(b.row.blockId) ?? 0) || a.i - b.i)
+    .map(({ row }) => row);
   if (stored.length === 0) return [];
   const oldText = new Map(oldBlocks.map((b) => [b.id, carryKey(b.text)]));
   const keys = newBlocks.map((b) => carryKey(b.text));
-  const out: ContentsEntry[] = [];
+  const out: ContentsRow[] = [];
   let from = 0;
   let hasTop = false;
   for (const part of stored) {
@@ -223,9 +323,12 @@ export function carryContents(
     }
     if (index === -1) continue;
     const level: 1 | 2 = part.level === 2 && hasTop ? 2 : 1;
-    if (level === 1) hasTop = true;
-    out.push({ title: part.title, blockId: newBlocks[index].id, level });
+    if (level === 1 && !part.removed) hasTop = true;
+    out.push({ ...part, blockId: newBlocks[index].id, level });
     from = index + 1;
   }
-  return out.length * 2 >= stored.length ? out : [];
+  // What the reader did to the list is the reader's: it carries whenever
+  // its text is found, also when the AI-written parts do not.
+  const written = (rows: ContentsRow[]) => rows.filter((row) => !row.own).length;
+  return written(out) * 2 >= written(stored) ? out : out.filter((row) => row.own);
 }

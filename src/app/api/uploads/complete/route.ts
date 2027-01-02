@@ -55,6 +55,12 @@ const bodySchema = z.object({
   // `duplicate`, lib/documents/duplicates.ts). The 409 keeps the staged
   // chunks, so the confirmed retry completes the same uploadId.
   confirmDuplicate: z.boolean().default(false),
+  // A split (SPEC.md §15): the box completes one staged PDF once per
+  // slice, at the same time, so each request leaves the chunks staged and
+  // the box clears them when the last one ends (DELETE /api/uploads). PDF only.
+  keepStaged: z.boolean().default(false),
+  // A slice's name from the PDF's outline: the document's title. PDF only.
+  title: z.string().trim().min(1).max(300).optional(),
 }).refine((d) => d.clipStart === undefined || d.clipEnd === undefined || d.clipEnd > d.clipStart, {
   message: "clipEnd must be after clipStart",
 });
@@ -148,8 +154,9 @@ export async function POST(req: Request) {
     t,
   );
   if (repeat) return repeat;
-  // Chunks are staging only; the assembled bytes are in memory now.
-  await db.uploadChunk.deleteMany({ where: { uploadId: data.uploadId } });
+  // Chunks are staging only; the assembled bytes are in memory now. A
+  // split's slices each read them (keepStaged).
+  if (!data.keepStaged) await db.uploadChunk.deleteMany({ where: { uploadId: data.uploadId } });
 
   if (wrapped) {
     // A PDF of one page now, read as handwritten pages below.
@@ -218,6 +225,7 @@ export async function POST(req: Request) {
           pages,
           convert: data.convert,
           pdfPages: data.pdfPages,
+          title: data.title,
           // A scan reads its pages inside the add (SPEC.md §16).
           deadline: parse.modelPassDeadline(maxDuration),
         },

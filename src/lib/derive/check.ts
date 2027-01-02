@@ -28,7 +28,7 @@ const CRITERIA: Record<CheckTool, Criterion[]> = {
   simplify: [
     { key: "first_read", holds: "A reader with no training in the field understands the output on first read, with no term left undefined.", fails: "A term, a symbol, or a step is left for the reader to work out." },
     { key: "nothing_added", holds: "The output makes no claim the input does not make.", fails: "The output states something the input does not state." },
-    { key: "plain", holds: "The output uses everyday words; each technical term is replaced or defined where it first appears.", fails: "The output keeps a technical term without defining it, or pads with filler." },
+    { key: "plain", holds: "The output uses the simplest words that carry the meaning: everyday words; a technical term only where everyday words lose part of the meaning, defined where it first appears.", fails: "The output keeps a technical term without defining it, uses a harder word or more words where an easier word or fewer say the same, or pads with filler." },
     { key: "natural", holds: "The output reads as one passage, saying what happens before why it matters.", fails: "The output reads as a list of definitions or restates the input in the same words." },
   ],
   summarize: [

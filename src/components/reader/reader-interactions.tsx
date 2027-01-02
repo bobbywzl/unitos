@@ -7,6 +7,8 @@ import { useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { api } from "@/lib/api";
+import { IMAGE_HIGHLIGHTER } from "@/components/docs/page/image-regions";
+import { ToolIcon } from "@/components/docs/page/original-select";
 import { useRouter } from "@/lib/held-router";
 import { askSimilarLinks } from "@/lib/links/similar-ask";
 import { formatKind, type BlockKind, type FormatKind } from "@/lib/block-kind";
@@ -235,6 +237,7 @@ import {
   toolbarShift,
   type PageGeometry,
 } from "@/components/docs/layer/margin";
+import { joinSegments } from "@/lib/anchors/join";
 import { VoiceTypingButton } from "@/components/voice/voice-typing-button";
 import { KeptInput, KeptTextarea, type KeptFieldHandle } from "@/components/kept-field";
 import { AnswerMarkdown } from "@/components/assistant/answer-markdown";
@@ -249,12 +252,24 @@ type Segment = Omit<SourceInput, "documentId">;
 // selection crossed blocks (lib/anchors/passage.ts) — the first segment is
 // the anchor itself. Every tool works on the whole passage; the routes take
 // `segments` beside `anchor` and give the note one source per block.
-type Anchor = Segment & { segments?: Segment[] };
+// `joined`: segments that do not touch (lib/anchors/join.ts), each one a
+// segment: the reader held Ctrl or ⌘ and selected more words. The tint
+// draws every segment; the browser's selection can hold one.
+type Anchor = Segment & { segments?: Segment[]; joined?: boolean };
 
 /** The passage's segments: one per block, the anchor alone when the
     selection stayed in one block. */
 function segmentsOf(anchor: Anchor): Segment[] {
   return anchor.segments && anchor.segments.length > 0 ? anchor.segments : [anchor];
+}
+
+/** True when the selection `inner` reads only words of `outer`'s segments: the
+    browser's selection still on the last segment a reader joined. */
+function partOf(outer: Anchor, inner: Anchor): boolean {
+  const segments = segmentsOf(outer);
+  return segmentsOf(inner).every((s) =>
+    segments.some((p) => p.blockId === s.blockId && p.startOffset <= s.startOffset && p.endOffset >= s.endOffset),
+  );
 }
 
 /** Two selections over the same words: every block's span alike. */
@@ -2344,6 +2359,8 @@ export function ReaderInteractions({
   const annotationsBySourceRef = useRef(annotationsBySource);
   annotationsBySourceRef.current = annotationsBySource;
   const [annotationCard, setAnnotationCard] = useState<AnnotationCard | null>(null);
+  const annotationCardRef = useRef(annotationCard);
+  annotationCardRef.current = annotationCard;
   // The chooser a click on stacked annotations opens: every annotation under
   // the click, by source id, at the click (container coords).
   const [stackChooser, setStackChooser] = useState<{ sources: string[]; left: number; top: number } | null>(null);
@@ -3424,8 +3441,44 @@ export function ReaderInteractions({
       // The page editor's toolbar acts on the open selection: a press there keeps it.
       // Read aloud at the top right reads the open selection (startReadAloud).
       if (target?.closest("[data-selection-popover], .selection-mark, .link-pending-mark, [data-docs-editor] [data-edit-control], [data-read-aloud]")) return;
+      // Ctrl or ⌘ held: the words this drag selects join the open selection
+      // (joinSelection), so the toolbar and its tint stay.
+      if (joinKey(event) && joinable(popoverRef.current)) return;
       setPopover(null);
       setSubmenu(null);
+    };
+    // Ctrl or ⌘ held through a drag joins its words to the selection the
+    // toolbar is open on, as in Word (SPEC.md §5, Passages): the segments need
+    // not touch, and every tool reads them all.
+    const joinKey = (event: MouseEvent) => (event.metaKey || event.ctrlKey) && !event.altKey && event.button === 0;
+    const joinable = (open: Popover | null): open is Popover => open !== null && !open.figure && !open.term;
+    const joinSelection = (open: Popover, captured: Popover): Popover => {
+      const order = new Map(blocksRef.current.map((b, i) => [b.id, i]));
+      const both = [...segmentsOf(open.anchor), ...segmentsOf(captured.anchor)];
+      // A block's text as the segments read it: two segments of one block that
+      // overlap or touch become one only where the text holds both quotes.
+      const textOf = (blockId: string) => {
+        const el = richTextRef.current ? null : drawnBlock(container, blockId);
+        const text = el ? anchorableText(el) : (blocksRef.current.find((b) => b.id === blockId)?.text ?? null);
+        if (text === null) return null;
+        const holds = both.every((p) => p.blockId !== blockId || text.slice(p.startOffset, p.endOffset) === p.quotedText);
+        return holds ? text : null;
+      };
+      const segments = joinSegments(both, (id) => order.get(id) ?? 0, textOf);
+      const first = segments[0];
+      return {
+        ...captured,
+        truncated: open.truncated || captured.truncated,
+        anchor: {
+          blockId: first.blockId,
+          startOffset: first.startOffset,
+          endOffset: first.endOffset,
+          quotedText: first.quotedText,
+          prefix: first.prefix,
+          suffix: first.suffix,
+          ...(segments.length > 1 ? { segments, joined: true } : {}),
+        },
+      };
     };
     // A drag that starts on the article and lets go outside the pane still
     // ends a selection: the mouseup listens on the document, and a press
@@ -3467,7 +3520,18 @@ export function ReaderInteractions({
         // article's blocks it crosses, as if the drag had stopped at the
         // pane's edge.
         if (startedInside) clipSelectionToPane(event.clientX, event.clientY);
-        const captured = captureSelection();
+        let captured = captureSelection();
+        // Ctrl or ⌘ held: the words join the open selection. A click that
+        // selected nothing leaves the selection as it stands.
+        const open = popoverRef.current;
+        if (joinKey(event) && joinable(open) && canEditRef.current) {
+          if (!captured) return;
+          captured = joinSelection(open, captured);
+        } else if (joinKey(event) && captured && canEditRef.current && annotationCardRef.current) {
+          // A highlight's or a comment's card is open: the words join it.
+          void addToAnnotationRef.current(annotationCardRef.current, captured.anchor);
+          return;
+        }
         // A viewer's toolbox holds Define alone (SPEC.md §12): it persists
         // nothing. Any other selection opens nothing.
         if (!canEditRef.current) {
@@ -3627,6 +3691,9 @@ export function ReaderInteractions({
         }
         const captured = captureSelection();
         const open = popoverRef.current;
+        // Ctrl or ⌘ let go after a drag that joined words: the page's own
+        // selection is the last segment, and the toolbar keeps every segment.
+        if (captured && open?.anchor.joined && partOf(open.anchor, captured.anchor)) return;
         if (captured && JSON.stringify(open?.anchor) !== JSON.stringify(captured.anchor)) showTools(captured);
       });
     };
@@ -3644,6 +3711,8 @@ export function ReaderInteractions({
       requestAnimationFrame(() => {
         const captured = captureSelection();
         if (!canEditRef.current && !(captured && offersDefine(captured))) return;
+        const open = popoverRef.current;
+        if (captured && open?.anchor.joined && partOf(open.anchor, captured.anchor)) return;
         if (captured && JSON.stringify(popoverRef.current?.anchor) !== JSON.stringify(captured.anchor)) {
           showTools(captured);
         }
@@ -5192,7 +5261,7 @@ export function ReaderInteractions({
   const placeToolboxAgain = (): boolean => {
     const open = popoverRef.current;
     const container = containerRef.current;
-    if (!open || open.figure || open.term || !container) return false;
+    if (!open || open.figure || open.term || open.anchor.joined || !container) return false;
     const same = (p: Popover | null): p is Popover =>
       p !== null &&
       p.anchor.blockId === open.anchor.blockId &&
@@ -5558,7 +5627,9 @@ export function ReaderInteractions({
   // keep their fixed lead. A plain fetch, not `api`: a prediction is not a
   // save, so the save indicator stays quiet.
   const popoverAnchorKey = popover
-    ? `${popover.anchor.blockId}:${popover.anchor.startOffset}:${popover.anchor.endOffset}:${popover.term ? "t" : ""}${popover.figure ? "f" : ""}`
+    ? `${popover.anchor.blockId}:${popover.anchor.startOffset}:${popover.anchor.endOffset}:${popover.term ? "t" : ""}${popover.figure ? "f" : ""}${
+        popover.anchor.joined ? segmentsOf(popover.anchor).map((s) => `|${s.blockId}:${s.startOffset}:${s.endOffset}`).join("") : ""
+      }`
     : null;
   // With no prediction, the kind's first tool after the assistant leads
   // (SPEC.md §6): Explain on text and equations, Analyze on a figure.
@@ -5617,6 +5688,12 @@ export function ReaderInteractions({
     if (!container || !sel) return;
     const marks = container.querySelectorAll(".selection-mark");
     if (marks.length === 0) return;
+    // Segments that do not touch: one range would take the words between
+    // them, so the tint alone is the selection.
+    if (popover.anchor.joined) {
+      sel.removeAllRanges();
+      return;
+    }
     const first = marks[0];
     const last = marks[marks.length - 1];
     if (sel.rangeCount > 0 && !sel.isCollapsed) {
@@ -7423,7 +7500,7 @@ export function ReaderInteractions({
       }
       const marks = container?.querySelectorAll(".selection-mark");
       const sel = window.getSelection();
-      if (!marks?.length || !sel) return;
+      if (!marks?.length || !sel || popoverRef.current?.anchor.joined) return;
       const last = marks[marks.length - 1];
       const range = document.createRange();
       range.setStart(marks[0], 0);
@@ -7536,6 +7613,68 @@ export function ReaderInteractions({
       setBusy(false);
     }
   }
+
+  // More words for the highlight or the comment whose card is open (SPEC.md
+  // §5, Passages): Ctrl or ⌘ held through a drag. The words paint at once in
+  // the annotation's color and become sources of its note; the card stays.
+  async function addToAnnotation(card: AnnotationCard, anchor: Anchor) {
+    const optimistic = segmentsOf(anchor).map((s) => ({
+      blockId: s.blockId,
+      mark: { start: s.startOffset, end: s.endOffset, color: card.color, comment: card.kind === "comment" && !card.color },
+    }));
+    const drop = () =>
+      setLocalAnchors((prev) => {
+        let next = prev;
+        for (const { blockId, mark } of optimistic) {
+          next = { ...next, [blockId]: (next[blockId] ?? []).filter((h) => h !== mark) };
+        }
+        return next;
+      });
+    markFreshAnchor(anchor);
+    setLocalAnchors((prev) => {
+      let next = prev;
+      for (const { blockId, mark } of optimistic) next = { ...next, [blockId]: [...(next[blockId] ?? []), mark] };
+      return next;
+    });
+    // The words are the annotation's now: no selection stays on them, so
+    // the key let go opens no toolbar. The page editor keeps its caret.
+    const editor = richTextRef.current && containerRef.current ? pageEditorIn(containerRef.current) : null;
+    if (editor) editor.commands.setTextSelection(editor.state.selection.to);
+    else window.getSelection()?.removeAllRanges();
+    try {
+      await flushLiveBlock(anchor.blockId);
+      const note = await api<{ sources?: { id: string; blockId: string; startOffset: number }[] } | null>(
+        `/api/annotations/${card.noteId}/sources`,
+        "POST",
+        { documentId, anchor: anchorBody(anchor), ...segmentsBody(anchor) },
+      );
+      // Each mark learns its stored source, and one whose stored copy is
+      // already in goes, as a new highlight's do (annotate).
+      const ids = new Map<object, string | undefined>(
+        optimistic.map(({ blockId, mark }) => [
+          mark,
+          note?.sources?.find((src) => src.blockId === blockId && src.startOffset === mark.start)?.id,
+        ]),
+      );
+      setLocalAnchors((prev) => {
+        const next: typeof prev = {};
+        for (const [blockId, list] of Object.entries(prev)) {
+          const stored = anchorHighlightsRef.current[blockId] ?? [];
+          const kept = list
+            .map((h) => (ids.get(h) ? { ...h, sourceId: ids.get(h) } : h))
+            .filter((h) => !h.sourceId || !stored.some((c) => c.sourceId === h.sourceId));
+          if (kept.length > 0) next[blockId] = kept;
+        }
+        return next;
+      });
+      router.refresh();
+    } catch (err) {
+      drop();
+      showToast(err instanceof Error ? err.message : t("reader.annotationFailed"));
+    }
+  }
+  const addToAnnotationRef = useRef(addToAnnotation);
+  addToAnnotationRef.current = addToAnnotation;
 
   // Two-ended link, phase 1: hold this selection as the first end.
   function beginLink() {
@@ -9988,7 +10127,9 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
   // asked for the passage to be worked on, not to look at it tinted. A
   // figure keeps the tint: its tint is the ring around it, not a fill.
   const toolbarAnchor = popover?.anchor ?? null;
-  const underToolbar = richText ? null : toolbarAnchor;
+  // Segments that do not touch are tinted in the page editor too: its own
+  // selection draws the last segment alone.
+  const underToolbar = richText && !toolbarAnchor?.joined ? null : toolbarAnchor;
   if (underToolbar) {
     const running = aiBusy && popover !== null && underToolbar === aiSent?.from && !popover.figure;
     for (const s of segmentsOf(underToolbar)) {
@@ -10137,6 +10278,12 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
     !(popover?.figure && !popover.anchor.quotedText && tool !== "assistant") &&
     !((pendingLink || pickHere) && tool === "link") &&
     (tool !== "define" || (popover !== null && offersDefine(popover)));
+  // The Highlighter row: on an image of the page editor.
+  const imageHighlighter =
+    canEdit &&
+    popover !== null &&
+    popover.figure === true &&
+    containerRef.current?.querySelector(`figure.docs-img[data-block-id="${CSS.escape(popover.anchor.blockId)}"] .docs-img-regions`) != null;
   // The definition under the Define row: the open popover's own.
   const shownDefinition = definition && definition.key === popoverAnchorKey ? definition : null;
   // A row's look: the predicted lead tool reads as recommended, like the
@@ -12181,6 +12328,23 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
           )}
 
 
+          {/* An image in the page editor: the highlighter paints the part of
+              the image an annotation or a note is about (SPEC.md §30). */}
+          {imageHighlighter && (
+          <button
+            onClick={() => {
+              const blockId = popover.anchor.blockId;
+              setPopover(null);
+              setSubmenu(null);
+              window.dispatchEvent(new CustomEvent(IMAGE_HIGHLIGHTER, { detail: { blockId } }));
+            }}
+            data-track="image-highlighter"
+            className={`flex w-full items-center gap-1.5 rounded-full ${toolRow} text-left font-semibold text-sand-700 hover:bg-clay-100 hover:text-clay-800`}
+          >
+            <ToolIcon tool="highlighter" />
+            {t("docsPage.originalHighlighter")}
+          </button>
+          )}
           {has("assistant") && (
           <button
             onClick={() =>
@@ -13057,6 +13221,32 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
             </button>
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {/* The link's title, as a note's: the first row, typed over. */}
+            <textarea
+              // A card a click opened leaves the focus where it is: the
+              // click may have placed the caret in the page.
+              ref={linkCard.opened ? undefined : focusQuietly}
+              value={linkCard.draft}
+              onChange={(e) => setLinkCard((c) => (c ? { ...c, draft: e.target.value } : c))}
+              {...ime.props}
+              onKeyDown={(e) => {
+                if (ime.isImeEnter(e) || isImeKey(e)) return;
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void saveLinkCard();
+                }
+                if (e.key === "Escape") {
+                  // This card closes, and only this card (SPEC.md §6).
+                  e.stopPropagation();
+                  closeLinkCard();
+                }
+              }}
+              placeholder={t("reader.linkAboutPlaceholder")}
+              rows={1}
+              aria-label={t("reader.linkAboutPlaceholder")}
+              data-link-title
+              className="link-title-field field-sizing-content mb-2 min-h-0 shrink-0"
+            />
             {(["from", "to"] as const).map((end) => {
               const here = linkCard.opened?.end === end;
               return (
@@ -13113,29 +13303,6 @@ function blockFormatKind(block: { type: string; html: string | null; text: strin
                 </div>
               );
             })}
-            <textarea
-              // A card a click opened leaves the focus where it is: the
-              // click may have placed the caret in the page.
-              ref={linkCard.opened ? undefined : focusQuietly}
-              value={linkCard.draft}
-              onChange={(e) => setLinkCard((c) => (c ? { ...c, draft: e.target.value } : c))}
-              {...ime.props}
-              onKeyDown={(e) => {
-                if (ime.isImeEnter(e) || isImeKey(e)) return;
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void saveLinkCard();
-                }
-                if (e.key === "Escape") {
-                  // This card closes, and only this card (SPEC.md §6).
-                  e.stopPropagation();
-                  closeLinkCard();
-                }
-              }}
-              placeholder={t("reader.linkAboutPlaceholder")}
-              rows={2}
-              className="field-sizing-content mt-2.5 min-h-0 w-full resize-none rounded-xl bg-sand-100 px-2.5 py-2 text-[13px] outline-none placeholder:text-sand-500"
-            />
           </div>
           {/* ✕ and Escape keep the link as it is: no Skip beside them. */}
           <div className="mt-2 flex items-center justify-end">

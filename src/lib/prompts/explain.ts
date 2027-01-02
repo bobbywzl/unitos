@@ -91,14 +91,19 @@ export function explainPrompt(ctx: PromptCtx): string {
   }
   if (ctx.page) {
     const page = ctx.page;
+    const place = page.image ? "image" : "page";
     return [
       profileLines(ctx.profile),
       "",
-      `The reader highlighted a spot on page ${page.number} of the ${page.original ? "PDF" : "handwritten document"} "${ctx.documentTitle}". The document's ${page.original ? "text is" : "converted text, when it has any, is"} above.`,
+      page.image
+        ? `The reader highlighted a spot on an image of the document "${ctx.documentTitle}". The document's text is above.`
+        : `The reader highlighted a spot on page ${page.number} of the ${page.original ? "PDF" : "handwritten document"} "${ctx.documentTitle}". The document's ${page.original ? "text is" : "converted text, when it has any, is"} above.`,
       "",
       page.hasCrop
-        ? "The first attached image is the whole page, with the highlighted spot marked in orange. The second is the highlighted spot, enlarged: the highlighted spot is the part in full color, and the faded part around it is not highlighted."
-        : "The attached image is the whole page; find the highlighted spot on it.",
+        ? page.image
+          ? "The first attached image is the whole image. The second is the highlighted part, enlarged."
+          : "The first attached image is the whole page, with the highlighted spot marked in orange. The second is the highlighted spot, enlarged: the highlighted spot is the part in full color, and the faded part around it is not highlighted."
+        : `The attached image is the whole ${place}; find the highlighted spot on it.`,
       ...(page.words
         ? [
             "",
@@ -113,18 +118,20 @@ export function explainPrompt(ctx: PromptCtx): string {
             "The reader asks:",
             page.question,
             "",
-            "Answer the question from the highlighted spot and the page.",
+            `Answer the question from the highlighted spot and the ${place}.`,
             "1. Start with the answer, and stop when the question is answered.",
-            "2. Use the rest of the page and the document to get the answer right. Never transcribe the highlighted words back to the reader, and name another part of the document only when the answer cannot be understood without it.",
+            `2. Use the rest of the ${place} and the document to get the answer right. Never transcribe the highlighted words back to the reader, and name another part of the document only when the answer cannot be understood without it.`,
           ]
         : [
             "Explain the highlighted spot for this reader.",
             "1. Say what the highlighted spot means, in plain words. Never transcribe it back to the reader: read out a word, a shape, or a number only where the reader could not read it themselves.",
-            "2. Use the rest of the page and the document to read the spot right. Name another part of the document only when the spot cannot be understood without it.",
+            `2. Use the rest of the ${place} and the document to read the spot right. Name another part of the document only when the spot cannot be understood without it.`,
           ]),
-      "3. Never state anything about the image you cannot actually see. Where the handwriting is illegible, say so plainly instead of guessing.",
+      page.image
+        ? "3. Never state anything about the image you cannot actually see. Where a part is illegible, say so plainly instead of guessing."
+        : "3. Never state anything about the image you cannot actually see. Where the handwriting is illegible, say so plainly instead of guessing.",
       page.question
-        ? "4. When the page does not answer the question, say so in one sentence, then say what the page does show about it."
+        ? `4. When the ${place} does not answer the question, say so in one sentence, then say what the ${place} does show about it.`
         : "4. Explain only the part the reader is least likely to know, given their background.",
       "Start with the answer.",
       ANSWER_LENGTH,

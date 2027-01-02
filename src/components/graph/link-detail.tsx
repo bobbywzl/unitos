@@ -8,7 +8,8 @@ import { Markdown } from "@/components/markdown";
 import { ANNOTATION_KIND_KEY, annotationKindColor } from "@/lib/annotations/kind";
 import type { LinkConversation, LinkNote } from "@/lib/types";
 
-// An expanded link (SPEC.md §13): what the link is about, then each end as a
+// An expanded link (SPEC.md §13) reads like a note: its title, which an
+// editor types over (LinkTitleField), then each end as a
 // card — a label that says what the end is made of (Document, Annotation,
 // or Note), the document's title, the annotation's or the note's own words
 // when the end is one, the passage the quote sits in with the quote lit
@@ -28,12 +29,16 @@ export type LinkDetailLink = {
   toTitle: string;
   quotedText: string;
   toQuotedText: string | null;
+  /** The context line of each end. Absent or null: none. */
+  fromContext?: string | null;
+  toContext?: string | null;
   fromBlockText: string | null;
   toBlockText: string | null;
   fromWhole: boolean;
   fromNotes: LinkNote[];
   toNotes: LinkNote[];
   reason: string | null;
+  title: string | null;
 };
 
 export type LinkEndName = "from" | "to";
@@ -240,6 +245,7 @@ const END_BUTTON =
 function LinkEnd({
   title,
   quote,
+  context,
   blockText,
   notes,
   onOpen,
@@ -251,6 +257,8 @@ function LinkEnd({
   title: string;
   /** Null: the end is the document as a whole, or a note alone. */
   quote: string | null;
+  /** The context line: what the quote is about, under the quote. */
+  context?: string | null;
   blockText: string | null;
   notes: LinkNote[];
   onOpen: () => void;
@@ -292,7 +300,14 @@ function LinkEnd({
       )}
       {linked?.conversation && <Conversation conversation={linked.conversation} onOpenBlock={onOpenBlock} />}
       {quote ? (
-        <Passage quote={quote} blockText={blockText} />
+        <>
+          <Passage quote={quote} blockText={blockText} />
+          {context && (
+            <p data-link-context className="border-t border-sand-200 pt-1 text-[12px] leading-snug break-words text-sand-600">
+              {context}
+            </p>
+          )}
+        </>
       ) : (
         !linked && <p className="text-[12px] text-sand-500">{t("panes.linkEndWholeDocument")}</p>
       )}
@@ -319,6 +334,53 @@ function LinkEnd({
   );
 }
 
+/** An open link's title, as a note's title: plain bold words an editor
+    types over. Enter or leaving the field saves. `base` is the title the
+    link shows now: its own, else its link title. Words equal to `base` are
+    not saved, so a link title AI wrote stays AI's until the reader changes it. */
+export function LinkTitleField({
+  base,
+  draft,
+  onSave,
+  onDraft,
+}: {
+  base: string;
+  /** A recommended link: what was typed before, kept until Accept. */
+  draft?: string;
+  /** Takes the title when the field is left with other words. */
+  onSave?: (title: string) => void;
+  /** Takes every change. */
+  onDraft?: (title: string) => void;
+}) {
+  const t = useT();
+  const [value, setValue] = useState(draft ?? base);
+  return (
+    <textarea
+      value={value}
+      onChange={(e) => {
+        setValue(e.target.value);
+        onDraft?.(e.target.value);
+      }}
+      onBlur={() => {
+        if (onSave && value.trim() !== base) onSave(value.trim());
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      placeholder={t("panes.linkTitle")}
+      aria-label={t("panes.linkTitle")}
+      maxLength={2000}
+      rows={1}
+      data-link-title
+      style={{ fieldSizing: "content" } as React.CSSProperties}
+      className="link-title-field"
+    />
+  );
+}
+
 export function LinkDetail({
   link,
   onOpen,
@@ -328,56 +390,23 @@ export function LinkDetail({
   /** Open the reader on this link, in the document of one end, or at a
       block a conversation cites. */
   onOpen: (documentId: string, blockId?: string) => void;
-  /** For an editor: the description is typed here. In the links panel an
-      end of a link also moves (onPick, onWhole). On a recommended link the
-      typed words are a draft until Accept: `draft` is what was typed
-      before, and onDraft takes every change. Absent: the link is read only. */
+  /** For an editor in the links panel: an end of a link moves (onPick,
+      onWhole). Absent: the ends stay. */
   edit?: {
     busy: boolean;
-    onReason?: (reason: string) => void;
-    draft?: string;
-    onDraft?: (reason: string) => void;
     onPick?: (end: LinkEndName) => void;
     onWhole?: (end: LinkEndName) => void;
   };
 }) {
-  const t = useT();
-  const [reason, setReason] = useState(edit?.draft ?? link.reason ?? "");
   // A link inside one document keeps a quote at each end.
   const sameDocument = link.fromDocumentId === link.toDocumentId;
   const toWhole = link.toQuotedText === null && !link.toNotes.some((n) => n.linked);
-  const saveReason = () => {
-    if (edit?.onReason && reason.trim() !== (link.reason ?? "")) edit.onReason(reason.trim());
-  };
   return (
     <div className="flex flex-col gap-2" data-track-surface="link-detail">
-      {edit && (
-        // The description shows whole: the box grows with its words.
-        <textarea
-          value={reason}
-          onChange={(e) => {
-            setReason(e.target.value);
-            edit.onDraft?.(e.target.value);
-          }}
-          onBlur={saveReason}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              e.currentTarget.blur();
-            }
-          }}
-          placeholder={t("panes.linkDescription")}
-          aria-label={t("panes.linkDescription")}
-          maxLength={2000}
-          rows={1}
-          data-link-description
-          style={{ fieldSizing: "content" } as React.CSSProperties}
-          className="resize-none rounded-2xl bg-sand-100 px-3 py-1.5 text-[13px] leading-snug outline-none placeholder:text-sand-500 focus:ring-2 focus:ring-clay-300"
-        />
-      )}
       <LinkEnd
         title={link.fromTitle}
         quote={link.fromWhole ? null : link.quotedText}
+        context={link.fromContext}
         blockText={link.fromBlockText}
         notes={link.fromNotes}
         onOpen={() => onOpen(link.fromDocumentId)}
@@ -389,6 +418,7 @@ export function LinkDetail({
       <LinkEnd
         title={link.toTitle}
         quote={link.toQuotedText}
+        context={link.toContext}
         blockText={link.toBlockText}
         notes={link.toNotes}
         onOpen={() => onOpen(link.toDocumentId)}
