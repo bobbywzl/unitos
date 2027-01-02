@@ -4752,27 +4752,35 @@ button.kind-box-name:hover {
      top bar when the bars show. The Original view keeps it: its tools are
      there. */
   [data-full-reading] .docs-shell:is([data-docs-mode="viewing"], [aria-busy]):not([data-original="on"]) > .docs-header {
+    top: 68px;
     height: 0;
     background: none;
   }
+  /* Away, the box stands above the window; it slides down from under the
+     top bar, as one sheet with it. */
   [data-full-reading] .docs-shell:is([data-docs-mode="viewing"], [aria-busy]):not([data-original="on"]) > .docs-header > .docs-header-in {
     visibility: hidden;
     background: var(--docs-canvas);
-    opacity: 0;
-  }
-  [data-full-reading][data-full-bars] .docs-shell[data-docs-mode="viewing"]:not([data-original="on"]) > .docs-header {
-    top: 68px;
+    box-shadow: var(--elev-md);
+    translate: 0 calc(-100% - 80px);
   }
   [data-full-reading][data-full-bars] .docs-shell[data-docs-mode="viewing"]:not([data-original="on"]) > .docs-header > .docs-header-in {
     visibility: visible;
-    box-shadow: var(--elev-md);
-    opacity: 1;
+    translate: none;
   }
   /* The margin strip: under the page editor's header while the bars show,
      as a ruler marks margins. The lighter part is the page's text area
      between its margins, centered; a tick stands at each margin. The text
      itself fills the pane. Pageless only (docs-editor.tsx sets the span). */
+  [data-full-reading] .docs-shell:is([data-docs-mode="viewing"], [aria-busy]):not([data-original="on"]) > .docs-header::after {
+    visibility: hidden;
+    translate: 0 calc(-1 * var(--full-docs-h, 0px) - 90px);
+  }
   [data-full-reading][data-full-bars] .docs-shell[data-docs-mode="viewing"]:not([data-original="on"]) > .docs-header::after {
+    visibility: visible;
+    translate: none;
+  }
+  [data-full-reading] .docs-shell:is([data-docs-mode="viewing"], [aria-busy]):not([data-original="on"]) > .docs-header::after {
     content: "";
     position: absolute;
     top: var(--full-docs-h, 0px);
@@ -4807,7 +4815,8 @@ button.kind-box-name:hover {
     top: 68px;
   }
   /* Beside the rail of a folded tray, which lies over the pane's right edge. */
-  [data-full-reading][data-tray-folded][data-full-bars] .docs-header-in {
+  [data-full-reading][data-tray-folded][data-full-bars] .docs-header-in,
+  [data-full-reading][data-tray-folded] .docs-shell:is([data-docs-mode="viewing"], [aria-busy]):not([data-original="on"]) .docs-header-in {
     margin-right: 52px;
   }
   [data-full-reading][data-tray-folded][data-full-bars] [data-reader-root] [data-pane-controls] {
@@ -4817,15 +4826,23 @@ button.kind-box-name:hover {
   [data-full-reading] [data-reader-root] .reader-column {
     --reader-column-w: calc(100% - 80px) !important;
   }
+  /* The bars come and go as one move: one time, one curve. What leaves is
+     hidden once it has left. */
   @media (prefers-reduced-motion: no-preference) {
+    [data-full-reading] {
+      --full-move: 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
     [data-full-reading] > [data-full-bar="top"] {
-      transition: top 0.18s ease-out, box-shadow 0.18s ease-out;
+      transition: top var(--full-move), box-shadow var(--full-move);
     }
     [data-full-reading][data-tray-folded] [data-full-bar="rail"] {
-      transition: right 0.18s ease-out;
+      transition: right var(--full-move);
     }
-    [data-full-reading] :is(.docs-header-in, [data-pane-controls], [data-track-surface="article-menu"], [data-article-band], .docs-outline-open) {
-      transition: opacity 0.18s ease-out;
+    [data-full-reading] :is(.docs-header-in, .docs-header::after, [data-pane-controls], [data-track-surface="article-menu"], [data-article-band], .docs-outline-open) {
+      transition: opacity var(--full-move), translate var(--full-move), top var(--full-move), visibility 0s linear 0.24s;
+    }
+    [data-full-reading][data-full-bars] :is(.docs-header-in, .docs-header::after, [data-pane-controls], [data-track-surface="article-menu"], [data-article-band], .docs-outline-open) {
+      transition: opacity var(--full-move), translate var(--full-move), top var(--full-move), visibility 0s;
     }
   }
 }

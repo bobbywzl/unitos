@@ -8,12 +8,14 @@ import { useEffect, useRef } from "react";
 // workspace; globals.css draws the rest.
 
 /** How far under the window's top edge the pointer brings the bars back. */
-const EDGE = 10;
-/** How long the pointer rests at the edge first: a pointer on its way out of
-    the window (to the browser's tabs) brings nothing. */
-const SHOW_MS = 120;
+const EDGE = 16;
+/** How long the pointer is in that strip first, so a selection that ends
+    near the top brings nothing. A pointer that goes out of the window
+    through its top edge brings the bars at once: a fast pointer passes the
+    strip between two events. */
+const SHOW_MS = 60;
 /** How long the pointer is back on the document before the bars leave. */
-const HIDE_MS = 350;
+const HIDE_MS = 300;
 /** The bars, and what opens from them. */
 const BARS =
   "[data-full-bar], .tray-column-peek, .docs-header, [data-pane-controls], [data-track-surface='article-menu'], [data-docs-menu], [role='dialog'], [role='menu'], [role='listbox']";
@@ -118,9 +120,16 @@ export function FullReading({
       if (!onBars && target?.closest(AWAY)) hideSoon();
       else hideTimer = clear(hideTimer);
     };
-    // The pointer left the window.
-    const leave = () => {
+    // The pointer left the window. Through the top edge, it went to the
+    // bars: they show, and stay until the pointer is back on the document.
+    const leave = (e: MouseEvent) => {
+      if (e.relatedTarget) return;
       showTimer = clear(showTimer);
+      if (e.clientY <= EDGE && (e as PointerEvent).pointerType !== "touch") {
+        if (!shown()) show();
+        else hideTimer = clear(hideTimer);
+        return;
+      }
       hideSoon();
     };
     // The reader scrolls down: the bars leave at once.
@@ -136,7 +145,9 @@ export function FullReading({
       if (e.target instanceof Element && e.target.matches(":focus-visible") && e.target.closest("[data-full-bar]")) show();
     };
     document.addEventListener("pointermove", move, { passive: true });
+    // WebKit sends no pointerleave to the root on the way out of the window.
     document.documentElement.addEventListener("pointerleave", leave);
+    document.addEventListener("mouseout", leave);
     root.addEventListener("scroll", scroll, { capture: true, passive: true });
     root.addEventListener("focusin", focusIn);
     return () => {
@@ -144,6 +155,7 @@ export function FullReading({
       clear(hideTimer);
       document.removeEventListener("pointermove", move);
       document.documentElement.removeEventListener("pointerleave", leave);
+      document.removeEventListener("mouseout", leave);
       root.removeEventListener("scroll", scroll, { capture: true });
       root.removeEventListener("focusin", focusIn);
       root.removeAttribute("data-full-bars");
