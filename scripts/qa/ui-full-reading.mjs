@@ -89,11 +89,38 @@ for (const [name, doc] of [["import", IMPORT], ["article", ARTICLE]]) {
   check(`${name}: the bars leave when the pointer is on the document`, back.top.bottom <= 0 && back.rail.left >= W);
   check(`${name}: no word moved after`, same(rest.para, back.para));
 
-  // A pointer that only passes the edge on its way out brings nothing.
+  // A pointer that touches the edge and is back on the document at once
+  // brings nothing.
   await page.mouse.move(700, 4);
   await page.mouse.move(700, 300);
   await page.waitForTimeout(500);
-  check(`${name}: a pass over the edge shows nothing`, (await read(page)).top.bottom <= 0);
+  check(`${name}: a touch of the edge shows nothing`, (await read(page)).top.bottom <= 0);
+
+  // A fast pointer passes the edge between two events and goes out of the
+  // window through its top: the bars show, and stay until it is back.
+  const out = (y) =>
+    page.evaluate((y) => {
+      document.documentElement.dispatchEvent(new PointerEvent("pointerleave", { clientX: 700, clientY: y }));
+      document.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, clientX: 700, clientY: y }));
+    }, y);
+  await page.mouse.move(700, 120);
+  await out(-6);
+  await page.waitForTimeout(500);
+  check(`${name}: out through the top edge shows the bars`, (await read(page)).top.top === 0);
+  await page.waitForTimeout(800);
+  check(`${name}: the bars stay while the pointer is out`, (await read(page)).top.top === 0);
+  // The bars leave as one move: part of the way 80 ms in, nothing gone at once.
+  await page.mouse.move(700, 500);
+  await page.waitForTimeout(300 + 80);
+  const mid = await read(page);
+  check(`${name}: the top bar slides away`, mid.top.bottom > 0 && mid.top.bottom < 68, `bottom ${mid.top.bottom}`);
+  if (mid.docs) check(`${name}: the page editor's header slides away with it`, mid.docs.seen && mid.docs.top < 68, JSON.stringify(mid.docs));
+  await page.waitForTimeout(700);
+  check(`${name}: the bars are away after`, (await read(page)).top.bottom <= 0);
+  // Out through a side sends nothing.
+  await out(400);
+  await page.waitForTimeout(400);
+  check(`${name}: out through a side shows nothing`, (await read(page)).top.bottom <= 0);
 
   // A scroll down sends the bars away at once, pointer still at the edge.
   await page.mouse.move(700, 4);
